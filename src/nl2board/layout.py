@@ -128,6 +128,67 @@ class Placer:
         ys = [y + p.y for p in pins]
         return min(xs), min(ys), max(xs), max(ys)
 
+    def _pack_clusters(self, comps, place: dict[str, tuple[float, float]]) -> None:
+        """Pack one chip per horizontal band so its gates stay together.
+
+        Connectivity BFS ignores packaging: gates of U1 can end up three rows
+        apart while U2's sit in between.  Grouping by ref keeps each chip's
+        gates adjacent and shortens the wiring between them.
+        """
+        snap = lambda v: round(v / 1.27) * 1.27
+        by_ref: dict[str, list] = {}
+        for comp in comps:
+            by_ref.setdefault(comp.ref, []).append(comp)
+        if not by_ref:
+            return
+
+        cluster_of = {c.key: c.ref for c in comps}
+        edges: dict[str, dict[str, int]] = {ref: {} for ref in by_ref}
+        for net in self._signal_nets():
+            refs = sorted({cluster_of[self.key_of(t)] for t in net.pins})
+            for a in refs:
+                for b in refs:
+                    if a != b:
+                        edges[a][b] = edges[a].get(b, 0) + 1
+
+        start = max(by_ref, key=lambda r: (sum(edges[r].values()), r))
+        order = [start]
+        seen = {start}
+        queue = [start]
+        while queue:
+            current = queue.pop(0)
+            for nxt, _weight in sorted(edges[current].items(), key=lambda kv: (-kv[1], kv[0])):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    order.append(nxt)
+                    queue.append(nxt)
+        order += [ref for ref in by_ref if ref not in seen]
+
+        def size(comp) -> tuple[float, float]:
+            info = self._symbol(comp.lib_id)
+            pins = info.pins_of(comp.unit) if info else []
+            if not pins:
+                return 20.32, 20.32
+            xs = [p.x for p in pins]
+            ys = [p.y for p in pins]
+            return (
+                max(max(xs) - min(xs) + 2 * 7.62, 12.7),
+                max(max(ys) - min(ys) + 2 * 7.62, 12.7),
+            )
+
+        y = 38.1
+        for ref in order:
+            members = sorted(by_ref[ref], key=lambda c: (c.unit, c.key))
+            x, row_h = 25.4, 0.0
+            for comp in members:
+                w, h = size(comp)
+                if x + w > 271.78:
+                    x, y, row_h = 25.4, y + row_h + 7.62, 0.0
+                place[comp.key] = (snap(x + w / 2), snap(y + h / 2))
+                x += w + 7.62
+                row_h = max(row_h, h)
+            y += row_h + 15.24
+
     def _dock_power_parts(self, comps, place: dict[str, tuple[float, float]]) -> None:
         """Collect supply-only parts into one tidy lane at the bottom-left.
 
@@ -231,7 +292,8 @@ class Placer:
         if len(comps) > 8:
             # Dense sheets: greedy neighbour placement cannot see symbol sizes and
             # ends up stacking bodies.  Pack rows sized by each symbol's pin bbox.
-            self._pack_rows(comps, order, by_key, place)
+            clustered = self._cluster_order([c for c in comps if not self._is_power_only(c)])
+            self._pack_rows(comps, clustered, by_key, place)
             self._dock_power_parts(comps, place)
             rotations = {c.key: self._best_rotation(c, place, signal) for c in comps}
             return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
@@ -361,9 +423,39 @@ class Placer:
             rotations[comp.key] = self._best_rotation(comp, place, signal)
         return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
 
+    def _cluster_order(self, comps) -> list[str]:
+        """Order keys so each chip's units stay adjacent, chips follow signal flow."""
+        by_ref: dict[str, list] = {}
+        for comp in comps:
+            by_ref.setdefault(comp.ref, []).append(comp)
+        cluster_of = {c.key: c.ref for c in comps}
+        edges: dict[str, dict[str, int]] = {ref: {} for ref in by_ref}
+        for net in self._signal_nets():
+            refs = sorted({cluster_of[self.key_of(t)] for t in net.pins})
+            for a in refs:
+                for b in refs:
+                    if a != b:
+                        edges[a][b] = edges[a].get(b, 0) + 1
+        start = max(by_ref, key=lambda r: (sum(edges[r].values()), r))
+        order = [start]
+        seen = {start}
+        queue = [start]
+        while queue:
+            current = queue.pop(0)
+            for nxt, _weight in sorted(edges[current].items(), key=lambda kv: (-kv[1], kv[0])):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    order.append(nxt)
+                    queue.append(nxt)
+        order += [ref for ref in by_ref if ref not in seen]
+        keys: list[str] = []
+        for ref in order:
+            keys.extend(c.key for c in sorted(by_ref[ref], key=lambda c: (c.unit, c.key)))
+        return keys
+
     def _pack_rows(self, comps, order, by_key, place: dict[str, tuple[float, float]]) -> None:
-        left, right, top = 25.4, 271.78, 38.1
-        gap_x, gap_y = 12.7, 15.24
+        left, right, top = 25.4, 203.2, 38.1
+        gap_x, gap_y = 15.24, 20.32
         x, y, row_h = left, top, 0.0
         for key in order:
             comp = by_key[key]
