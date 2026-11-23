@@ -1,0 +1,469 @@
+"""End-to-end pipeline: natural language -> IR -> KiCad schematic -> reviews."""
+
+from __future__ import annotations
+
+import json
+import time
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from . import html as html_mod
+from .config import RUNS_DIR, find_kicad_cli, find_kicad_libs, llm_config
+from .emitter import SchematicEmitter
+from .kicadlib import SymbolLibrary
+from .llm import LLMClient, LLMConfig, LLMError
+from .prompts import (
+    blocks_text,
+    build_catalog,
+    design_messages,
+    modify_messages,
+    repair_messages,
+)
+from .render import KicadError, KicadTools, pdf_to_png
+from .review import review_netlist, review_visual
+from .runstore import RunStore, new_run_id
+from .schema import Design, SchemaError
+from .verify import check_netlist
+from .validate import Diagnostic, erc_to_diagnostics, errors_of, format_diagnostics, validate
+
+#: Optional sink for progress lines (the web app streams these to the browser).
+LOGGER: Callable[[str], None] | None = None
+
+
+@dataclass
+class Options:
+    mode: str = "block"  # "block" uses the reusable block hints, "free" does not
+    review: bool = True
+    max_repairs: int = 2
+    fresh: bool = False
+    model: str | None = None
+    run_id: str | None = None
+    #: Start from an existing design and apply ``instruction`` instead of
+    #: generating from scratch (used by the web UI's "modify" box).
+    seed_design: dict | None = None
+    instruction: str | None = None
+    parent_run: str | None = None
+
+
+class PipelineError(RuntimeError):
+    pass
+
+
+def _log(message: str) -> None:
+    print(message, flush=True)
+    if LOGGER is not None:
+        try:
+            LOGGER(message)
+        except Exception:  # a broken sink must never kill a run
+            pass
+
+
+def _design_from_payload(payload: dict) -> Design:
+    return Design.from_dict(payload)
+
+
+def _repair(
+    client: LLMClient,
+    catalog: str,
+    design_dict: dict,
+    issues: list[dict],
+) -> dict | None:
+    """Ask for a patched design; degrade gracefully when the model returns nothing."""
+    messages = repair_messages(design_dict, issues, catalog)
+    try:
+        return client.chat_json(messages)
+    except LLMError as exc:
+        _log(f"      repair call failed ({exc}); retrying without catalog")
+    try:
+        return client.chat_json(repair_messages(design_dict, issues, ""))
+    except LLMError as exc:
+        _log(f"      repair unavailable ({exc}); keeping current design")
+        return None
+
+
+def generate_design(
+    client: LLMClient,
+    libs: SymbolLibrary,
+    prompt: str,
+    catalog: str,
+    store: RunStore,
+    max_repairs: int,
+    mode: str = "block",
+) -> tuple[Design, list[Diagnostic], dict]:
+    messages = design_messages(prompt, catalog, blocks_text() if mode == "block" else "")
+    design: Design | None = None
+    diagnostics: list[Diagnostic] = []
+    payload: dict = {}
+    for attempt in range(max_repairs + 1):
+        try:
+            payload = client.chat_json(messages)
+        except LLMError as exc:
+            _log(f"  attempt {attempt}: model returned no usable JSON ({exc})")
+            if attempt >= max_repairs:
+                raise PipelineError(f"model kept returning empty/invalid JSON: {exc}") from exc
+            messages = list(messages) + [
+                {
+                    "role": "user",
+                    "content": (
+                        "Your previous reply was empty or invalid. Reply again with ONLY the "
+                        "JSON object described by the contract: top-level keys "
+                        '"spec" and "ir", never nested.'
+                    ),
+                }
+            ]
+            continue
+        store.save_json(f"01_design_attempt{attempt}.json", payload)
+        try:
+            design = _design_from_payload(payload)
+        except SchemaError as exc:
+            issue = {
+                "code": "SCHEMA",
+                "severity": "error",
+                "target": "design",
+                "message": str(exc),
+                "hint": "return the exact JSON shape from the contract",
+            }
+            _log(f"  attempt {attempt}: schema error: {exc}")
+            messages = repair_messages(payload if isinstance(payload, dict) else {}, [issue], catalog)
+            continue
+        diagnostics = validate(design, libs)
+        bad = errors_of(diagnostics)
+        if not bad:
+            return design, diagnostics, payload
+        _log(f"  attempt {attempt}: {len(bad)} validation error(s)")
+        messages = repair_messages(
+            design.to_dict(), [d.to_dict() for d in diagnostics], catalog
+        )
+    if design is None:
+        raise PipelineError(
+            "the model never produced a schema-valid design:\n" + format_diagnostics(diagnostics)
+        )
+    _log("  validation errors remain after repairs: " + format_diagnostics(errors_of(diagnostics)))
+    return design, diagnostics, payload
+
+
+def _review1_loop(
+    client: LLMClient,
+    libs: SymbolLibrary,
+    prompt: str,
+    design: Design,
+    catalog: str,
+    store: RunStore,
+    max_repairs: int,
+):
+    result = review_netlist(client, libs, prompt, design.to_dict())
+    store.save_json("03_review_netlist.json", result.to_dict())
+    attempt = 0
+    while not result.passed and result.has_errors and attempt < max_repairs:
+        attempt += 1
+        _log(f"  netlist review failed; repairing ({attempt}/{max_repairs})")
+        payload = _repair(client, catalog, design.to_dict(), result.issues)
+        if payload is None:
+            _log("      no repair produced; keeping the reviewed design")
+            break
+        store.save_json(f"03_repair_review{attempt}.json", payload)
+        try:
+            design = _design_from_payload(payload)
+        except SchemaError as exc:
+            _log(f"  repair produced invalid schema: {exc}")
+            continue
+        diagnostics = validate(design, libs)
+        store.save_json(f"03_repair_review{attempt}_diagnostics.json", [d.to_dict() for d in diagnostics])
+        if errors_of(diagnostics):
+            _log("  repaired design still has validation errors")
+        result = review_netlist(client, libs, prompt, design.to_dict())
+        store.save_json(f"03_review_netlist_{attempt}.json", result.to_dict())
+    return design, result
+
+
+def apply_change(
+    client: LLMClient,
+    libs: SymbolLibrary,
+    design: Design,
+    instruction: str,
+    catalog: str,
+    store: RunStore,
+    max_repairs: int,
+    mode: str = "block",
+) -> tuple[Design, list[Diagnostic], dict]:
+    """Ask the model for a full revised design that satisfies *instruction*."""
+    messages = modify_messages(
+        design.to_dict(), instruction, catalog, blocks_text() if mode == "block" else ""
+    )
+    diagnostics: list[Diagnostic] = []
+    payload: dict = design.to_dict()
+    for attempt in range(max_repairs + 1):
+        try:
+            payload = client.chat_json(messages)
+        except LLMError as exc:
+            _log(f"  attempt {attempt}: no usable JSON ({exc})")
+            if attempt >= max_repairs:
+                raise PipelineError(f"model kept returning empty/invalid JSON: {exc}") from exc
+            continue
+        store.save_json(f"01_modify_attempt{attempt}.json", payload)
+        try:
+            design = _design_from_payload(payload)
+        except SchemaError as exc:
+            issue = {
+                "code": "SCHEMA",
+                "severity": "error",
+                "target": "design",
+                "message": str(exc),
+                "hint": "return the exact JSON shape from the contract",
+            }
+            _log(f"  modify attempt {attempt}: schema error: {exc}")
+            messages = repair_messages(payload if isinstance(payload, dict) else {}, [issue], catalog)
+            continue
+        diagnostics = validate(design, libs)
+        bad = errors_of(diagnostics)
+        if not bad:
+            return design, diagnostics, payload
+        _log(f"  modify attempt {attempt}: {len(bad)} validation error(s)")
+        messages = repair_messages(design.to_dict(), [d.to_dict() for d in diagnostics], catalog)
+    _log("  modify still has validation errors: " + format_diagnostics(errors_of(diagnostics)))
+    return design, diagnostics, payload
+
+
+def run(prompt: str, options: Options | None = None) -> dict:
+    options = options or Options()
+    started = time.time()
+    cli = find_kicad_cli()
+    libdir = find_kicad_libs()
+    if not cli:
+        raise PipelineError("kicad-cli not found (set KICAD_CLI)")
+    if not libdir:
+        raise PipelineError("KiCad symbol library not found")
+    libs = SymbolLibrary(libdir)
+
+    run_id = options.run_id or new_run_id(prompt, RUNS_DIR)
+    store = RunStore(RUNS_DIR, run_id)
+    store.record(prompt=prompt, mode=options.mode, model=options.model or llm_config()["model"])
+    _log(f"[1/6] 解析需求 -> 电路 IR   (run {run_id})")
+
+    catalog = build_catalog(libs, prompt)
+    store.save_text("00_symbol_catalog.txt", catalog)
+    cfg = llm_config()
+    if options.model:
+        cfg["model"] = options.model
+    client = LLMClient(
+        LLMConfig(**cfg),
+        use_cache=not options.fresh,
+        log_path=store.path("llm_calls.jsonl"),
+    )
+    design, diagnostics, payload = (
+        apply_change(
+            client,
+            libs,
+            Design.from_dict(options.seed_design),
+            options.instruction or prompt,
+            catalog,
+            store,
+            options.max_repairs,
+            options.mode,
+        )
+        if options.seed_design
+        else generate_design(
+            client, libs, prompt, catalog, store, options.max_repairs, options.mode
+        )
+    )
+    store.save_json("02_design.json", design.to_dict())
+    store.save_json("02_diagnostics.json", [d.to_dict() for d in diagnostics])
+    _log(
+        f"      components={len(design.ir.components)} nets={len(design.ir.nets)} "
+        f"errors={len(errors_of(diagnostics))}"
+    )
+
+    review1 = None
+    if options.review:
+        _log("[2/6] 子智能体第一轮审批（网表字段）")
+        design, review1 = _review1_loop(
+            client, libs, prompt, design, catalog, store, options.max_repairs
+        )
+        store.save_json("02_design_reviewed.json", design.to_dict())
+        diagnostics = validate(design, libs)
+        store.save_json("02_diagnostics_reviewed.json", [d.to_dict() for d in diagnostics])
+        _log(f"      verdict={review1.verdict} issues={len(review1.issues)}")
+    else:
+        _log("[2/6] 跳过第一轮审批 (--no-review)")
+
+    _log("[3/6] 发射 KiCad 原理图 + ERC")
+    tools = KicadTools(cli)
+    schematic = store.path("schematic.kicad_sch")
+    emitter = SchematicEmitter(libs)
+    erc_items: list[dict] = []
+    emit_result = None
+    for attempt in range(options.max_repairs + 1):
+        emit_result = emitter.emit(design.spec, design.ir, schematic)
+        store.save_json(
+            "04_emit.json",
+            {
+                "symbols": emit_result.symbols,
+                "unconnected": emit_result.unconnected,
+                "pins": [
+                    {
+                        "ref": p.ref,
+                        "pin": p.pin.number,
+                        "name": p.pin.name,
+                        "net": p.net,
+                        "x": p.x,
+                        "y": p.y,
+                    }
+                    for p in emit_result.pins
+                ],
+            },
+        )
+        erc_items = tools.erc(schematic, store.path("erc.json"))
+        erc_diags = erc_to_diagnostics(erc_items)
+        store.save_json("05_erc_diagnostics.json", [d.to_dict() for d in erc_diags])
+        erc_errors = [d for d in erc_diags if d.is_error]
+        _log(f"      ERC violations={len(erc_items)} errors={len(erc_errors)}")
+        if not erc_errors or attempt >= options.max_repairs:
+            break
+        _log(f"      ERC repair ({attempt + 1}/{options.max_repairs})")
+        payload = _repair(
+            client, catalog, design.to_dict(), [d.to_dict() for d in erc_diags if d.is_error]
+        )
+        if payload is None:
+            break
+        store.save_json(f"05_repair_erc{attempt}.json", payload)
+        try:
+            design = _design_from_payload(payload)
+        except SchemaError as exc:
+            _log(f"      repair invalid: {exc}")
+            break
+        diagnostics = validate(design, libs)
+        store.save_json(f"05_repair_erc{attempt}_diagnostics.json", [d.to_dict() for d in diagnostics])
+
+    erc_diags = erc_to_diagnostics(erc_items)
+    erc_errors = [d for d in erc_diags if d.is_error]
+
+    _log("[4/6] 导出 PDF / SVG / 网表 / BOM")
+    artifacts: dict[str, str] = {"schematic": schematic.name, "erc": "erc.json"}
+    pdf = png = svg_path = None
+    try:
+        pdf = tools.export_pdf(schematic, store.path("schematic.pdf"))
+        artifacts["pdf"] = pdf.name
+    except KicadError as exc:
+        _log(f"      PDF export failed: {exc}")
+    try:
+        svg_path = tools.export_svg(schematic, store.path("svg"))
+        artifacts["svg"] = f"svg/{svg_path.name}"
+    except KicadError as exc:
+        _log(f"      SVG export failed: {exc}")
+    if pdf:
+        try:
+            png = pdf_to_png(pdf, store.path("schematic.png"))
+            artifacts["png"] = png.name
+        except Exception as exc:  # pymupdf missing or broken
+            _log(f"      PDF->PNG failed: {exc}")
+    verify_diags: list[Diagnostic] = []
+    try:
+        net = tools.export_netlist(schematic, store.path("netlist.net"))
+        artifacts["netlist"] = net.name
+        verify_diags = check_netlist(design.ir, libs, net)
+        store.save_json("07_netlist_check.json", [d.to_dict() for d in verify_diags])
+        problems = [d for d in verify_diags if d.is_error]
+        _log(f"      netlist round-trip: {len(problems)} mismatch(es)")
+        for diag in problems[:4]:
+            _log(f"        {diag.code} {diag.target}: {diag.message}")
+    except KicadError as exc:
+        _log(f"      netlist export failed: {exc}")
+    try:
+        bom = tools.export_bom(schematic, store.path("bom.csv"))
+        artifacts["bom"] = bom.name
+    except KicadError as exc:
+        _log(f"      BOM export failed: {exc}")
+
+    review2 = None
+    if options.review and png:
+        _log("[5/6] 子智能体第二轮审批（渲染图视觉审查）")
+        review2 = review_visual(client, prompt, design.to_dict(), png)
+        store.save_json("06_review_visual.json", review2.to_dict())
+        _log(f"      verdict={review2.verdict} issues={len(review2.issues)}")
+    elif options.review:
+        _log("[5/6] 无渲染图，跳过视觉审查")
+
+    _log("[6/6] 生成 HTML 预览")
+    svg_text = ""
+    if svg_path and svg_path.exists():
+        svg_text = svg_path.read_text(encoding="utf-8", errors="replace")
+        for marker in ("<?xml", "<!DOCTYPE"):
+            while marker in svg_text:
+                start = svg_text.find(marker)
+                end = svg_text.find(">", start)
+                if end < 0:
+                    break
+                svg_text = svg_text[:start] + svg_text[end + 1 :]
+        svg_text = svg_text.strip()
+
+    validation_errors = errors_of(diagnostics)
+    r1_ok = review1.passed if review1 else True
+    r2_ok = review2.passed if review2 else True
+    verify_errors = [d for d in verify_diags if d.is_error]
+    status = (
+        "pass"
+        if not validation_errors and not erc_errors and not verify_errors and r1_ok and r2_ok
+        else "fail"
+    )
+
+    report = {
+        "run_id": run_id,
+        "prompt": prompt,
+        "mode": options.mode,
+        "model": client.cfg.model,
+        "spec": design.spec.to_dict(),
+        "ir": design.ir.to_dict(),
+        "diagnostics": [d.to_dict() for d in diagnostics],
+        "verify": [d.to_dict() for d in verify_diags],
+        "erc": [d.to_dict() for d in erc_diags],
+        "review1": review1.to_dict() if review1 else None,
+        "review2": review2.to_dict() if review2 else None,
+        "emit": {
+            "symbols": emit_result.symbols if emit_result else [],
+            "unconnected": emit_result.unconnected if emit_result else [],
+            "wires": emit_result.wires if emit_result else 0,
+            "junctions": emit_result.junctions if emit_result else 0,
+            "labels": emit_result.labels if emit_result else 0,
+        },
+        "artifacts": artifacts,
+        "stats": {
+            "components": len(design.ir.components),
+            "nets": len(design.ir.nets),
+            "llm_calls": client.calls,
+            "elapsed_s": round(time.time() - started, 1),
+        },
+        "status": status,
+        "parent_run": options.parent_run,
+        "instruction": options.instruction,
+    }
+    preview = store.write_preview(html_mod.render_preview(report, svg_text))
+    store.save_json("09_report.json", report)
+    store.record(
+        prompt=prompt,
+        mode=options.mode,
+        model=client.cfg.model,
+        status=status,
+        title=design.spec.title,
+        spec=design.spec.to_dict(),
+        stats=report["stats"],
+        artifacts=artifacts,
+        parent_run=options.parent_run,
+        instruction=options.instruction,
+    )
+    store.finish(status)
+    index = html_mod.render_index(RUNS_DIR)
+    report["preview"] = str(preview)
+    report["index"] = str(index)
+    report["store"] = str(store.dir)
+    _log(f"      preview: {preview}")
+    return report
+
+
+def emit_only(design_path: Path, out_dir: Path) -> Path:
+    libs = SymbolLibrary(find_kicad_libs())
+    design = Design.from_dict(__import__("json").loads(Path(design_path).read_text(encoding="utf-8")))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = SchematicEmitter(libs).emit(design.spec, design.ir, out_dir / "schematic.kicad_sch")
+    return result.path

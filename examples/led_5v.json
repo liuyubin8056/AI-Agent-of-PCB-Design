@@ -1,0 +1,21 @@
+{
+  "spec": {
+    "title": "LED 指示灯",
+    "board_type": "led_indicator",
+    "supply": "5V",
+    "functions": ["点亮红色 LED"],
+    "constraints": ["5V 供电", "限流电阻 330Ω"]
+  },
+  "ir": {
+    "components": [
+      {"ref": "R1", "lib_id": "Device:R", "value": "330", "footprint": "", "block": "power_led", "notes": "限流"},
+      {"ref": "D1", "lib_id": "Device:LED", "value": "Red", "footprint": "", "block": "power_led", "notes": ""}
+    ],
+    "nets": [
+      {"name": "+5V", "pins": ["R1:1"], "class": "power"},
+      {"name": "LED_A", "pins": ["R1:2", "D1:A"], "class": "signal"},
+      {"name": "GND", "pins": ["D1:K"], "class": "power"}
+    ],
+    "no_connect": []
+  }
+}

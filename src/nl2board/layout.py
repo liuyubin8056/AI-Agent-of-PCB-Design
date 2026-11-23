@@ -1,0 +1,477 @@
+"""Connectivity-aware placement for the deterministic emitter.
+
+Strategy: the most connected symbol becomes the hub in the middle of the sheet
+and every other part is placed next to a neighbour it is actually wired to.
+After the positions are fixed each part is rotated so that the pins which carry
+the connecting nets point at their partner, which is what lets the router draw
+series chains as a single straight wire.
+
+Parts are keyed by ``ref@unit`` because a multi-unit package (74HC86, 74HC00,
+...) contributes one placed symbol per gate; all units share the same reference
+designator, exactly like in KiCad.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .kicadlib import LibraryError, Pin, SymbolLibrary
+from .schema import IR
+
+POWER_LIB = {
+    "GND": "power:GND",
+    "+5V": "power:+5V",
+    "+3V3": "power:+3V3",
+    "+3.3V": "power:+3V3",
+    "+12V": "power:+12V",
+    "+9V": "power:+9V",
+    "VCC": "power:VCC",
+    "VDD": "power:VDD",
+    "VBUS": "power:VBUS",
+    "-5V": "power:-5V",
+}
+
+GROUND_NAMES = {"GND", "GNDA", "GNDD", "GNDREF", "EARTH", "0V"}
+
+
+@dataclass(frozen=True)
+class Placement:
+    x: float
+    y: float
+    rotation: int = 0
+
+
+def is_power_net(name: str, cls: str) -> bool:
+    return cls == "power" or name.strip().upper() in POWER_LIB
+
+
+def rotate_point(x: float, y: float, rotation: int) -> tuple[float, float]:
+    """Rotate a symbol-local point (y up) into sheet offsets (y down)."""
+    vx, vy = x, -y
+    rad = math.radians(rotation)
+    return round(vx * math.cos(rad) + vy * math.sin(rad), 3), round(
+        -vx * math.sin(rad) + vy * math.cos(rad), 3
+    )
+
+
+def pin_abs(cx: float, cy: float, rotation: int, pin: Pin) -> tuple[float, float]:
+    dx, dy = rotate_point(pin.x, pin.y, rotation)
+    return round(cx + dx, 3), round(cy + dy, 3)
+
+
+def pin_outward(rotation: int, pin: Pin) -> tuple[float, float]:
+    ox, oy = pin.outward
+    rad = math.radians(rotation)
+    return round(ox * math.cos(rad) + oy * math.sin(rad), 3), round(
+        -ox * math.sin(rad) + oy * math.cos(rad), 3
+    )
+
+
+class Placer:
+    def __init__(self, ir: IR, libs: SymbolLibrary):
+        self.ir = ir
+        self.libs = libs
+        self._info: dict[str, object] = {}
+        self._token_key: dict[str, str] | None = None
+
+    # ------------------------------------------------------------------ helpers
+    def _symbol(self, lib_id: str):
+        if lib_id not in self._info:
+            try:
+                self._info[lib_id] = self.libs.resolve(lib_id)
+            except LibraryError:
+                self._info[lib_id] = None
+        return self._info[lib_id]
+
+    def token_map(self) -> dict[str, str]:
+        """``U1:3`` -> ``U1@2`` so nets can be mapped onto placed units."""
+        if self._token_key is None:
+            mapping: dict[str, str] = {}
+            for comp in self.ir.components:
+                info = self._symbol(comp.lib_id)
+                if info is None:
+                    continue
+                for pin in info.pins_of(comp.unit):
+                    mapping[f"{comp.ref}:{pin.number}"] = comp.key
+                    if pin.name and pin.name not in ("", "~"):
+                        mapping.setdefault(f"{comp.ref}:{pin.name}", comp.key)
+            self._token_key = mapping
+        return self._token_key
+
+    def key_of(self, token: str) -> str:
+        return self.token_map().get(token, f"{token.split(':', 1)[0]}@1")
+
+    def _is_power_only(self, comp) -> bool:
+        """True when every connected pin of this unit sits on a power net."""
+        info = self._symbol(comp.lib_id)
+        if info is None:
+            return False
+        tokens = {f"{comp.ref}:{p.number}" for p in info.pins_of(comp.unit)}
+        tokens |= {f"{comp.ref}:{p.name}" for p in info.pins_of(comp.unit) if p.name not in ("", "~")}
+        touched = False
+        for net in self.ir.nets:
+            if not (tokens & set(net.pins)):
+                continue
+            touched = True
+            if not is_power_net(net.name, net.cls):
+                return False
+        return touched
+
+    def _bbox(self, comp, place):
+        info = self._symbol(comp.lib_id)
+        pins = info.pins_of(comp.unit) if info else []
+        if not pins:
+            return None
+        x, y = place[comp.key]
+        xs = [x + p.x for p in pins]
+        ys = [y + p.y for p in pins]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def _dock_power_parts(self, comps, place: dict[str, tuple[float, float]]) -> None:
+        """Collect supply-only parts into one tidy lane at the bottom-left.
+
+        Units that only touch +5V/GND have no signal edge, so connectivity
+        placement drops them wherever the queue ends - typically a lonely
+        corner.  Giving them one aligned row reads as a deliberate
+        "power / decoupling" section instead of leftovers.
+        """
+        power_only = [c for c in comps if self._is_power_only(c)]
+        if not power_only:
+            return
+        snap = lambda v: round(v / 1.27) * 1.27
+        units = sorted(
+            [c for c in power_only if not c.ref.upper().startswith("C")],
+            key=lambda c: (c.ref, c.unit),
+        )
+        caps = sorted(
+            [c for c in power_only if c.ref.upper().startswith("C")],
+            key=lambda c: (c.ref, c.unit),
+        )
+        y = 160.02
+        x = 40.64
+        # Pair each supply unit with one decoupling cap: cap on the left, the
+        # chip's VCC/GND unit on the right, one group per chip.
+        for index, unit in enumerate(units):
+            if index < len(caps):
+                place[caps[index].key] = (snap(x), snap(y))
+                x += 15.24
+            place[unit.key] = (snap(x), snap(y))
+            x += 33.02
+        for rest in caps[len(units):]:
+            place[rest.key] = (snap(x), snap(y))
+            x += 22.86
+
+    def _signal_nets(self):
+        return [n for n in self.ir.nets if not is_power_net(n.name, n.cls)]
+
+    # -------------------------------------------------------------------- place
+    def place(self) -> dict[str, Placement]:
+        comps = list(self.ir.components)
+        if not comps:
+            return {}
+        signal = self._signal_nets()
+        adjacency: dict[str, set[str]] = {c.key: set() for c in comps}
+        for net in signal:
+            keys = {self.key_of(t) for t in net.pins}
+            for key in keys:
+                adjacency.setdefault(key, set()).update(keys - {key})
+
+        pin_count = {c.key: 0 for c in comps}
+        for net in self.ir.nets:
+            for token in net.pins:
+                key = self.key_of(token)
+                pin_count[key] = pin_count.get(key, 0) + 1
+
+        hub = max(
+            comps,
+            key=lambda c: (len(adjacency.get(c.key, ())), pin_count.get(c.key, 0), c.key),
+        )
+        centre_x, centre_y = 148.59, 105.41
+        place: dict[str, tuple[float, float]] = {hub.key: (centre_x, centre_y)}
+
+        def signal_weight(a: str, b: str) -> int:
+            return sum(
+                1
+                for net in signal
+                if any(self.key_of(t) == a for t in net.pins)
+                and any(self.key_of(t) == b for t in net.pins)
+            )
+
+        order: list[str] = []
+        queue: list[str] = [hub.key]
+        seen = {hub.key}
+        while queue:
+            current = queue.pop(0)
+            nxt = sorted(adjacency.get(current, ()), key=lambda k: (-signal_weight(current, k), k))
+            for key in nxt:
+                if key not in seen:
+                    seen.add(key)
+                    order.append(key)
+                    queue.append(key)
+        for comp in comps:
+            if comp.key not in seen:
+                seen.add(comp.key)
+                order.append(comp.key)
+
+        by_key = {c.key: c for c in comps}
+        by_token: dict[str, tuple[float, float]] = {}
+        for comp in comps:
+            info = self._symbol(comp.lib_id)
+            if info is None:
+                continue
+            for pin in info.pins_of(comp.unit):
+                ox, oy = pin.outward
+                for token in (f"{comp.ref}:{pin.name}", f"{comp.ref}:{pin.number}"):
+                    by_token[token] = (ox, oy)
+
+        def snap(value: float) -> float:
+            return round(value / 1.27) * 1.27
+
+        if len(comps) > 8:
+            # Dense sheets: greedy neighbour placement cannot see symbol sizes and
+            # ends up stacking bodies.  Pack rows sized by each symbol's pin bbox.
+            self._pack_rows(comps, order, by_key, place)
+            self._dock_power_parts(comps, place)
+            rotations = {c.key: self._best_rotation(c, place, signal) for c in comps}
+            return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
+
+        small = len(comps) <= 3
+        min_gap = 30.48 if small else 38.1
+        distances = (33.02, 40.64, 48.26, 55.88) if small else (45.72, 53.34, 60.96, 68.58)
+        placed: list[tuple[float, float]] = [(centre_x, centre_y)]
+
+        def free(spot: tuple[float, float]) -> bool:
+            x, y = spot
+            if not (25.4 <= x <= 271.78 and 25.4 <= y <= 184.15):
+                return False
+            # Stay clear of the title block in the lower right corner.
+            if x > 170.18 and y > 140.0:
+                return False
+            return all(math.dist(spot, other) >= min_gap for other in placed)
+
+        for key in order:
+            comp = by_key[key]
+            directions: list[tuple[float, float]] = []
+            for net in signal:
+                if not any(self.key_of(t) == key for t in net.pins):
+                    continue
+                for anchor in sorted(adjacency.get(key, ())):
+                    if anchor not in place:
+                        continue
+                    if not any(self.key_of(t) == anchor for t in net.pins):
+                        continue
+                    for token in net.pins:
+                        if self.key_of(token) == anchor and token in by_token:
+                            directions.append(by_token[token])
+            if not directions:
+                directions = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]
+                # Power-only parts (bulk/decoupling caps) have no signal neighbour;
+                # park them next to the hub instead of in a far corner.
+                if hub.key not in adjacency.get(key, set()):
+                    place.setdefault(key, (centre_x, centre_y))
+            ordered: list[tuple[float, float]] = []
+            seen_dirs: set[tuple[float, float]] = set()
+            for ox, oy in directions:
+                for cand in ((ox, oy), (-oy, ox), (oy, -ox), (-ox, -oy)):
+                    cand_key = (round(cand[0], 3), round(cand[1], 3))
+                    if cand_key not in seen_dirs:
+                        seen_dirs.add(cand_key)
+                        ordered.append(cand_key)
+
+            spot: tuple[float, float] | None = None
+            for distance in distances:
+                for ax, ay in [place[a] for a in sorted(adjacency.get(key, ())) if a in place]:
+                    for ox, oy in ordered:
+                        cand = (snap(ax + ox * distance), snap(ay + oy * distance))
+                        if free(cand):
+                            spot = cand
+                            break
+                    if spot:
+                        break
+                if spot:
+                    break
+            if spot is None:
+                for ix in range(-6, 7):
+                    for iy in range(-6, 7):
+                        cand = (snap(centre_x + ix * 25.4), snap(centre_y + iy * 25.4))
+                        if free(cand):
+                            spot = cand
+                            break
+                    if spot:
+                        break
+            place[key] = spot or (centre_x, centre_y)
+            placed.append(place[key])
+
+        # Decoupling-style parts (one power pin + one signal pin) must not sit
+        # directly on top of the chip pins they serve; nudge them sideways so
+        # their lead and the chip's own power lead cannot overlap.
+        decoup: set[str] = set()
+        for comp in comps:
+            info = self._symbol(comp.lib_id)
+            if info is None:
+                continue
+            pins = info.pins_of(comp.unit)
+            if len(pins) != 2:
+                continue
+            # Only capacitors get the sideways nudge; a diode with one power
+            # pin is a series part in a chain and must stay on the chain axis.
+            if (getattr(info, "ref_prefix", "") or "") != "C":
+                continue
+            kinds: list[bool | None] = []
+            for pin in pins:
+                kind: bool | None = None
+                for net in self.ir.nets:
+                    if any(
+                        tok in net.pins
+                        for tok in (f"{comp.ref}:{pin.name}", f"{comp.ref}:{pin.number}")
+                    ):
+                        kind = is_power_net(net.name, net.cls)
+                        break
+                kinds.append(kind)
+            if kinds.count(True) == 1 and kinds.count(False) == 1:
+                decoup.add(comp.key)
+        for key in sorted(decoup):
+            # Repeat the sideways slide: one step can still leave the part inside
+            # the chip's pin column, which makes its lead read as part of the rail.
+            for _ in range(2):
+                x, y = place[key]
+                moved = False
+                for other in sorted(place):
+                    if other == key:
+                        continue
+                    ox, oy = place[other]
+                    if abs(x - ox) < 30.48 and abs(y - oy) > 12.7:
+                        for dx in (20.32, -20.32):
+                            cand = (snap(x + dx), y)
+                            if all(
+                                math.dist(cand, pos) >= min_gap
+                                for other_key, pos in place.items()
+                                if other_key != key
+                            ):
+                                place[key] = cand
+                                moved = True
+                                break
+                        break
+                if not moved:
+                    break
+
+        rotations: dict[str, int] = {}
+        for comp in comps:
+            rotations[comp.key] = self._best_rotation(comp, place, signal)
+        return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
+
+    def _pack_rows(self, comps, order, by_key, place: dict[str, tuple[float, float]]) -> None:
+        left, right, top = 25.4, 271.78, 38.1
+        gap_x, gap_y = 12.7, 15.24
+        x, y, row_h = left, top, 0.0
+        for key in order:
+            comp = by_key[key]
+            info = self._symbol(comp.lib_id)
+            w = h = 20.32
+            if info is not None:
+                pins = info.pins_of(comp.unit)
+                if pins:
+                    xs = [p.x for p in pins]
+                    ys = [p.y for p in pins]
+                    w = max(max(xs) - min(xs) + 2 * 7.62, 12.7)
+                    h = max(max(ys) - min(ys) + 2 * 7.62, 12.7)
+            w, h = round(w, 2), round(h, 2)
+            if x + w > right:
+                x, y, row_h = left, y + row_h + gap_y, 0.0
+            place[key] = (self._snap(x + w / 2), self._snap(y + h / 2))
+            x += w + gap_x
+            row_h = max(row_h, h)
+
+    @staticmethod
+    def _snap(value: float) -> float:
+        return round(value / 1.27) * 1.27
+
+    def _best_rotation(self, comp, place, signal) -> int:
+        info = self._symbol(comp.lib_id)
+        if info is None:
+            return 0
+        key = comp.key
+        if key not in place:
+            return 0
+        targets: list[tuple[Pin, tuple[float, float], float]] = []
+        px, py = place[key]
+        for net in signal:
+            tokens = [t for t in net.pins if self.key_of(t) == key]
+            if not tokens:
+                continue
+            others = sorted({self.key_of(t) for t in net.pins} - {key})
+            for other in others:
+                if other not in place:
+                    continue
+                ox, oy = place[other]
+                vx, vy = ox - px, oy - py
+                norm = math.hypot(vx, vy) or 1.0
+                for token in tokens:
+                    try:
+                        pin = info.pin(token.split(":", 1)[1], comp.unit)
+                    except LibraryError:
+                        continue
+                    targets.append((pin, (vx / norm, vy / norm), 1.0))
+        # Power pins should end up pointing where a reader expects them:
+        # ground down, supplies up.  This also keeps every rail symbol upright.
+        for net in self.ir.nets:
+            if not is_power_net(net.name, net.cls):
+                continue
+            ground = net.name.strip().upper() in GROUND_NAMES
+            want = (0.0, 1.0) if ground else (0.0, -1.0)
+            for token in net.pins:
+                if self.key_of(token) != key:
+                    continue
+                try:
+                    pin = info.pin(token.split(":", 1)[1], comp.unit)
+                except LibraryError:
+                    continue
+                targets.append((pin, want, 2.5))
+        if not targets:
+            return 0
+
+        def score_of(rotation: int) -> float:
+            total = 0.0
+            for pin, (tx, ty), weight in targets:
+                ox, oy = pin_outward(rotation, pin)
+                total += weight * (1.0 - (ox * tx + oy * ty))
+            return total
+
+        rotations = (0, 90, 180, 270)
+        best = min(rotations, key=score_of)
+
+        # A two-terminal part holding one power net and one signal net looks best
+        # when its power terminal is horizontal: the rail then becomes a label on
+        # the far side instead of an upright symbol fighting with a neighbour.
+        pins = info.pins_of(comp.unit)
+        if len(pins) == 2:
+            kinds = []
+            for pin in pins:
+                tokens = [t for t in (f"{comp.ref}:{pin.name}", f"{comp.ref}:{pin.number}")]
+                net_kind = None
+                for net in self.ir.nets:
+                    if any(tok in net.pins for tok in tokens):
+                        net_kind = is_power_net(net.name, net.cls)
+                        break
+                kinds.append(net_kind)
+            if kinds.count(True) == 1 and kinds.count(False) == 1:
+                power_pin = pins[kinds.index(True)]
+                pname = ""
+                for net in self.ir.nets:
+                    if any(
+                        tok in net.pins
+                        for tok in (f"{comp.ref}:{power_pin.name}", f"{comp.ref}:{power_pin.number}")
+                    ):
+                        pname = net.name.strip().upper()
+                        break
+                ground = pname in GROUND_NAMES
+                ox, oy = pin_outward(best, power_pin)
+                unnatural = (ground and oy < -0.5) or ((not ground) and oy > 0.5)
+                if unnatural:
+                    # Turn the part sideways so its power terminal can leave
+                    # horizontally and become a label instead of a rail symbol
+                    # that would collide with the neighbouring pin row.
+                    best = min((90, 270), key=score_of)
+
+        return best

@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>nl2board · 自然语言画电路板</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #111821;
+    --panel-2: #0e141c;
+    --line: #1e2a38;
+    --text: #dbe6f2;
+    --muted: #7d8fa6;
+    --accent: #3ddc97;
+    --accent-2: #4aa8ff;
+    --warn: #ffb454;
+    --fail: #ff6b6b;
+    --mono: "Cascadia Code", Consolas, "JetBrains Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 22px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #101823, #0b0f14);
+  }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header .tag {
+    font-size: 11px; color: var(--accent); border: 1px solid #1f4d3c;
+    padding: 2px 8px; border-radius: 999px; background: #0e241c;
+  }
+  header .spacer { flex: 1; }
+  header a { color: var(--muted); text-decoration: none; font-size: 12px; }
+  header a:hover { color: var(--text); }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  aside {
+    width: 268px; border-right: 1px solid var(--line); background: var(--panel-2);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  aside .head { padding: 12px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  #history { overflow: auto; padding: 8px; }
+  .run-item {
+    padding: 9px 10px; border: 1px solid transparent; border-radius: 8px;
+    cursor: pointer; margin-bottom: 4px;
+  }
+  .run-item:hover { background: #131c26; border-color: var(--line); }
+  .run-item.active { background: #14222c; border-color: #24506b; }
+  .run-item .t { font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+  .run-item .p { font-size: 11px; color: var(--muted); margin-top: 2px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot.pass { background: var(--accent); }
+  .dot.fail { background: var(--fail); }
+  .dot.running { background: var(--warn); }
+
+  section.work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .composer { padding: 16px 22px 10px; border-bottom: 1px solid var(--line); }
+  .composer textarea {
+    width: 100%; min-height: 74px; resize: vertical; background: #0d141c;
+    color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; font: inherit; outline: none;
+  }
+  .composer textarea:focus { border-color: #2f6f96; box-shadow: 0 0 0 3px #13303f; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  button {
+    background: #16352a; color: var(--accent); border: 1px solid #245c46;
+    padding: 8px 16px; border-radius: 8px; font: inherit; cursor: pointer;
+  }
+  button:hover { background: #1b4434; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: #121b25; color: var(--text); border-color: var(--line); }
+  button.ghost:hover { background: #17222e; }
+  button.primary { background: var(--accent); color: #06231a; border-color: var(--accent); font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  .scroll { flex: 1; overflow: auto; padding: 18px 22px 40px; min-height: 0; }
+  .empty { color: var(--muted); text-align: center; margin-top: 60px; }
+  pre.log {
+    background: #070b10; border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; font: 12px/1.6 var(--mono); color: #9fb3c8;
+    max-height: 190px; overflow: auto; white-space: pre-wrap; margin: 0 0 16px;
+  }
+  pre.log .ok { color: var(--accent); }
+  pre.log .err { color: var(--fail); }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 12px; color: #b9cbdd; font-weight: 600; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: #0f1a24; border: 1px solid var(--line); color: #a9bccf;
+  }
+  .chip.pass { color: var(--accent); border-color: #245c46; background: #10251d; }
+  .chip.fail { color: var(--fail); border-color: #5c2424; background: #251010; }
+  .chip.warn { color: var(--warn); border-color: #5c4524; background: #241d10; }
+
+  .schematic-wrap { background: #f6f4ef; border-radius: 10px; padding: 6px; }
+  .schematic-wrap img { width: 100%; display: block; border-radius: 6px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #17222e; }
+  th { color: var(--muted); font-weight: 500; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+
+  .nets { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .net { background: #0d151d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .net .name { font-family: var(--mono); font-size: 12px; color: var(--accent-2); }
+  .net .pin { font-family: var(--mono); font-size: 11px; color: #9fb3c8; margin-top: 3px; }
+
+  .issue { font-size: 12.5px; padding: 8px 10px; border-left: 3px solid var(--line); margin-bottom: 6px; }
+  .issue.error { border-color: var(--fail); }
+  .issue.warning { border-color: var(--warn); }
+  .issue .m { color: #b9cbdd; }
+  .issue .f { color: var(--muted); margin-top: 2px; }
+
+  .modify {
+    position: sticky; bottom: 0; background: linear-gradient(180deg, #0b0f14dd, #0b0f14);
+    border-top: 1px solid var(--line); padding: 12px 22px;
+    display: flex; gap: 10px; align-items: center;
+  }
+  .modify input {
+    flex: 1; background: #0d141c; border: 1px solid var(--line); color: var(--text);
+    border-radius: 9px; padding: 10px 13px; font: inherit; outline: none;
+  }
+  .modify input:focus { border-color: #2f6f96; }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 76px; background: #16232f; border: 1px solid #2b4358;
+    color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 12.5px;
+    opacity: 0; transform: translateY(6px); transition: .18s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .links a { color: var(--accent-2); text-decoration: none; font-size: 12.5px; }
+  .links a:hover { text-decoration: underline; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>nl2board</h1>
+  <span class="tag">自然语言 → KiCad 原理图</span>
+  <span class="spacer"></span>
+  <a href="/api/runs" target="_blank">JSON</a>
+</header>
+
+<main>
+  <aside>
+    <div class="head">历史运行</div>
+    <div id="history"></div>
+  </aside>
+
+  <section class="work">
+    <div class="composer">
+      <textarea id="prompt" placeholder="例如：用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%"></textarea>
+      <div class="row">
+        <button class="primary" id="generate">生成电路</button>
+        <span class="hint">流程：解析需求 → 网表审查 → 发射原理图 → ERC → 渲染 → 视觉审查</span>
+      </div>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <div class="empty" id="empty">输入一句中文电路需求，或从左侧选择一次历史运行。</div>
+      <pre class="log" id="log" hidden></pre>
+      <div id="result"></div>
+    </div>
+
+    <div class="modify">
+      <input id="instruction" placeholder="修改指令，例如：把限流电阻改成 1kΩ，并增加一个电源指示 LED" disabled />
+      <button class="primary" id="apply" disabled>应用修改</button>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let activeRun = null;
+let polling = null;
+
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  } : undefined);
+  return res.json();
+}
+
+function timeAgo(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return Math.round(s) + " 秒前";
+  if (s < 3600) return Math.round(s / 60) + " 分钟前";
+  if (s < 86400) return Math.round(s / 3600) + " 小时前";
+  return Math.round(s / 86400) + " 天前";
+}
+
+async function loadHistory() {
+  const data = await api("/api/runs");
+  const box = $("history");
+  box.innerHTML = "";
+  for (const run of data.runs || []) {
+    const el = document.createElement("div");
+    el.className = "run-item" + (run.run_id === activeRun ? " active" : "");
+    el.innerHTML = `
+      <div class="t"><span class="dot ${run.status || 'running'}"></span>
+        <span>${escapeHtml(run.title || "未命名")}</span></div>
+      <div class="p">${escapeHtml(run.prompt || "")}</div>
+      <div class="p">${timeAgo(run.mtime || 0)}</div>`;
+    el.onclick = () => showRun(run.run_id);
+    box.appendChild(el);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function statusChip(report) {
+  const ok = report.status === "pass";
+  return `<span class="chip ${ok ? "pass" : "fail"}">${ok ? "✓ 通过" : "✗ 未通过"}</span>`;
+}
+
+async function showRun(runId) {
+  activeRun = runId;
+  localStorage.setItem("nl2board.active", runId);
+  $("instruction").disabled = false;
+  $("apply").disabled = false;
+  $("empty").hidden = true;
+  const report = await api("/api/run/" + encodeURIComponent(runId));
+  render(report);
+  loadHistory();
+}
+
+function render(report) {
+  if (!report || !report.run_id) return;
+  activeRun = report.run_id;
+  const r1 = report.review1, r2 = report.review2;
+  const diag = report.diagnostics || [];
+  const erc = report.erc || [];
+  const ir = report.ir || {};
+  const comps = ir.components || [];
+  const nets = ir.nets || [];
+  const artifacts = report.artifacts || {};
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/";
+
+  const issues = (gate, data) => {
+    const list = (data && data.issues) || [];
+    if (!list.length) return `<div class="hint">无问题</div>`;
+    return list.map((it) => `
+      <div class="issue ${escapeHtml(it.severity || "warning")}">
+        <div class="m">[${escapeHtml(it.code || "")}] ${escapeHtml(it.message || "")}</div>
+        ${it.fix ? `<div class="f">建议：${escapeHtml(it.fix)}</div>` : ""}
+      </div>`).join("");
+  };
+
+  const diagHtml = diag.length ? diag.map((d) => `
+      <div class="issue ${escapeHtml(d.severity)}">
+        <div class="m">[${escapeHtml(d.code)}] ${escapeHtml(d.target || "")} ${escapeHtml(d.message)}</div>
+        ${d.hint ? `<div class="f">${escapeHtml(d.hint)}</div>` : ""}
+      </div>`).join("") : `<div class="hint">确定性校验 0 问题</div>`;
+
+  const ercHtml = erc.length ? erc.map((d) => `
+      <div class="issue ${escapeHtml(d.severity)}">
+        <div class="m">[${escapeHtml(d.code)}] ${escapeHtml(d.message)}</div>
+      </div>`).join("") : `<div class="hint">ERC 0 违规</div>`;
+
+  $("result").innerHTML = `
+    <div class="card">
+      <div class="chips" style="margin-bottom:10px">
+        ${statusChip(report)}
+        <span class="chip">${escapeHtml(report.spec?.title || "")}</span>
+        <span class="chip">${escapeHtml(report.spec?.supply || "")} 供电</span>
+        <span class="chip">${comps.length} 元件</span>
+        <span class="chip">${nets.length} 网络</span>
+        <span class="chip">ERC ${erc.length}</span>
+        <span class="chip">${report.stats?.elapsed_s ?? "?"}s</span>
+      </div>
+      <div class="hint" style="margin-bottom:12px">${escapeHtml(report.prompt || "")}</div>
+      ${report.instruction ? `<div class="hint">修改指令：${escapeHtml(report.instruction)}</div>` : ""}
+      ${artifacts.png ? `
+        <div class="schematic-wrap">
+          <img alt="KiCad 原理图渲染" src="${base}schematic.png?t=${Date.now()}" />
+        </div>` : `<div class="hint">本次没有生成渲染图（PDF 导出失败）</div>`}
+      <div class="actions">
+        <button class="primary" onclick="openInKiCad('${escapeHtml(report.run_id)}')">打开原理图 (.kicad_sch)</button>
+        ${artifacts.pdf ? `<a href="${base}${escapeHtml(artifacts.pdf)}" target="_blank"><button class="ghost">PDF</button></a>` : ""}
+        ${artifacts.svg ? `<a href="${base}${escapeHtml(artifacts.svg)}" target="_blank"><button class="ghost">SVG</button></a>` : ""}
+        ${artifacts.netlist ? `<a href="${base}${escapeHtml(artifacts.netlist)}" download><button class="ghost">网表</button></a>` : ""}
+        ${artifacts.bom ? `<a href="${base}${escapeHtml(artifacts.bom)}" download><button class="ghost">BOM</button></a>` : ""}
+        <a href="/run/${encodeURIComponent(report.run_id)}/preview.html" target="_blank"><button class="ghost">完整报告</button></a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>元件表</h2>
+      <table><thead><tr><th>Ref</th><th>lib_id</th><th>值</th><th>封装</th><th>说明</th></tr></thead><tbody>
+      ${comps.map((c) => `<tr><td class="mono">${escapeHtml(c.ref)}</td><td class="mono">${escapeHtml(c.lib_id)}</td>
+        <td>${escapeHtml(c.value)}</td><td class="mono">${escapeHtml(c.footprint || "—")}</td>
+        <td class="hint">${escapeHtml(c.notes || "")}</td></tr>`).join("")}
+      </tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>网络与引脚</h2>
+      <div class="nets">
+        ${nets.map((n) => `<div class="net">
+          <div class="name">${escapeHtml(n.name)} <span class="chip" style="padding:0 6px">${escapeHtml(n.class || "signal")}</span></div>
+          <div class="pin">${(n.pins || []).map(escapeHtml).join(" · ")}</div>
+        </div>`).join("")}
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>审查与校验</h2>
+      <div class="chips" style="margin-bottom:10px">
+        <span class="chip ${r1?.passed ? "pass" : "fail"}">网表审查：${r1 ? escapeHtml(r1.verdict) : "跳过"}</span>
+        <span class="chip ${r2?.passed ? "pass" : "fail"}">视觉审查：${r2 ? escapeHtml(r2.verdict) : "跳过"}</span>
+      </div>
+      <div class="hint" style="margin-bottom:6px">第一轮（结构 / 引脚真值 / 电气 / 意图）</div>
+      ${issues("r1", r1)}
+      <div class="hint" style="margin:10px 0 6px">第二轮（渲染图可读性）</div>
+      ${issues("r2", r2)}
+      <div class="hint" style="margin:10px 0 6px">确定性校验</div>
+      ${diagHtml}
+      <div class="hint" style="margin:10px 0 6px">KiCad ERC</div>
+      ${ercHtml}
+    </div>`;
+}
+
+async function openInKiCad(runId) {
+  const res = await api("/api/open", { run_id: runId, artifact: "schematic.kicad_sch" });
+  toast(res.ok ? "已交给系统打开（若未弹出，请检查 KiCad 文件关联）" : "无法自动打开：" + (res.error || "未知错误"));
+}
+
+async function watchJob(jobId) {
+  clearInterval(polling);
+  $("log").hidden = false;
+  $("log").textContent = "排队中…";
+  polling = setInterval(async () => {
+    const job = await api("/api/jobs/" + jobId);
+    $("log").textContent = (job.log || []).join("\n") || "…";
+    $("log").scrollTop = $("log").scrollHeight;
+    if (job.state === "done") {
+      clearInterval(polling);
+      $("log").textContent += "\n[done]";
+      if (job.report) { render(job.report); loadHistory(); }
+      toast("生成完成");
+      $("generate").disabled = false;
+    } else if (job.state === "error") {
+      clearInterval(polling);
+      $("log").textContent += "\n[error] " + job.error;
+      toast("生成失败：" + job.error);
+      $("generate").disabled = false;
+    }
+  }, 1200);
+}
+
+$("generate").onclick = async () => {
+  const prompt = $("prompt").value.trim();
+  if (!prompt) { toast("请先输入电路需求"); return; }
+  $("generate").disabled = true;
+  $("result").innerHTML = "";
+  $("empty").hidden = true;
+  const res = await api("/api/run", { prompt });
+  if (res.job_id) watchJob(res.job_id);
+  else { toast("启动失败：" + (res.error || "")); $("generate").disabled = false; }
+};
+
+$("apply").onclick = async () => {
+  const instruction = $("instruction").value.trim();
+  if (!instruction || !activeRun) return;
+  $("apply").disabled = true;
+  const res = await api("/api/modify", { run_id: activeRun, instruction });
+  if (res.job_id) watchJob(res.job_id);
+  else { toast("启动失败：" + (res.error || "")); $("apply").disabled = false; }
+  $("instruction").value = "";
+  setTimeout(() => { $("apply").disabled = false; }, 1500);
+};
+
+$("prompt").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") $("generate").click();
+});
+
+loadHistory();
+const last = localStorage.getItem("nl2board.active");
+if (last) showRun(last).catch(() => {});
+</script>
+</body>
+</html>

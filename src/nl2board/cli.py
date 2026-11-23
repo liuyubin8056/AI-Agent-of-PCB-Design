@@ -1,0 +1,206 @@
+"""Command line entry point: ``python -m nl2board.cli``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import sys
+import tempfile
+from pathlib import Path
+
+from .config import RUNS_DIR, find_kicad_cli, find_kicad_libs, llm_config, llm_key_source
+from .pipeline import Options, PipelineError, emit_only, run
+
+
+def _ok(flag: bool) -> str:
+    return "[ok]  " if flag else "[FAIL]"
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    print("nl2board doctor")
+    failures = 0
+
+    version = platform.python_version()
+    py_ok = tuple(int(x) for x in version.split(".")[:2]) >= (3, 10)
+    print(f"{_ok(py_ok)} python {version}")
+    failures += 0 if py_ok else 1
+
+    cli = find_kicad_cli()
+    print(f"{_ok(bool(cli))} kicad-cli: {cli or 'not found (set KICAD_CLI)'}")
+    if cli:
+        from .render import KicadTools
+
+        try:
+            print(f"       version: {KicadTools(cli).version()}")
+        except Exception as exc:
+            print(f"       version check failed: {exc}")
+    else:
+        failures += 1
+
+    libdir = find_kicad_libs()
+    if libdir:
+        from .kicadlib import SymbolLibrary
+
+        count = SymbolLibrary(libdir).count
+        print(f"[ok]   symbols: {libdir} ({count} symbols)")
+        if count < 1000:
+            print("       warning: suspiciously few symbols")
+    else:
+        print("[FAIL] symbols: directory not found")
+        failures += 1
+
+    try:
+        import pymupdf  # noqa: F401
+
+        print("[ok]   pymupdf (PDF -> PNG for visual review)")
+    except ImportError:
+        try:
+            import fitz  # noqa: F401
+
+            print("[ok]   PyMuPDF as fitz (PDF -> PNG)")
+        except ImportError:
+            print("[FAIL] pymupdf missing: python -m pip install pymupdf")
+            failures += 1
+
+    cfg = llm_config()
+    if cfg["api_key"]:
+        masked = cfg["api_key"][:4] + "..." + cfg["api_key"][-4:]
+        print(f"[ok]   llm: {cfg['base_url']} model={cfg['model']} key={masked} ({llm_key_source()})")
+    else:
+        print("[FAIL] llm: no API key in .env (copy .env.example to .env and fill LLM_API_KEY)")
+        failures += 1
+
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.NamedTemporaryFile(dir=RUNS_DIR, suffix=".tmp", delete=True):
+            pass
+        print(f"[ok]   runs dir writable: {RUNS_DIR}")
+    except OSError as exc:
+        print(f"[FAIL] runs dir not writable: {exc}")
+        failures += 1
+
+    print()
+    print("doctor:", "all good" if failures == 0 else f"{failures} problem(s) found")
+    return 0 if failures == 0 else 1
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    options = Options(
+        mode=args.mode,
+        review=not args.no_review,
+        max_repairs=args.max_repairs,
+        fresh=args.fresh,
+        model=args.model,
+    )
+    try:
+        report = run(args.prompt, options)
+    except PipelineError as exc:
+        print(f"\nFAILED: {exc}", file=sys.stderr)
+        return 2
+    print()
+    print(f"status : {report['status']}")
+    print(f"design : {report['spec']['title']}")
+    print(f"preview: {report['preview']}")
+    print(f"index  : {report['index']}")
+    print(f"dir    : {report['store']}")
+    return 0 if report["status"] == "pass" else 1
+
+
+def cmd_emit(args: argparse.Namespace) -> int:
+    design = Path(args.design)
+    if not design.is_file():
+        print(f"no such file: {design}", file=sys.stderr)
+        return 2
+    out = Path(args.out) if args.out else design.parent / "manual_emit"
+    path = emit_only(design, out)
+    print(f"wrote {path}")
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    rows = []
+    for manifest in sorted(RUNS_DIR.glob("*/manifest.json")):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            continue
+        rows.append((data.get("created", ""), data.get("status", "?"), data.get("run_id", manifest.parent.name)))
+    if not rows:
+        print("no runs yet")
+        return 0
+    for created, status, run_id in sorted(rows, reverse=True):
+        print(f"{created}  {status:<4}  {run_id}")
+    return 0
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    import threading
+    import webbrowser
+
+    from .webapp import serve
+
+    httpd = serve(args.host, args.port)
+    url = f"http://{args.host}:{args.port}"
+    print(f"nl2board web: {url}")
+    print("按 Ctrl+C 停止")
+    if not args.no_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="nl2board",
+        description="自然语言 -> 电路 IR -> KiCad 原理图（带两轮独立审查）",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    doctor = sub.add_parser("doctor", help="检查本机环境")
+    doctor.set_defaults(func=cmd_doctor)
+
+    run_p = sub.add_parser("run", help="从自然语言生成原理图")
+    run_p.add_argument("prompt", help="自然语言描述，例如：5V 点亮一个红色 LED")
+    run_p.add_argument("--mode", choices=["block", "free"], default="block",
+                       help="block=带积木提示，free=纯模型生成（消融实验）")
+    run_p.add_argument("--no-review", action="store_true", help="跳过两轮子智能体审批")
+    run_p.add_argument("--max-repairs", type=int, default=2, help="最多修复轮数")
+    run_p.add_argument("--fresh", action="store_true", help="忽略 LLM 缓存")
+    run_p.add_argument("--model", default=None, help="覆盖模型名")
+    run_p.set_defaults(func=cmd_run)
+
+    emit_p = sub.add_parser("emit", help="只把已有设计 JSON 发射成原理图")
+    emit_p.add_argument("design", help="设计 JSON（含 spec 与 ir）")
+    emit_p.add_argument("--out", default=None, help="输出目录")
+    emit_p.set_defaults(func=cmd_emit)
+
+    list_p = sub.add_parser("list", help="列出历史运行")
+    list_p.set_defaults(func=cmd_list)
+
+    web_p = sub.add_parser("web", help="启动本地网页应用（输入自然语言画电路）")
+    web_p.add_argument("--host", default="127.0.0.1")
+    web_p.add_argument("--port", type=int, default=8765)
+    web_p.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    web_p.set_defaults(func=cmd_web)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

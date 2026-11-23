@@ -1,0 +1,91 @@
+{
+  "blocks": [
+    {
+      "name": "power_led",
+      "keywords": ["led", "灯", "指示", "status"],
+      "description": "Supply -> series resistor -> LED -> ground. R = (Vsupply - Vf) / 10mA.",
+      "components": [
+        {"ref": "R1", "lib_id": "Device:R", "value": "330"},
+        {"ref": "D1", "lib_id": "Device:LED", "value": "Red"}
+      ],
+      "nets": [
+        {"name": "LED_A", "cls": "signal", "pins": ["R1:2", "D1:A"]}
+      ],
+      "wiring_notes": "R1 pin 1 to the positive rail; D1 K to GND. 5V/red -> 330R, 3V3 -> 180R."
+    },
+    {
+      "name": "decoupling",
+      "keywords": ["decoupling", "去耦", "旁路", "100nF"],
+      "description": "100nF from every IC supply pin to ground, placed close to the pin.",
+      "components": [
+        {"ref": "C1", "lib_id": "Device:C", "value": "100nF"}
+      ],
+      "nets": [
+        {"name": "VCC", "cls": "power", "pins": ["C1:1"]},
+        {"name": "GND", "cls": "power", "pins": ["C1:2"]}
+      ],
+      "wiring_notes": "One capacitor per supply pin; add a 10uF bulk capacitor near the regulator."
+    },
+    {
+      "name": "reset_button",
+      "keywords": ["reset", "复位", "按键", "button"],
+      "description": "Active-low reset: 10k pull-up to VCC, push button to GND, optional 100nF.",
+      "components": [
+        {"ref": "R2", "lib_id": "Device:R", "value": "10k"},
+        {"ref": "SW1", "lib_id": "Device:SW_Push", "value": "Reset"}
+      ],
+      "nets": [
+        {"name": "RESET", "cls": "signal", "pins": ["R2:2", "SW1:1"]},
+        {"name": "VCC", "cls": "power", "pins": ["R2:1"]},
+        {"name": "GND", "cls": "power", "pins": ["SW1:2"]}
+      ],
+      "wiring_notes": "RESET also goes to the MCU reset pin. Button shorts RESET to GND."
+    },
+    {
+      "name": "crystal_16m",
+      "keywords": ["crystal", "晶振", "时钟", "16MHz"],
+      "description": "16MHz crystal with two 22pF load capacitors to ground.",
+      "components": [
+        {"ref": "Y1", "lib_id": "Device:Crystal", "value": "16MHz"},
+        {"ref": "C2", "lib_id": "Device:C", "value": "22pF"},
+        {"ref": "C3", "lib_id": "Device:C", "value": "22pF"}
+      ],
+      "nets": [
+        {"name": "XTAL1", "cls": "signal", "pins": ["Y1:1", "C2:1"]},
+        {"name": "XTAL2", "cls": "signal", "pins": ["Y1:2", "C3:1"]},
+        {"name": "GND", "cls": "power", "pins": ["C2:2", "C3:2"]}
+      ],
+      "wiring_notes": "XTAL1/XTAL2 also go to the MCU clock pins."
+    },
+    {
+      "name": "ldo_5v",
+      "keywords": ["ldo", "稳压", "5V", "AMS1117", "regulator"],
+      "description": "Linear regulator 5V: 10uF input, 10uF output, 100nF output.",
+      "components": [
+        {"ref": "U2", "lib_id": "Regulator_Linear:AMS1117-5.0", "value": "AMS1117-5.0"},
+        {"ref": "C4", "lib_id": "Device:C", "value": "10uF"},
+        {"ref": "C5", "lib_id": "Device:C", "value": "10uF"}
+      ],
+      "nets": [
+        {"name": "VIN", "cls": "power", "pins": ["U2:3", "C4:1"]},
+        {"name": "+5V", "cls": "power", "pins": ["U2:2", "C5:1"]},
+        {"name": "GND", "cls": "power", "pins": ["U2:1", "C4:2", "C5:2"]}
+      ],
+      "wiring_notes": "AMS1117 pinout: 1=GND, 2=VOUT, 3=VIN. Output is 5.0V."
+    },
+    {
+      "name": "mcu_minimal",
+      "keywords": ["mcu", "单片机", "ATmega", "最小系统"],
+      "description": "ATmega328P minimal system: supply, decoupling, reset, crystal, ISP header.",
+      "components": [
+        {"ref": "U1", "lib_id": "MCU_Microchip_ATmega:ATmega328P-AU", "value": "ATmega328P-AU"},
+        {"ref": "C1", "lib_id": "Device:C", "value": "100nF"}
+      ],
+      "nets": [
+        {"name": "VCC", "cls": "power", "pins": ["U1:VCC", "C1:1"]},
+        {"name": "GND", "cls": "power", "pins": ["U1:GND", "C1:2"]}
+      ],
+      "wiring_notes": "Add reset_button, crystal_16m, and an ISP connector; AVCC also needs 100nF."
+    }
+  ]
+}
