@@ -13,3 +13,11 @@ dist/
 *.egg-info/
 
 .env
+.vscode/
+.dsh-ops-*.lock
+.idea/
+node_modules/
+*.swp
+*.tmp
+.DS_Store
+Thumbs.db

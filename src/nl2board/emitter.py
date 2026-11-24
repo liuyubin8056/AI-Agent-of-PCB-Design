@@ -75,6 +75,7 @@ class Loc:
     ey: float
     ox: float
     oy: float
+    unit: int = 1
 
 
 @dataclass
@@ -154,7 +155,7 @@ class SchematicEmitter:
                 ex, ey = ax + ox * stub, ay + oy * stub
                 body.append(self._wire(ax, ay, ex, ey))
                 stubs.append((ax, ay, ex, ey))
-                loc = Loc(comp.ref, info, pin, ax, ay, ex, ey, ox, oy)
+                loc = Loc(comp.ref, info, pin, ax, ay, ex, ey, ox, oy, comp.unit)
                 locations[f"{comp.ref}:{pin.number}"] = loc
                 if pin.name and pin.name not in ("", "~"):
                     locations[f"{comp.ref}:{pin.name}"] = loc
@@ -163,6 +164,30 @@ class SchematicEmitter:
                 xs = [p[0] for p in points]
                 ys = [p[1] for p in points]
                 obstacles.append(Rect(min(xs), min(ys), max(xs), max(ys)))
+            for rect in self._text_rects(info, comp.ref, comp.value, cx, cy, rotation, comp.unit):
+                # Never let a text box swallow a pin or stub end: that would
+                # make the net unroutable instead of merely ugly.
+                guarded = Rect(rect.x1 - 1.27, rect.y1 - 1.27, rect.x2 + 1.27, rect.y2 + 1.27)
+                if any(
+                    guarded.x1 <= px <= guarded.x2 and guarded.y1 <= py <= guarded.y2
+                    for px, py in points
+                ):
+                    continue
+                obstacles.append(rect)
+
+        pin_net = {token: net for net in ir.nets for token in net.pins}
+        power_only: set[tuple[str, int]] = set()
+        for comp in ir.components:
+            info = self._symbol(used, comp.lib_id)
+            tokens = [
+                f"{comp.ref}:{pin.number}" for pin in info.pins_of(comp.unit) if not pin.hidden
+            ]
+            if tokens and all(
+                token in pin_net
+                and self._is_power_net(pin_net[token].name, pin_net[token].cls)
+                for token in tokens
+            ):
+                power_only.add((comp.ref, comp.unit))
 
         router = Router(obstacles)
         for (sx1, sy1, sx2, sy2) in stubs:
@@ -186,7 +211,27 @@ class SchematicEmitter:
                 if lib_id:
                     ground = lib_id.split(":")[-1] in GROUND_LIB
                     anchor_point = None
+                    bus_locs = [loc for loc in resolved if (loc.ref, loc.unit) in power_only]
+                    if bus_locs:
+                        # The bus carries the only PWR_FLAG for this net; a second
+                        # flag would trip ERC pin_to_pin (power output vs power output).
+                        flagged.add(net.name)
+                        self._emit_bus(
+                            net.name,
+                            lib_id,
+                            ground,
+                            bus_locs,
+                            body,
+                            used,
+                            counter,
+                            root_uuid,
+                            stats,
+                            router,
+                            taken,
+                        )
                     for loc in resolved:
+                        if (loc.ref, loc.unit) in power_only:
+                            continue
                         rail = self._symbol(used, lib_id)
                         natural = (loc.oy > 0.5) if ground else (loc.oy < -0.5)
                         if abs(loc.ox) <= 0.5 and natural:
@@ -366,6 +411,84 @@ class SchematicEmitter:
             used[lib_id] = self.libs.resolve(lib_id)
         return used[lib_id]
 
+    def _emit_bus(
+        self,
+        net_name: str,
+        lib_id: str,
+        ground: bool,
+        locs: list[Loc],
+        body: list[list],
+        used: dict,
+        counter: dict,
+        root_uuid: str,
+        stats: dict,
+        router: Router,
+        taken: list[tuple[float, float]],
+    ) -> None:
+        """One trunk line + one symbol for a group of supply-only parts.
+
+        The docked power section otherwise needs a rail symbol on every pin
+        (12 of them for a three-chip adder).  A short trunk turns that into one
+        upright symbol plus one flag per net, which reads like a real supply
+        bus and keeps the ERC power-driver happy.
+        """
+        snap = lambda v: round(v / 1.27) * 1.27
+        stub_ys = [loc.ey for loc in locs]
+        stub_xs = [loc.ex for loc in locs]
+        trunk_y = snap((max(stub_ys) + 7.62) if ground else (min(stub_ys) - 7.62))
+        x0 = snap(min(stub_xs) - 5.08)
+        x1 = snap(max(stub_xs))
+        for loc in locs:
+            body.append(self._wire(loc.ex, loc.ey, loc.ex, trunk_y))
+            stats["wires"] += 1
+            router.mark(loc.ex, loc.ey, loc.ex, trunk_y)
+            taken.append((loc.ex, trunk_y))
+        body.append(self._wire(x0, trunk_y, x1, trunk_y))
+        stats["wires"] += 1
+        router.mark(x0, trunk_y, x1, trunk_y)
+        for x in sorted({loc.ex for loc in locs}):
+            if x0 < x < x1:
+                body.append(self._junction(x, trunk_y))
+                stats["junctions"] += 1
+
+        rail = self._symbol(used, lib_id)
+        body.append(
+            self._instance(
+                rail,
+                "#PWR%02d" % (counter["#PWR"] + 1),
+                net_name,
+                x0,
+                trunk_y,
+                0,
+                root_uuid,
+                hide_reference=True,
+            )
+        )
+        counter["#PWR"] += 1
+        taken.append((x0, trunk_y))
+        router.mark(x0, trunk_y, x0, trunk_y)
+
+        flag = self._symbol(used, PWR_FLAG)
+        fx = snap(x0 - 5.08)
+        body.append(self._wire(x0, trunk_y, fx, trunk_y))
+        stats["wires"] += 1
+        router.mark(x0, trunk_y, fx, trunk_y)
+        body.append(
+            self._instance(
+                flag,
+                "#FLG%02d" % (counter["#FLG"] + 1),
+                "PWR_FLAG",
+                fx,
+                trunk_y,
+                0,
+                root_uuid,
+                hide_reference=True,
+                hide_value=True,
+            )
+        )
+        counter["#FLG"] += 1
+        taken.append((fx, trunk_y))
+
     def _power_lib(self, net_name: str) -> str | None:
         key = net_name.strip().upper()
         for name, lib_id in POWER_LIB.items():
@@ -403,6 +526,52 @@ class SchematicEmitter:
         if left:
             return 90
         return 0
+
+    def _text_rects(
+        self,
+        info: SymbolInfo,
+        ref: str,
+        value: str,
+        x: float,
+        y: float,
+        rotation: int,
+        unit: int,
+    ) -> list[Rect]:
+        """Approximate the drawn reference/value boxes.
+
+        Text is not a KiCad obstacle, so wires happily run through a value
+        string.  Feeding the boxes to the router as extra obstacles keeps
+        signals out of the labels without touching the pins themselves.
+        """
+        if info.lib_id in POWER_LIB.values():
+            return []
+        visible = info.pins_of(unit)
+        rotated = [pin_abs(0.0, 0.0, rotation, p) for p in visible]
+        horizontal = len({round(p[0], 3) for p in rotated}) > 1
+        if len(visible) > 2:
+            pts = [pin_abs(x, y, rotation, pin) for pin in visible]
+            min_x = min(px for px, _ in pts)
+            min_y = min(py for _, py in pts)
+            max_y = max(py for _, py in pts)
+            ats = [(min_x - 2.54, min_y - 2.54), (min_x - 2.54, max_y + 2.54)]
+            justify = "right"
+        elif horizontal:
+            ats = [(x, y - 5.08), (x, y + 5.08)]
+            justify = None
+        else:
+            ats = [(x - 4.572, y - 1.27), (x - 4.572, y + 1.27)]
+            justify = "right"
+        rects: list[Rect] = []
+        for text, (tx, ty) in zip((ref, value), ats):
+            if not text or str(text).startswith("#"):
+                continue
+            width = min(max(len(str(text)) * 1.016 + 1.27, 2.54), 25.4)
+            height = 2.54
+            if justify == "right":
+                rects.append(Rect(tx - width, ty - height / 2, tx, ty + height / 2))
+            else:
+                rects.append(Rect(tx - width / 2, ty - height / 2, tx + width / 2, ty + height / 2))
+        return rects
 
     def _instance(
         self,

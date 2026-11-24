@@ -475,6 +475,46 @@ class Placer:
             x += w + gap_x
             row_h = max(row_h, h)
 
+        # Barycentre pass: inside every row, order parts by the average x of the
+        # neighbours they connect to in other rows.  Two rows swapped this way
+        # straighten most of the long diagonal wiring.
+        neighbours: dict[str, set[str]] = {key: set() for key in place}
+        for net in self._signal_nets():
+            keys = {self.key_of(t) for t in net.pins}
+            for key in keys:
+                neighbours.setdefault(key, set()).update(keys - {key})
+        rows: dict[float, list[str]] = {}
+        for key, (px, py) in place.items():
+            rows.setdefault(round(py, 2), []).append(key)
+        for py, keys in rows.items():
+            if len(keys) < 2:
+                continue
+            xs = sorted(place[key][0] for key in keys)
+
+            def bary(key: str) -> float:
+                xs_near = [
+                    place[n][0]
+                    for n in neighbours.get(key, ())
+                    if n in place and abs(place[n][1] - py) > 1.0
+                ]
+                return sum(xs_near) / len(xs_near) if xs_near else place[key][0]
+
+            # Keep one chip's units contiguous: sort clusters by their average
+            # barycentre, then lay the units of each cluster in their old order.
+            groups: dict[str, list[str]] = {}
+            for key in keys:
+                groups.setdefault(key.split("@", 1)[0], []).append(key)
+
+            def cluster_bary(ref: str) -> float:
+                members = groups[ref]
+                return sum(bary(key) for key in members) / len(members)
+
+            ordered: list[str] = []
+            for ref in sorted(groups, key=cluster_bary):
+                ordered.extend(sorted(groups[ref], key=lambda k: place[k][0]))
+            for key, px in zip(ordered, xs):
+                place[key] = (px, py)
+
     @staticmethod
     def _snap(value: float) -> float:
         return round(value / 1.27) * 1.27
@@ -486,7 +526,7 @@ class Placer:
         key = comp.key
         if key not in place:
             return 0
-        targets: list[tuple[Pin, tuple[float, float], float]] = []
+        targets: list[tuple[Pin, tuple[float, float], tuple[float, float], float]] = []
         px, py = place[key]
         for net in signal:
             tokens = [t for t in net.pins if self.key_of(t) == key]
@@ -504,7 +544,7 @@ class Placer:
                         pin = info.pin(token.split(":", 1)[1], comp.unit)
                     except LibraryError:
                         continue
-                    targets.append((pin, (vx / norm, vy / norm), 1.0))
+                    targets.append((pin, (vx / norm, vy / norm), (ox, oy), 1.0))
         # Power pins should end up pointing where a reader expects them:
         # ground down, supplies up.  This also keeps every rail symbol upright.
         for net in self.ir.nets:
@@ -519,15 +559,20 @@ class Placer:
                     pin = info.pin(token.split(":", 1)[1], comp.unit)
                 except LibraryError:
                     continue
-                targets.append((pin, want, 2.5))
+                targets.append((pin, want, (px, py), 2.5))
         if not targets:
             return 0
 
         def score_of(rotation: int) -> float:
             total = 0.0
-            for pin, (tx, ty), weight in targets:
+            for pin, (tx, ty), (nx, ny), weight in targets:
                 ox, oy = pin_outward(rotation, pin)
                 total += weight * (1.0 - (ox * tx + oy * ty))
+                # Estimated lead length: pin offset + stub, compared with the
+                # neighbour's centre.  Tie-breaks rotations that point just as well.
+                rx, ry = rotate_point(pin.x, pin.y, rotation)
+                ex, ey = px + rx + ox * 5.08, py - ry + oy * 5.08
+                total += 0.004 * (abs(ex - nx) + abs(ey - ny))
             return total
 
         rotations = (0, 90, 180, 270)
