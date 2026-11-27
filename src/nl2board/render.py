@@ -28,11 +28,18 @@ class ToolResult:
 
 
 class KicadTools:
-    def __init__(self, cli: Path | None = None):
-        self.cli = Path(cli) if cli else find_kicad_cli()
-        if not self.cli or not Path(self.cli).exists():
-            raise KicadError("kicad-cli not found; set KICAD_CLI or install KiCad")
+    def __init__(self, cli: Path | None = None, mcp=None):
+        self.mcp = mcp
+        found = Path(cli) if cli else find_kicad_cli()
+        self.cli = found if (found and Path(found).exists()) else None
+        if self.cli is None and self.mcp is None:
+            raise KicadError("neither kicad-cli nor KiCAD-MCP-Server is available")
         self.log_path = Path("kicad-cli.log")
+
+    def backend(self) -> str:
+        if self.mcp is not None and self.cli is not None:
+            return "mcp+kicad-cli"
+        return "mcp" if self.mcp is not None else "kicad-cli"
 
     def _run(self, args: list[str], cwd: Path, log_path: Path | None = None) -> ToolResult:
         log_path = Path(log_path) if log_path else cwd / "kicad-cli.log"
@@ -52,6 +59,29 @@ class KicadTools:
     # ------------------------------------------------------------------- checks
     def erc(self, schematic: Path, out_json: Path, log: Path | None = None) -> list[dict]:
         schematic = Path(schematic)
+        if self.mcp is not None:
+            try:
+                count, text = self.mcp.erc(schematic)
+            except Exception as exc:  # MCPError or transport issue
+                count, text = -1, f"mcp erc failed: {exc}"
+            if count == 0:
+                Path(out_json).write_text(
+                    json.dumps({"source": "mcp", "sheets": [{"violations": []}]}),
+                    encoding="utf-8",
+                )
+                return []
+            if count > 0 and self.cli is None:
+                Path(out_json).write_text(
+                    json.dumps({"source": "mcp", "text": text}), encoding="utf-8"
+                )
+                return [{"type": "mcp_erc", "severity": "error", "description": text}]
+            if count > 0:
+                return self._erc_cli(schematic, out_json, log)
+        if self.cli is None:
+            raise KicadError("ERC needs kicad-cli or a working KiCAD-MCP-Server")
+        return self._erc_cli(schematic, out_json, log)
+
+    def _erc_cli(self, schematic: Path, out_json: Path, log: Path | None = None) -> list[dict]:
         result = self._run(
             [
                 "sch",
@@ -159,6 +189,22 @@ class KicadTools:
             if re.fullmatch(r"\d+\.\d+(\.\d+)?", stripped):
                 return stripped
         return text.splitlines()[-1].strip() if text else "unknown"
+
+
+    def render_png(self, schematic: Path, png_path: Path, dpi: int = 220) -> Path:
+        """Schematic screenshot: prefer the MCP renderer, fall back to PDF."""
+        if self.mcp is not None:
+            try:
+                shot = self.mcp.view_png(schematic, png_path, width=2000, height=1400)
+                if shot is not None:
+                    return shot
+            except Exception:
+                pass
+        if self.cli is None:
+            raise KicadError("no renderer available")
+        pdf = Path(png_path).with_suffix(".pdf")
+        self.export_pdf(schematic, pdf)
+        return pdf_to_png(pdf, png_path, dpi=dpi)
 
 
 def pdf_to_png(pdf_path: Path, png_path: Path, dpi: int = 220) -> Path:

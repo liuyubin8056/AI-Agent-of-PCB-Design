@@ -244,12 +244,14 @@ class Placer:
                 key = self.key_of(token)
                 pin_count[key] = pin_count.get(key, 0) + 1
 
+        place: dict[str, tuple[float, float]] = {}
+        candidates = comps
         hub = max(
-            comps,
+            candidates,
             key=lambda c: (len(adjacency.get(c.key, ())), pin_count.get(c.key, 0), c.key),
         )
         centre_x, centre_y = 148.59, 105.41
-        place: dict[str, tuple[float, float]] = {hub.key: (centre_x, centre_y)}
+        place[hub.key] = (centre_x, centre_y)
 
         def signal_weight(a: str, b: str) -> int:
             return sum(
@@ -261,7 +263,7 @@ class Placer:
 
         order: list[str] = []
         queue: list[str] = [hub.key]
-        seen = {hub.key}
+        seen = set(place)
         while queue:
             current = queue.pop(0)
             nxt = sorted(adjacency.get(current, ()), key=lambda k: (-signal_weight(current, k), k))

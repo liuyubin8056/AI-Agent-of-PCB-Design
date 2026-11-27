@@ -133,8 +133,12 @@ def render_preview(report: dict, svg_text: str = "") -> str:
     ir = report.get("ir", {})
     diagnostics = report.get("diagnostics", [])
     erc = report.get("erc", [])
+    plan = report.get("plan")
+    plan_review = report.get("plan_review")
     review1 = report.get("review1")
     review2 = report.get("review2")
+    analysis = report.get("analysis")
+    analyzer_diags = report.get("analyzer_diagnostics") or []
     status = report.get("status", "")
     stats = report.get("stats", {})
     artifacts = report.get("artifacts", {})
@@ -172,6 +176,7 @@ def render_preview(report: dict, svg_text: str = "") -> str:
   {_status_chip('ERC', not erc_errors)}
   {_status_chip('网表审查', r1_ok)}
   {_status_chip('视觉审查', r2_ok)}
+  {_status_chip('独立分析', not [d for d in analyzer_diags if d.get('severity') == 'error'])}
   <span class="chip">元件 {stats.get('components', 0)}</span>
   <span class="chip">网络 {stats.get('nets', 0)}</span>
   <span class="chip">LLM 调用 {stats.get('llm_calls', 0)}</span>
@@ -189,6 +194,10 @@ def render_preview(report: dict, svg_text: str = "") -> str:
     <ul>{''.join(f'<li>{_e(c)}</li>' for c in spec.get('constraints', [])) or '<li class="muted">无</li>'}</ul>
   </div>
 </div>
+
+{_plan_section(plan, plan_review)}
+
+{_analysis_section(analysis, analyzer_diags)}
 
 <h2>元件与网络</h2>
 <div class="grid">
@@ -250,3 +259,90 @@ def render_index(root: Path) -> Path:
     path = Path(root) / "index.html"
     path.write_text(page, encoding="utf-8")
     return path
+
+
+
+def _analysis_section(analysis: dict | None, diagnostics: list[dict]) -> str:
+    if not analysis:
+        return ""
+    rails = today = ""
+    rails = "".join(
+        f"<li>{_e(str(r.get('net', r))) if isinstance(r, dict) else _e(str(r))}</li>"
+        for r in (analysis.get("power_rails") or [])
+    ) or '<li class="muted">无</li>'
+    sev = analysis.get("by_severity") or {}
+    bom = analysis.get("bom_lock") or {}
+    rows = [
+        ("findings", analysis.get("total_findings")),
+        ("severity", sev),
+        ("trust", analysis.get("trust_level")),
+        ("provenance", f"{analysis.get('provenance_pct')}%"),
+        ("components / nets / wires", f"{analysis.get('components')} / {analysis.get('nets')} / {analysis.get('wires')}"),
+        ("BOM lock", f"{bom.get('locked_pct', bom.get('mpn_pct', '?'))}%"),
+        ("几何连通问题", analysis.get("connectivity_issues")),
+    ]
+    table = "".join(
+        f"<tr><th>{_e(str(k))}</th><td>{_e(str(v))}</td></tr>" for k, v in rows
+    )
+    return f"""<h2>独立分析（kicad-happy）</h2>
+<div class="grid">
+  <div class="card"><table>{table}</table></div>
+  <div class="card"><h3 style="margin-top:0">电源轨</h3><ul>{rails}</ul>
+  <p class="muted">这些 finding 默认只做报告，不参与判定；加 --strict-analyzer 才会把短路/单脚网/无源驱动升级为 error。</p></div>
+</div>
+<div class="card"><details><summary>分析器 finding ({len(diagnostics)})</summary>{_issues(diagnostics, source='analyzer')}</details></div>
+"""
+
+
+def _plan_section(plan: dict | None, plan_review: dict | None) -> str:
+    if not plan:
+        return ""
+    blocks = "".join(
+        "<tr><th>{}</th><td>{}<div class='muted'>{}</div></td></tr>".format(
+            _e(block.get("name", "")),
+            _e(block.get("purpose", "")),
+            _e("、".join(block.get("refs", []) or [])),
+        )
+        for block in plan.get("blocks", [])
+    )
+    parts = "".join(
+        f"<li><b>{_e(part.get('ref', ''))}</b> = {_e(part.get('lib_id', ''))} "
+        f"<span class='muted'>{_e(part.get('value', ''))} {_e(part.get('role', ''))}</span></li>"
+        for part in plan.get("parts", [])
+    )
+    lists = []
+    for key, title in (
+        ("assumptions", "假设"),
+        ("risks", "风险"),
+        ("acceptance", "验收检查"),
+        ("interfaces", "对外接口"),
+        ("rails", "电源轨"),
+    ):
+        values = plan.get(key) or []
+        if values:
+            items = "".join(f"<li>{_e(v)}</li>" for v in values)
+            lists.append(f"<div class='card'><h3 style='margin-top:0'>{title}</h3><ul>{items}</ul></div>")
+    verdict = ""
+    if plan_review:
+        ok = plan_review.get("passed")
+        verdict = (
+            f"<p>计划评审：<b>{'通过' if ok else '有意见'}</b> · "
+            f"{_e(plan_review.get('summary', ''))}</p>"
+        )
+        issues = plan_review.get("issues") or []
+        if issues:
+            verdict += "<ul>" + "".join(
+                f"<li>[{_e(i.get('severity', ''))}] {_e(i.get('message', ''))}</li>"
+                for i in issues
+                if isinstance(i, dict)
+            ) + "</ul>"
+    return f"""
+<h2>构建计划（plan mode）</h2>
+<div class='card'>{verdict}
+<details open><summary>{_e(plan.get('summary', ''))}</summary>
+<table>{blocks}</table>
+<h3>计划元件</h3><ul>{parts}</ul>
+</details></div>
+<div class='grid'>{''.join(lists)}</div>
+"""
+

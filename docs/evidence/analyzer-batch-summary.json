@@ -1,0 +1,1210 @@
+{
+ "summary": {
+  "files": 95,
+  "ok": 95,
+  "fail": 0,
+  "findings_total": 665,
+  "findings_min": 3,
+  "findings_max": 14,
+  "severity": {
+   "error": 190,
+   "warning": 9,
+   "info": 466
+  },
+  "detectors": [
+   [
+    "DO-DET",
+    123
+   ],
+   [
+    "DS-001",
+    95
+   ],
+   [
+    "SS-001",
+    95
+   ],
+   [
+    "LC-007",
+    95
+   ],
+   [
+    "LA-AUD",
+    90
+   ],
+   [
+    "DC-DET",
+    69
+   ],
+   [
+    "RC-DET",
+    48
+   ],
+   [
+    "EP-AUD",
+    30
+   ],
+   [
+    "NT-001",
+    14
+   ],
+   [
+    "SP-001",
+    3
+   ],
+   [
+    "RS-001",
+    2
+   ],
+   [
+    "CG-AUD",
+    1
+   ]
+  ],
+  "runs_with_connectivity_findings": 5,
+  "connectivity_findings_total": 17,
+  "analyzer_diagnostics_total": 5
+ },
+ "runs": [
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 1
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 1
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 1
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 1
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 1
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 14,
+   "by_severity": {
+    "error": 2,
+    "warning": 1,
+    "info": 11
+   },
+   "connectivity": 6,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 9,
+   "by_severity": {
+    "error": 2,
+    "warning": 1,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 9,
+   "by_severity": {
+    "error": 2,
+    "warning": 1,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 13,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 9,
+   "by_severity": {
+    "error": 2,
+    "warning": 2,
+    "info": 5
+   },
+   "connectivity": 1,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 7,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 5
+   },
+   "connectivity": 0,
+   "components": 8,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 11,
+   "by_severity": {
+    "error": 2,
+    "warning": 1,
+    "info": 8
+   },
+   "connectivity": 5,
+   "components": 7,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 1,
+    "info": 5
+   },
+   "connectivity": 1,
+   "components": 7,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 8,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 6
+   },
+   "connectivity": 0,
+   "components": 5,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 5,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 3
+   },
+   "connectivity": 0,
+   "components": 4,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 3,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 3,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 1
+   },
+   "connectivity": 0,
+   "components": 1,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 9,
+   "by_severity": {
+    "error": 2,
+    "warning": 2,
+    "info": 5
+   },
+   "connectivity": 4,
+   "components": 3,
+   "diagnostics": 0
+  },
+  {
+   "status": "OK",
+   "findings": 4,
+   "by_severity": {
+    "error": 2,
+    "warning": 0,
+    "info": 2
+   },
+   "connectivity": 0,
+   "components": 2,
+   "diagnostics": 0
+  }
+ ]
+}

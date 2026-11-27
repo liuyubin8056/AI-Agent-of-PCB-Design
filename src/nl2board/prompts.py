@@ -34,6 +34,14 @@ CONCEPTS: dict[str, list[str]] = {
     "晶体": ["Crystal"],
     "稳压": ["Regulator_Linear", "AMS1117"],
     "电源": ["Regulator_Linear", "Connector"],
+    "连接器": ["Conn_01x02", "Conn_01x03", "Conn_01x04", "Conn_01x06"],
+    "接口": ["Conn_01x02", "Conn_01x03", "Conn_01x04"],
+    "端子": ["Conn_01x02", "Conn_01x03"],
+    "排针": ["Conn_01x02", "Conn_01x03", "Conn_01x04"],
+    "输入": ["Conn_01x02", "Conn_01x03"],
+    "输出": ["Conn_01x02", "Conn_01x03"],
+    "供电": ["Conn_01x02", "Regulator_Linear"],
+    "插头": ["Conn_01x02"],
     "单片机": ["ATmega328", "MCU"],
     "微控制器": ["MCU"],
     "芯片": ["MCU", "Timer", "Amplifier"],
@@ -81,6 +89,9 @@ DEFAULT_IDS = [
     "Device:Q_NPN_BCE",
     "Device:Crystal",
     "Device:SW_Push",
+    "Connector_Generic:Conn_01x02",
+    "Connector_Generic:Conn_01x03",
+    "Connector_Generic:Conn_01x04",
     "power:GND",
     "power:+5V",
     "power:+3V3",
@@ -231,13 +242,16 @@ Output:
 """
 
 
-def design_messages(user_prompt: str, catalog: str, blocks: str) -> list[dict]:
+def design_messages(
+    user_prompt: str, catalog: str, blocks: str, plan_brief: str = ""
+) -> list[dict]:
     system = (
         DESIGN_SYSTEM
         + "\n\nCATALOG (authoritative lib_id and pin names):\n"
         + catalog
         + "\n\nOPTIONAL BLOCKS (reuse and renumber; do not copy refs blindly):\n"
         + (blocks or "(none)")
+        + (("\n\n" + plan_brief) if plan_brief else "")
     )
     return [
         {"role": "system", "content": system},
@@ -317,17 +331,22 @@ Severity policy (important):
   decoupling caps parked far away, cramped pin names - is a "warning".
   Warnings never block acceptance; do not inflate them to errors.
 
+Evidence rule (important): every issue must cite something checkable - a net name,
+a pin (R1:2), a rule id, or a coordinate/region on the sheet. An "error" without
+such evidence is downgraded automatically, so do not inflate guesses.
+
 Return JSON only:
 {"verdict": "pass" | "fail",
  "issues": [{"code": "V1xx", "severity": "error"|"warning",
-             "target": "area description", "message": "...", "fix": "..."}],
+             "target": "area description", "message": "...", "fix": "...",
+             "evidence": "net|pin|rule|coordinate that proves it"}],
  "summary": "one sentence"}
 verdict is "fail" only when at least one issue has severity "error".
 Be strict about real connection mistakes, but do not demand artistic beauty.
 """
 
 
-def review2_text(user_prompt: str, design_dict: dict) -> str:
+def review2_text(user_prompt: str, design_dict: dict, analysis: dict | None = None) -> str:
     comps = ", ".join(
         f"{c['ref']}={c['lib_id']}({c.get('value','')})"
         for c in design_dict.get("ir", {}).get("components", [])

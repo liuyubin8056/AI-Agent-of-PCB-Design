@@ -56,17 +56,23 @@ def _normalise(gate: str, data: dict, raw: str) -> ReviewResult:
     for item in data.get("issues", []) or []:
         if not isinstance(item, dict):
             continue
+        evidence = str(item.get("evidence", "") or "").strip()
+        severity = "error" if item.get("severity") == "error" else "warning"
+        if severity == "error" and not evidence:
+            # No checkable evidence -> a suggestion, never a gate failure.
+            severity = "warning"
         issues.append(
             {
                 "code": str(item.get("code", "R000")),
-                "severity": "error" if item.get("severity") == "error" else "warning",
+                "severity": severity,
                 "target": str(item.get("target", "")),
                 "message": str(item.get("message", "")),
                 "fix": str(item.get("fix", "")),
+                "evidence": evidence,
             }
         )
-    # The gate is about *errors*.  A reviewer that only lists cosmetic warnings
-    # should not block the pipeline, otherwise every iteration stalls on taste.
+    # The gate is about *evidenced errors*.  A reviewer that only lists cosmetic
+    # warnings should not block the pipeline, otherwise taste stalls iterations.
     if any(i["severity"] == "error" for i in issues):
         verdict = "fail"
     elif verdict == "fail":
@@ -107,11 +113,15 @@ def review_netlist(
 
 
 def review_visual(
-    client: LLMClient, user_prompt: str, design_dict: dict, png_path: Path
+    client: LLMClient,
+    user_prompt: str,
+    design_dict: dict,
+    png_path: Path,
+    analysis: dict | None = None,
 ) -> ReviewResult:
     messages = [
         {"role": "system", "content": REVIEWER2_SYSTEM},
-        image_message(png_path, review2_text(user_prompt, design_dict)),
+        image_message(png_path, review2_text(user_prompt, design_dict, analysis)),
     ]
     last_error: Exception | None = None
     for attempt, json_mode in enumerate((True, False, True)):

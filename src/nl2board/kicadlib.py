@@ -158,7 +158,13 @@ class SymbolLibrary:
         merged[1] = sexpr.Str(child_name)
         for sub in sexpr.find_all(merged, "symbol"):
             name = str(sub[1])
-            if name.startswith(parent_name + "_"):
+            # Inner units are named "<base>_<unit>_<style>"; the base may come from
+            # the parent (or the grandparent) of an extends chain, so rebuild the
+            # name from its tail instead of string-replacing one known prefix.
+            tail = name.rsplit("_", 2)
+            if len(tail) == 3 and tail[1].isdigit() and tail[2].isdigit():
+                sub[1] = sexpr.Str(f"{child_name}_{tail[1]}_{tail[2]}")
+            elif name.startswith(parent_name + "_"):
                 sub[1] = sexpr.Str(child_name + name[len(parent_name):])
         # Child properties override the parent's.
         merged[1:] = [c for c in merged[1:] if not _is(c, "property")]

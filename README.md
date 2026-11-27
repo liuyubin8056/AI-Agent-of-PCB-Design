@@ -47,14 +47,16 @@ python -m pip install -e .
 
 ```
 自然语言
-  └─(LLM)─> Spec + 电路 IR (JSON：元件、网络、引脚)
+  └─(LLM)─> Plan（功能块 / 选型 / 电源轨 / 对外接口 / 验收检查）
+        └─(子智能体)─> 计划评审（覆盖度、器件真实性、连通性、可画性）
+              └─(LLM)─> Spec + 电路 IR (JSON：元件、网络、引脚)
               └─> 确定性校验（引脚名/网络/短路/去耦…）
                     └─> 子智能体第一轮审批（只看 JSON + 权威引脚表）
                           └─> 布局（连接性摆放 + 电源朝向）
                                 └─> 正交 A* 布线（1.27mm 栅格，折弯计费，禁止穿器件）
                                       └─> KiCad 发射器（纯 Python 写 .kicad_sch）
-                                            └─> kicad-cli ERC
-                                                  └─> PDF/SVG/PNG/网表/BOM
+                                            └─> ERC（KiCAD-MCP-Server，缺省回退 kicad-cli）
+                                                  └─> PDF/SVG/PNG/网表/BOM（MCP 渲染优先）
                                                         └─> 网表回读比对（输入 IR == 导出网表）
                                                               └─> 子智能体第二轮审批（看渲染图）
                                                                     └─> runs/<id>/preview.html
@@ -67,6 +69,64 @@ python -m pip install -e .
 - **连线必须真的连**：信号网优先用导线（正交 A*，折弯有代价、器件体是障碍），只有确实布不通才退回网络标签。
 - **原理图自包含**：用到的符号会内嵌进 `lib_symbols`，换台电脑打开不会出现问号。
 - 输出格式固定为 **KiCad 8**（`version 20231120`），KiCad 8/9/10 均可打开；本机用 KiCad 10 的 CLI 验证。
+
+
+## plan 模式（先计划、再审计划）
+
+`run` 默认先让模型写一份可评审的**构建计划**，而不是直接写网表：
+
+1. `planner.generate_plan`：功能块 → 选真实 `lib_id`（只能从本次目录里挑）→ 电源轨 → 对外接口 → 验收检查 → 假设/风险。
+2. `planner.review_plan`：独立的计划评审子智能体，只对 error 级问题判定不通过；不通过会把问题回灌给模型重写一次。
+3. 计划通过后，`Plan.brief()` 作为硬性检查清单注入设计提示词，再生成电路 IR。
+
+产物：`01_plan.json`、`01_plan_review.json`，网页预览里也会显示计划块与评审意见。跳过计划用 `--no-plan`。
+
+> 为什么有用：让模型先想清楚「这块板由哪些功能块组成、每块用哪颗真实器件、电源怎么分配、对外怎么接」，再落到引脚级网表，能显著减少「选了一个库里根本没有的型号」或「忘记接电源单元」这类错误。
+
+## KiCad MCP 后端
+
+引擎默认把 KiCAD-MCP-Server 当作「裁判」：ERC 判定与原理图渲染优先走 MCP，不可用时自动回退 `kicad-cli`。
+
+```bash
+# 安装（本仓库已放在 tools/KiCAD-MCP-Server）
+git clone --branch stable https://github.com/mixelpixx/KiCAD-MCP-Server.git
+cd KiCAD-MCP-Server && npm install && npm run build
+# Python 桥依赖装进 KiCad 自带 Python
+"F:/KiCard/bin/python.exe" -m pip install sexpdata kicad-skip colorlog python-dotenv requests pydantic pymupdf
+```
+
+```bash
+nl2board run "5V 电源供电，点亮一个红色 LED" --backend mcp   # 强制 MCP
+nl2board run "..." --backend cli                            # 只用 kicad-cli
+```
+
+- 适配层：`nl2board/src/nl2board/mcp_kicad.py`（stdio JSON-RPC，`initialize` / `tools/call`）。
+- 用到的方法：`run_erc`、`get_schematic_view`（PNG）、`export_netlist`；详细 ERC JSON 仍由 `kicad-cli` 补充。
+- 环境变量：`KICAD_MCP_DIR`（默认 `tools/KiCAD-MCP-Server`）、`KICAD_PYTHON`（默认 `F:\KiCardin\python.exe`）。
+- 模型自带的 `power:*` 符号会在进入发射器前被剥离（`_strip_power_symbols`），避免与发射器生成的电源轨重复导致网表分裂。
+
+## 独立分析（kicad-happy）
+
+除 ERC/网表回读外，每次运行还会调用随仓库 vendored 的 kicad-happy 分析器
+（`.agents/skills/kicad/scripts/analyze_schematic.py`，纯标准库）：
+
+- 产物：`08_analyzer.json`（完整）、`08_analyzer_summary.json`（报告用）、`08_analyzer_diagnostics.json`（映射后的 finding）。
+- 覆盖面：电源树/轨电压、去耦、ESD、选型证据（MPN/数据手册覆盖率）、测试点、**几何连通近失**（符号压在导线上但不在端点，ERC 不报）。
+- `DS-001/SS-001` 这类“教学项目常态”默认降级为 warning；只有 `--strict-analyzer` 才会把短路/单脚网/无源驱动升级为 error 并参与判定。
+- 摘要会作为第二轮视觉审查的旁证（`review2_text(..., analysis)`），并要求每条 error 带 `evidence`；无证据的 error 自动降级。
+
+## 三态判定
+
+`status` 不再只有 pass/fail：
+
+| 状态 | 含义 | 退出码 |
+| --- | --- | --- |
+| `pass` | 确定性检查 + 两轮审查全部通过 | 0 |
+| `warning` | 确定性检查通过，但存在未消除的 warning / suggestion | 1 |
+| `incomplete` | 审查未执行、渲染失败、工具缺失 | 2 |
+| `fail` | 确定性检查（校验/ERC/网表回读）失败 | 3 |
+
+`incomplete` 绝不折算成 pass。
 
 ## 命令
 
@@ -191,6 +251,17 @@ runs/<run_id>/
 - **文字避让**：按 Reference/Value 的近似文本框给路由器加障碍；若文本框会盖住任何引脚或 stub 端点则跳过，避免上次 ±5.08 光晕把 stub 挡死的老问题。
 - 结果：加法器 18 元件 ERC 0 error（9 条 warning 全部为可读性提示）、网表 0 mismatch、两轮审批 pass；LED / 555 回归 pass（555 ERC 0 违规）；11 个单元测试通过。
 
+
+### 2026-11-27 plan 模式与 KiCad MCP 路线
+
+- 新增计划阶段：`planner.py`（`Plan` / `PlanBlock` / `PlanPart`、`PLAN_SYSTEM`、`PLAN_CRITIC_SYSTEM`、`generate_plan`、`review_plan`），pipeline 在生成 IR 前先计划、再审计划，产物 `01_plan.json` / `01_plan_review.json`，网页预览同步展示。
+- 计划带来的接口约束：新增校验 `V019`（信号网没有驱动引脚 = error）与提示词规则「对外输入/输出必须用连接器引出」，简单指示灯电路因此会带 J1 电源端子。
+- 修 `_expand_extends` 的子符号命名：不再依赖父名前缀，按 `_<unit>_<style>` 尾段重建，`8P8C_LED` / `74HC86` 这类继承符号才能被 KiCad 正确加载。
+- 安装 KiCAD-MCP-Server（v2.9.0，`tools/KiCAD-MCP-Server`）：npm 构建 + Python 桥依赖装入 KiCad 自带 Python；新增 `mcp_kicad.py` 适配层，`--backend auto|mcp|cli` 三档，ERC/渲染优先 MCP、失败回退 `kicad-cli`。
+- 修「模型自带 power 符号」导致的网表分裂：发射前剥离 `power:*` 元件与其引脚。
+- 验证：LED（计划 2 块 5 件）与 555（计划 4 块 12 件）走 `--backend mcp` 均 ERC 0、网表 0 mismatch、两轮 pass。
+- 已知问题：MCP 的 `list_schematic_nets` 对 label/global_label 画法解析不到（返回 No nets found），网表校验仍用 `kicad-cli`；555 的计划有时会多画一条冗余 LED 支路，属于计划评审要拦的质量问题。
+
 ### 里程碑与提交对照
 
 | 日期 | 里程碑 | 验证方式 |
@@ -203,7 +274,19 @@ runs/<run_id>/
 | 11-23 | 簇内聚（按芯片成簇排序） | 加法器两轮 pass、ERC 0、网表 0 |
 | 11-23 | 四项布线优化（定向/排序/电源总线/文字避让） | 加法器 pass、555 ERC 0、单测 11 通过 |
 | 11-24 | 一键启动脚本（start.bat/ps1/sh） | SmokeTest：`/api/runs` → 200 |
+| 11-27 | plan 模式 + KiCAD-MCP-Server 后端 | 计划评审通过；LED / 555 走 MCP ERC+渲染 pass |
+| 11-27 | 独立分析（kicad-happy）+ 证据门禁 + 三态判定 | 95/95 原理图可解析；分析摘要进 review2；`--strict-analyzer` 消融臂 |
+
+## 参考资料
+
+- KiCAD-MCP-Server：<https://github.com/mixelpixx/KiCAD-MCP-Server>
+- 知乎《…KiCad MCP + plan 模式…》：<https://zhuanlan.zhihu.com/p/2068000857023583744>（正文需登录，本文仅作思路参考）
+- KiCad CLI 文档：<https://docs.kicad.org/9.0/en/cli/cli.html>
+- ELK layered：<https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html>
+- netlistsvg：<https://github.com/nturley/netlistsvg>
+- Weave（原理图生成流水线）：<https://arxiv.org/abs/2607.03835>
+- Schemato（LLM 画原理图的评测）：<https://arxiv.org/abs/2411.13899>
 
 ## 致谢
 
-符号库格式参考 KiCad 官方文档与 `kicad-cli` 行为；布局/布线思路参考 ELK layered、netlistsvg 的超边拆解与 SPAR 的 A* 迷宫布线，详见设计报告。
+符号库格式参考 KiCad 官方文档与 `kicad-cli` 行为；布局/布线思路参考 ELK layered、netlistsvg 的超边拆解与 SPAR 的 A* 迷宫布线；MCP 路线参考 KiCAD-MCP-Server 与上述知乎文章，详见设计报告。

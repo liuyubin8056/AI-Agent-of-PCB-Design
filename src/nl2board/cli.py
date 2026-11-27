@@ -89,9 +89,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     options = Options(
         mode=args.mode,
         review=not args.no_review,
+        plan=not args.no_plan,
         max_repairs=args.max_repairs,
         fresh=args.fresh,
         model=args.model,
+        backend=args.backend,
+        analyzer=not args.no_analyzer,
+        strict_analyzer=args.strict_analyzer,
     )
     try:
         report = run(args.prompt, options)
@@ -104,7 +108,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"preview: {report['preview']}")
     print(f"index  : {report['index']}")
     print(f"dir    : {report['store']}")
-    return 0 if report["status"] == "pass" else 1
+    return {"pass": 0, "warning": 1, "incomplete": 2}.get(report["status"], 3)
 
 
 def cmd_emit(args: argparse.Namespace) -> int:
@@ -170,6 +174,19 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--mode", choices=["block", "free"], default="block",
                        help="block=带积木提示，free=纯模型生成（消融实验）")
     run_p.add_argument("--no-review", action="store_true", help="跳过两轮子智能体审批")
+    run_p.add_argument("--no-plan", action="store_true", help="跳过 plan 阶段（先计划、再审计划）")
+    run_p.add_argument("--no-analyzer", action="store_true", help="跳过 kicad-happy 独立分析")
+    run_p.add_argument(
+        "--strict-analyzer",
+        action="store_true",
+        help="把分析器的短路/单脚网/无源驱动升级为 error 并参与判定",
+    )
+    run_p.add_argument(
+        "--backend",
+        choices=("auto", "mcp", "cli"),
+        default="auto",
+        help="ERC/渲染后端：auto 优先 KiCAD-MCP-Server，cli 只用 kicad-cli",
+    )
     run_p.add_argument("--max-repairs", type=int, default=2, help="最多修复轮数")
     run_p.add_argument("--fresh", action="store_true", help="忽略 LLM 缓存")
     run_p.add_argument("--model", default=None, help="覆盖模型名")

@@ -22,10 +22,12 @@ from .prompts import (
     repair_messages,
 )
 from .render import KicadError, KicadTools, pdf_to_png
+from .planner import Plan, PlanReview, generate_plan, review_plan
 from .review import review_netlist, review_visual
 from .runstore import RunStore, new_run_id
-from .schema import Design, SchemaError
+from .schema import Design, IR, Net, SchemaError
 from .verify import check_netlist
+from . import external
 from .validate import Diagnostic, erc_to_diagnostics, errors_of, format_diagnostics, validate
 
 #: Optional sink for progress lines (the web app streams these to the browser).
@@ -45,11 +47,42 @@ class Options:
     seed_design: dict | None = None
     instruction: str | None = None
     parent_run: str | None = None
+    #: Ask for a reviewed build plan before the netlist (plan-mode stage).
+    plan: bool = True
+    #: ERC / rendering backend: "auto" prefers KiCAD-MCP-Server, "cli" is
+    #: kicad-cli only, "mcp" refuses to fall back silently.
+    backend: str = "auto"
+    #: Run the vendored kicad-happy analyzer for a second, deterministic opinion.
+    analyzer: bool = True
+    #: Promote the analyzer's high-value rules (short / single-pin / passive
+    #: drive) into the pass/fail decision instead of only reporting them.
+    strict_analyzer: bool = False
 
 
 class PipelineError(RuntimeError):
     pass
 
+
+def _make_tools(options: "Options", cli: Path | None) -> KicadTools:
+    """Build the checker backend, preferring KiCAD-MCP-Server when present."""
+    mcp = None
+    if options.backend in ("auto", "mcp"):
+        try:
+            from .mcp_kicad import KicadMCP, find_server_dir
+
+            if find_server_dir() is None:
+                if options.backend == "mcp":
+                    _log("      MCP requested but tools/KiCAD-MCP-Server is not built")
+            else:
+                mcp = KicadMCP()
+                mcp.start()
+        except Exception as exc:  # missing node, bad python bridge, ...
+            mcp = None
+            _log(f"      MCP unavailable: {exc}")
+    tools = KicadTools(cli, mcp=mcp)
+    if mcp is not None:
+        _log(f"      backend: KiCAD-MCP-Server ({mcp.directory.name})")
+    return tools
 
 def _log(message: str) -> None:
     print(message, flush=True)
@@ -60,8 +93,28 @@ def _log(message: str) -> None:
             pass
 
 
+def _strip_power_symbols(design: Design) -> Design:
+    """Drop ``power:*`` components the planner may have asked for.
+
+    The emitter always draws its own rails and PWR_FLAGs; a second, model-chosen
+    power symbol would sit on the sheet as an unconnected duplicate and break
+    the netlist round-trip.
+    """
+    refs = {c.ref for c in design.ir.components if c.lib_id.startswith("power:")}
+    if not refs:
+        return design
+    components = [c for c in design.ir.components if c.ref not in refs]
+    nets: list[Net] = []
+    for net in design.ir.nets:
+        pins = [pin for pin in net.pins if pin.split(":", 1)[0] not in refs]
+        if pins:
+            nets.append(Net(net.name, pins, net.cls))
+    no_connect = [pin for pin in design.ir.no_connect if pin.split(":", 1)[0] not in refs]
+    return Design(design.spec, IR(components, nets, no_connect))
+
+
 def _design_from_payload(payload: dict) -> Design:
-    return Design.from_dict(payload)
+    return _strip_power_symbols(Design.from_dict(payload))
 
 
 def _repair(
@@ -91,8 +144,11 @@ def generate_design(
     store: RunStore,
     max_repairs: int,
     mode: str = "block",
+    plan_brief: str = "",
 ) -> tuple[Design, list[Diagnostic], dict]:
-    messages = design_messages(prompt, catalog, blocks_text() if mode == "block" else "")
+    messages = design_messages(
+        prompt, catalog, blocks_text() if mode == "block" else "", plan_brief
+    )
     design: Design | None = None
     diagnostics: list[Diagnostic] = []
     payload: dict = {}
@@ -252,6 +308,34 @@ def run(prompt: str, options: Options | None = None) -> dict:
         use_cache=not options.fresh,
         log_path=store.path("llm_calls.jsonl"),
     )
+    plan: Plan | None = None
+    plan_review: PlanReview | None = None
+    plan_brief = ""
+    if options.plan and not options.seed_design:
+        _log("      规划（plan mode）：先出计划，再审计划，最后才画图")
+        blocks_hint = blocks_text() if options.mode == "block" else ""
+        plan = generate_plan(client, prompt, catalog, blocks_hint)
+        if plan is not None:
+            plan_review = review_plan(client, prompt, plan)
+            if plan_review is not None and not plan_review.passed:
+                errors = [
+                    i.get("message", "")
+                    for i in plan_review.issues
+                    if i.get("severity") == "error"
+                ]
+                if errors:
+                    feedback = prompt + "\n\n上一位评审否掉了这份计划，请修正：" + "\n".join(f"- {e}" for e in errors)
+                    plan = generate_plan(client, feedback, catalog, blocks_hint) or plan
+                    plan_review = review_plan(client, prompt, plan)
+            store.save_json("01_plan.json", plan.to_dict())
+            if plan_review is not None:
+                store.save_json("01_plan_review.json", plan_review.to_dict())
+            plan_brief = plan.brief()
+            _log(
+                f"      plan: blocks={len(plan.blocks)} parts={len(plan.parts)} "
+                f"review={(plan_review.verdict if plan_review else 'n/a')}"
+            )
+
     design, diagnostics, payload = (
         apply_change(
             client,
@@ -265,7 +349,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         )
         if options.seed_design
         else generate_design(
-            client, libs, prompt, catalog, store, options.max_repairs, options.mode
+            client, libs, prompt, catalog, store, options.max_repairs, options.mode, plan_brief
         )
     )
     store.save_json("02_design.json", design.to_dict())
@@ -289,7 +373,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         _log("[2/6] 跳过第一轮审批 (--no-review)")
 
     _log("[3/6] 发射 KiCad 原理图 + ERC")
-    tools = KicadTools(cli)
+    tools = _make_tools(options, cli)
     schematic = store.path("schematic.kicad_sch")
     emitter = SchematicEmitter(libs)
     erc_items: list[dict] = []
@@ -352,7 +436,12 @@ def run(prompt: str, options: Options | None = None) -> dict:
         artifacts["svg"] = f"svg/{svg_path.name}"
     except KicadError as exc:
         _log(f"      SVG export failed: {exc}")
-    if pdf:
+    try:
+        png = tools.render_png(schematic, store.path("schematic.png"))
+        artifacts["png"] = png.name
+    except Exception as exc:  # MCP renderer and pymupdf both unavailable
+        _log(f"      render failed: {exc}")
+    if png is None and pdf:
         try:
             png = pdf_to_png(pdf, store.path("schematic.png"))
             artifacts["png"] = png.name
@@ -376,10 +465,33 @@ def run(prompt: str, options: Options | None = None) -> dict:
     except KicadError as exc:
         _log(f"      BOM export failed: {exc}")
 
+    analysis_summary = None
+    analyzer_diags: list[Diagnostic] = []
+    if options.analyzer:
+        _log("[4b/6] kicad-happy 独立分析（电源树/去耦/ESD/几何连通）")
+        try:
+            analysis = external.analyze_schematic(schematic, store.path("08_analyzer.json"))
+            analysis_summary = external.summary(analysis)
+            analyzer_diags = external.to_diagnostics(analysis, strict=options.strict_analyzer)
+            store.save_json("08_analyzer_summary.json", analysis_summary)
+            store.save_json(
+                "08_analyzer_diagnostics.json", [d.to_dict() for d in analyzer_diags]
+            )
+            _log(
+                f"      findings={analysis_summary.get('total_findings')} "
+                f"trust={analysis_summary.get('trust_level')} "
+                f"rails={len(analysis_summary.get('power_rails') or [])} "
+                f"geo_issues={len(analysis_summary.get('connectivity_issues') or [])}"
+            )
+        except Exception as exc:  # analyzer missing/broken must not kill a run
+            _log(f"      analyzer skipped: {exc}")
+    else:
+        _log("[4b/6] 跳过独立分析 (--no-analyzer)")
+
     review2 = None
     if options.review and png:
         _log("[5/6] 子智能体第二轮审批（渲染图视觉审查）")
-        review2 = review_visual(client, prompt, design.to_dict(), png)
+        review2 = review_visual(client, prompt, design.to_dict(), png, analysis_summary)
         store.save_json("06_review_visual.json", review2.to_dict())
         _log(f"      verdict={review2.verdict} issues={len(review2.issues)}")
     elif options.review:
@@ -402,22 +514,38 @@ def run(prompt: str, options: Options | None = None) -> dict:
     r1_ok = review1.passed if review1 else True
     r2_ok = review2.passed if review2 else True
     verify_errors = [d for d in verify_diags if d.is_error]
-    status = (
-        "pass"
-        if not validation_errors and not erc_errors and not verify_errors and r1_ok and r2_ok
-        else "fail"
-    )
+    analyzer_errors = [d for d in analyzer_diags if d.is_error]
+    deterministic_failed = bool(validation_errors or erc_errors or verify_errors)
+    gated_analyzer = bool(options.strict_analyzer and analyzer_errors)
+    reviews_failed = not (r1_ok and r2_ok)
+    # Tri-state (see docs §4.2): a missing render/review is "incomplete", never
+    # a silent pass; warnings are reported but do not block a deterministic pass.
+    if deterministic_failed or gated_analyzer:
+        status = "fail"
+    elif options.review and (review1 is None or review2 is None):
+        status = "incomplete"
+    elif reviews_failed:
+        status = "fail"
+    elif any(i.get("severity") == "warning" for i in (review2.issues if review2 else [])):
+        status = "warning"
+    else:
+        status = "pass"
 
     report = {
         "run_id": run_id,
         "prompt": prompt,
         "mode": options.mode,
+        "backend": tools.backend(),
         "model": client.cfg.model,
         "spec": design.spec.to_dict(),
         "ir": design.ir.to_dict(),
         "diagnostics": [d.to_dict() for d in diagnostics],
         "verify": [d.to_dict() for d in verify_diags],
+        "analysis": analysis_summary,
+        "analyzer_diagnostics": [d.to_dict() for d in analyzer_diags],
         "erc": [d.to_dict() for d in erc_diags],
+        "plan": plan.to_dict() if plan else None,
+        "plan_review": plan_review.to_dict() if plan_review else None,
         "review1": review1.to_dict() if review1 else None,
         "review2": review2.to_dict() if review2 else None,
         "emit": {
