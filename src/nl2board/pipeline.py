@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -11,7 +12,9 @@ from typing import Callable
 
 from . import html as html_mod
 from .config import RUNS_DIR, find_kicad_cli, find_kicad_libs, llm_config
+from .elk_emit import emit_elk
 from .emitter import SchematicEmitter
+from .geom_metrics import metrics as geom_metrics, score as geom_score
 from .kicadlib import SymbolLibrary
 from .llm import LLMClient, LLMConfig, LLMError
 from .prompts import (
@@ -57,10 +60,72 @@ class Options:
     #: Promote the analyzer's high-value rules (short / single-pin / passive
     #: drive) into the pass/fail decision instead of only reporting them.
     strict_analyzer: bool = False
+    #: Layout engine: "classic" (greedy placer), "elk" (layered ELK) or "auto"
+    #: (emit both, keep the one with the lower geometry score).
+    layout: str = "auto"
 
 
 class PipelineError(RuntimeError):
     pass
+
+
+def _emit_with(design, libs, emitter, engine: str, schematic: Path):
+    """Emit the design with one engine into ``schematic``."""
+    if engine == "elk":
+        return emit_elk(design, libs, schematic)
+    return emitter.emit(design.spec, design.ir, schematic)
+
+
+def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
+    """Emit one or both layouts and keep the geometrically better one.
+
+    The two engines fail differently: the classic placer keeps a 555 compact
+    while ELK spreads branches, cutting crossings on gate-level designs.  In
+    ``auto`` we pay the extra ~3s to draw both and compare deterministic
+    metrics instead of guessing.
+    """
+    requested = options.layout if options.layout in ("classic", "elk", "auto") else "auto"
+    if requested == "classic":
+        return emitter.emit(design.spec, design.ir, schematic), "classic", {
+            "requested": requested,
+            "engine": "classic",
+            "scores": {},
+        }
+    if requested == "elk":
+        return emit_elk(design, libs, schematic), "elk", {
+            "requested": requested,
+            "engine": "elk",
+            "scores": {},
+        }
+
+    classic_path = schematic.with_name("schematic.classic.kicad_sch")
+    classic_result = emitter.emit(design.spec, design.ir, classic_path)
+    candidates: dict[str, tuple] = {
+        "classic": (classic_path, classic_result, geom_score(geom_metrics(classic_path)))
+    }
+    variants = {
+        "elk": None,
+        "elk-flat": {"elk.layered.considerModelOrder.strategy": "NONE"},
+    }
+    for name, opts in variants.items():
+        path = schematic.with_name(f"schematic.{name}.kicad_sch")
+        try:
+            result = emit_elk(design, libs, path, elk_options=opts)
+        except Exception as exc:  # node missing, ELK crash, ...
+            _log(f"      layout variant {name} unavailable ({exc})")
+            continue
+        candidates[name] = (path, result, geom_score(geom_metrics(path)))
+
+    winner = min(candidates, key=lambda k: candidates[k][2])
+    path, result, _ = candidates[winner]
+    if path != schematic:
+        shutil.copyfile(path, schematic)
+    return result, winner, {
+        "requested": requested,
+        "engine": winner,
+        "scores": {k: v[2] for k, v in candidates.items()},
+        "variants": list(candidates),
+    }
 
 
 def _make_tools(options: "Options", cli: Path | None) -> KicadTools:
@@ -378,8 +443,26 @@ def run(prompt: str, options: Options | None = None) -> dict:
     emitter = SchematicEmitter(libs)
     erc_items: list[dict] = []
     emit_result = None
+    layout_info: dict = {"requested": options.layout, "engine": "classic", "scores": {}}
+    chosen_engine: str | None = None
     for attempt in range(options.max_repairs + 1):
-        emit_result = emitter.emit(design.spec, design.ir, schematic)
+        if chosen_engine is None:
+            emit_result, chosen_engine, layout_info = _emit_best(
+                design, libs, emitter, options, schematic
+            )
+            layout_info["requested"] = options.layout
+            _log(
+                "      layout engine={engine} score={score} ({detail})".format(
+                    engine=layout_info["engine"],
+                    score=layout_info["scores"].get(layout_info["engine"], "-"),
+                    detail=", ".join(
+                        f"{k}={v}" for k, v in layout_info["scores"].items()
+                    )
+                    or "single engine",
+                )
+            )
+        else:
+            emit_result = _emit_with(design, libs, emitter, chosen_engine, schematic)
         store.save_json(
             "04_emit.json",
             {
@@ -548,6 +631,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "plan_review": plan_review.to_dict() if plan_review else None,
         "review1": review1.to_dict() if review1 else None,
         "review2": review2.to_dict() if review2 else None,
+        "layout": layout_info,
         "emit": {
             "symbols": emit_result.symbols if emit_result else [],
             "unconnected": emit_result.unconnected if emit_result else [],

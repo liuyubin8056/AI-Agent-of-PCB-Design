@@ -128,6 +128,14 @@ def _review_card(review: dict | None, title: str) -> str:
     )
 
 
+def _layout_note(layout: dict) -> str:
+    if not layout:
+        return ""
+    scores = layout.get("scores") or {}
+    detail = " / ".join(f"{k}={v}" for k, v in scores.items())
+    return f" · 布局引擎 {_e(layout.get('engine'))}" + (f"（{_e(detail)}）" if detail else "")
+
+
 def render_preview(report: dict, svg_text: str = "") -> str:
     spec = report.get("spec", {})
     ir = report.get("ir", {})
@@ -142,6 +150,7 @@ def render_preview(report: dict, svg_text: str = "") -> str:
     status = report.get("status", "")
     stats = report.get("stats", {})
     artifacts = report.get("artifacts", {})
+    layout = report.get("layout") or {}
 
     errors = [d for d in diagnostics if d.get("severity") == "error"]
     erc_errors = [d for d in erc if d.get("severity") == "error"]
@@ -167,7 +176,8 @@ def render_preview(report: dict, svg_text: str = "") -> str:
 <style>{CSS}</style></head><body><div class="wrap">
 <div class="row" style="justify-content:space-between;align-items:flex-start">
   <div><h1>{_e(spec.get('title') or '未命名电路')}</h1>
-  <div class="sub">run {_e(report.get('run_id'))} · 模式 {_e(report.get('mode'))} · 模型 {_e(report.get('model'))}</div></div>
+  <div class="sub">run {_e(report.get('run_id'))} · 模式 {_e(report.get('mode'))} · 模型 {_e(report.get('model'))}
+  {_layout_note(layout)}</div></div>
   <span class="chip {'ok' if overall_ok else 'err'}">总体: {'通过' if overall_ok else '未通过'}</span>
 </div>
 <div class="prompt">“{_e(report.get('prompt'))}”</div>

@@ -96,6 +96,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         backend=args.backend,
         analyzer=not args.no_analyzer,
         strict_analyzer=args.strict_analyzer,
+        layout=args.layout,
     )
     try:
         report = run(args.prompt, options)
@@ -220,6 +221,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--no-review", action="store_true", help="跳过两轮子智能体审批")
     run_p.add_argument("--no-plan", action="store_true", help="跳过 plan 阶段（先计划、再审计划）")
     run_p.add_argument("--no-analyzer", action="store_true", help="跳过 kicad-happy 独立分析")
+    run_p.add_argument(
+        "--layout", choices=["auto", "classic", "elk"], default="auto",
+        help="布局引擎：auto 两种都画按几何评分取优（默认）",
+    )
     run_p.add_argument(
         "--strict-analyzer",
         action="store_true",

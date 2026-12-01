@@ -46,6 +46,15 @@ BLOCK_OPTIONS = {
     "elk.portConstraints": "FIXED_SIDE",
 }
 
+#: Extra ELK options for experiments, e.g.
+#: ``NL2BOARD_ELK_OPTS='{"elk.direction": "DOWN"}'``.
+_EXTRA = os.environ.get("NL2BOARD_ELK_OPTS", "").strip()
+if _EXTRA:
+    try:
+        BLOCK_OPTIONS.update(json.loads(_EXTRA))
+    except ValueError:
+        pass
+
 
 @dataclass
 class ElkLayout:
@@ -83,7 +92,7 @@ def _half_sizes(info: SymbolInfo, unit: int, rotation: int = 0) -> tuple[float, 
     return round(hw, 2), round(hh, 2)
 
 
-def _build_block_graph(ir: IR, libs: SymbolLibrary, comps) -> tuple[dict, dict]:
+def _build_block_graph(ir: IR, libs: SymbolLibrary, comps, options: dict | None = None) -> tuple[dict, dict]:
     children = []
     halves: dict[str, tuple[float, float]] = {}
     token_to_port: dict[str, str] = {}
@@ -143,7 +152,7 @@ def _build_block_graph(ir: IR, libs: SymbolLibrary, comps) -> tuple[dict, dict]:
             )
     graph = {
         "id": "block",
-        "layoutOptions": dict(BLOCK_OPTIONS),
+        "layoutOptions": dict(BLOCK_OPTIONS, **(options or {})),
         "children": children,
         "edges": edges,
     }
@@ -184,8 +193,8 @@ def _orthogonalize(points, start, end):
     return clean
 
 
-def _layout_block(ir: IR, libs: SymbolLibrary, comps, server_dir: Path):
-    graph, meta = _build_block_graph(ir, libs, comps)
+def _layout_block(ir: IR, libs: SymbolLibrary, comps, server_dir: Path, options: dict | None = None):
+    graph, meta = _build_block_graph(ir, libs, comps, options)
     if not graph.get("edges"):
         # A block whose parts share no signal net (power entry, decoupling,
         # connectors) has nothing for ELK to layer; pack it in one row instead
@@ -219,7 +228,14 @@ def _layout_block(ir: IR, libs: SymbolLibrary, comps, server_dir: Path):
     return centres, meta, wires
 
 
-def layout_design(ir: IR, libs: SymbolLibrary, server_dir: Path) -> ElkLayout:
+def layout_design(
+    ir: IR, libs: SymbolLibrary, server_dir: Path, options: dict | None = None
+) -> ElkLayout:
+    """Lay the design out block by block.
+
+    ``options`` overrides :data:`BLOCK_OPTIONS` for this run, which lets the
+    caller try a couple of ELK strategies and keep the best drawing.
+    """
     # Power-only units (the VCC/GND half of a logic package) and decoupling caps
     # belong with the rails, not in the middle of the signal flow.
     power_nets = set()
@@ -248,7 +264,7 @@ def layout_design(ir: IR, libs: SymbolLibrary, server_dir: Path) -> ElkLayout:
     cursor_y = 40.64
     for name in order:
         comps = groups[name]
-        centres, meta, block_wires = _layout_block(ir, libs, comps, server_dir)
+        centres, meta, block_wires = _layout_block(ir, libs, comps, server_dir, options)
         halves = meta["halves"]
         rotations.update(meta["rotations"])
         if not centres:

@@ -356,6 +356,21 @@ runs/<run_id>/
 
 - 验证：选中结果 ERC —— LED 0 违规、加法器 9 条全 warning（`lib_symbol_mismatch/missing_input_pin/missing_unit`），网表回读 0 差异。
 
+### 2026-12-01 流水线接入「多候选布局」（第 4 轮）
+
+- `pipeline.Options.layout`：`classic` / `elk` / `auto`（默认），CLI 新增 `--layout`。
+- `auto` 在发射阶段同时尝试 **三个候选**：手写 placer、ELK 默认策略、ELK 关闭 `considerModelOrder`（扁平化，少绕路）。每个候选写独立文件（`schematic.classic.kicad_sch` / `.elk.` / `.elk-flat.`），用 `geom_metrics.score` 取最低分复制为 `schematic.kicad_sch`，再继续 ERC / 网表回读 / 审查 / HTML。
+- 实测选择（`--backend mcp`）：
+
+| 用例 | classic | elk | elk-flat | 选中 | ERC | 网表回读 |
+| --- | --- | --- | --- | --- | --- | --- |
+| LED | 107 | **82** | 82 | elk | 0 | 0 |
+| 555 | **787** | 897 | 865 | classic | 0 | 0 |
+| 加法器 | 1786 | 1420 | **1300** | elk-flat | 9 warn / 0 err | 0 |
+
+- ELK 的 `considerModelOrder` 策略对拓扑敏感：555 关掉它线长从 1044 降到 1003mm，但加法器变差；放进候选集比全局调参更稳。
+- HTML 报告头部显示「布局引擎 + 各候选分数」，`09_report.json` 增加 `layout` 字段。
+
 ### 里程碑与提交对照
 
 | 日期 | 里程碑 | 验证方式 |
