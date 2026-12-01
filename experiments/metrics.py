@@ -27,7 +27,7 @@ def _wires(root):
         if isinstance(node, list) and node and node[0] == "wire":
             pts_node = sexpr.find(node, "pts")
             pts = sexpr.find_all(pts_node, "xy") if pts_node else sexpr.find_all(node, "xy")
-            xy = [(float(p[1]), float(p[2])) for p in pts]
+            xy = [(round(float(p[1]), 2), round(float(p[2]), 2)) for p in pts]
             if len(xy) >= 2:
                 out.append((xy[0], xy[1]))
     return out

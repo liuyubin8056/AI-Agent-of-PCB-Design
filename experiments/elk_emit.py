@@ -36,7 +36,7 @@ GRID_MM = GRID
 
 
 def _snap(value: float) -> float:
-    return round(value / GRID_MM) * GRID_MM
+    return round(round(value / GRID_MM) * GRID_MM, 2)
 
 
 def _anchor(points, start, end):
@@ -122,7 +122,7 @@ def _try_route(router, a, b, emitter):
     return _dogleg(a, b, rects)
 
 
-def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path) -> EmitResult:
+def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path, layout=None) -> EmitResult:
     spec, ir = design.spec, design.ir
     emitter = SchematicEmitter(libs)
     out_path = Path(out_path)
@@ -134,7 +134,8 @@ def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path) -> EmitResult:
     counter = {"#PWR": 0, "#FLG": 0}
     stats = {"wires": 0, "junctions": 0, "labels": 0}
 
-    layout = layout_design(ir, libs, SERVER)
+    if layout is None:
+        layout = layout_design(ir, libs, SERVER)
 
     # Centre the whole drawing before emitting anything, so instances, wires and
     # block frames stay aligned (this was the cause of the 230mm offset).
