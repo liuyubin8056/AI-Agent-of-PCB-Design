@@ -72,6 +72,7 @@ class Placer:
     def __init__(self, ir: IR, libs: SymbolLibrary):
         self.ir = ir
         self.libs = libs
+        self.bands: list[tuple[str, float, float, float, float]] = []
         self._info: dict[str, object] = {}
         self._token_key: dict[str, str] | None = None
 
@@ -197,7 +198,9 @@ class Placer:
         corner.  Giving them one aligned row reads as a deliberate
         "power / decoupling" section instead of leftovers.
         """
-        power_only = [c for c in comps if self._is_power_only(c)]
+        power_only = [
+            c for c in comps if self._is_power_only(c) and not c.ref.upper().startswith("J")
+        ]
         if not power_only:
             return
         snap = lambda v: round(v / 1.27) * 1.27
@@ -222,6 +225,156 @@ class Placer:
         for rest in caps[len(units):]:
             place[rest.key] = (snap(x), snap(y))
             x += 22.86
+
+    def _block_bands(self, comps, compact: bool = False):
+        """Lay parts out in one horizontal band per functional block.
+
+        Drawing a frame around each block (like a hand-drawn sheet) is only
+        readable if the parts of a block actually sit together, so placement
+        drives the frame instead of the other way round.
+        """
+        if len(comps) < 2:
+            return None
+        groups: dict[str, list] = {}
+        for comp in comps:
+            name = (comp.block or "misc").strip() or "misc"
+            groups.setdefault(name, []).append(comp)
+
+        # Order blocks by how strongly they connect to the first block.
+        first = (comps[0].block or "misc").strip() or "misc"
+        weight: dict[str, int] = {name: 0 for name in groups}
+        block_of = {c.ref: ((c.block or "misc").strip() or "misc") for c in comps}
+        for net in self.ir.nets:
+            names = {block_of[token.split(":", 1)[0]] for token in net.pins}
+            for name in names:
+                if name != first:
+                    weight[name] += 1
+        order = [first] + sorted((n for n in groups if n != first), key=lambda n: (-weight[n], n))
+
+        left, right = 25.4, 265.43
+        if compact:
+            title_h, pad, gap_x, gap_y = 16.51, 3.81, 10.16, 5.08
+        else:
+            title_h, pad, gap_x, gap_y = 19.05, 5.08, 12.7, 8.89
+        place: dict[str, tuple[float, float]] = {}
+        rects: list[tuple[str, float, float, float, float]] = []
+        y = 25.4
+        for name in order:
+            members = sorted(groups[name], key=lambda c: (c.ref, c.unit))
+            rows: list[list] = []
+            row: list = []
+            x = left + pad
+            limit = right - pad
+            for comp in members:
+                info = self._symbol(comp.lib_id)
+                w = h = 12.7
+                if info is not None:
+                    pins = info.pins_of(comp.unit)
+                    if pins:
+                        xs = [p.x for p in pins]
+                        ys = [p.y for p in pins]
+                        w = max(max(xs) - min(xs), 5.08) + 2 * 7.62
+                        h = max(max(ys) - min(ys), 5.08) + 2 * 7.62
+                w, h = round(w, 2), round(h, 2)
+                if x + w > limit and row:
+                    rows.append(row)
+                    row = []
+                    x = left + pad
+                row.append((comp, x, w, h))
+                x += w + gap_x
+            if row:
+                rows.append(row)
+
+            band_h = title_h + pad
+            row_y = y + band_h
+            bx1, bx2 = right, left
+            for r in rows:
+                rh = max(item[3] for item in r)
+                for comp, cx, w, h in r:
+                    place[comp.key] = (
+                        round((cx + w / 2) / 1.27) * 1.27,
+                        round((row_y + rh / 2) / 1.27) * 1.27,
+                    )
+                    bx1 = min(bx1, cx)
+                    bx2 = max(bx2, cx + w)
+                row_y += rh + gap_y
+            band_h = row_y - y + pad - gap_y + 10.16
+            frame_x1 = max(left, bx1 - pad)
+            frame_x2 = min(right, bx2 + pad)
+            if frame_x2 - frame_x1 < 50.8:
+                frame_x2 = frame_x1 + 50.8
+            rects.append((name, frame_x1, y, frame_x2, y + band_h))
+            y += band_h + 6.35
+
+        if y > 190.0 and not compact:
+            # Retry once with a tighter band: A4 has ~190mm of usable height.
+            return self._block_bands(comps, compact=True)
+        if y > 260.0:
+            return None
+        # Centre the block column(s) on the sheet so the drawing does not hug
+        # the left edge (A4 is 297mm wide, A3 is 420mm).
+        paper_w = 420.0 if y > 190.0 else 297.0
+        min_x = min(r[1] for r in rects)
+        max_x = max(r[3] for r in rects)
+        shift = (paper_w - (max_x - min_x)) / 2.0 - min_x
+        shift = round(shift / 1.27) * 1.27
+        if shift:
+            place = {key: (round(x + shift, 2), yy) for key, (x, yy) in place.items()}
+            rects = [(n, x1 + shift, y1, x2 + shift, y2) for n, x1, y1, x2, y2 in rects]
+        return place, rects
+
+    @staticmethod
+    def _is_decoupling_block(name: str) -> bool:
+        text = name.lower()
+        return any(word in text for word in ("power", "decoup", "电源", "去耦", "supply"))
+
+    def _place_connectors(self, comps, place: dict[str, tuple[float, float]]) -> None:
+        """Park connectors next to the part they actually feed.
+
+        A connector whose pins are all on supply nets has no signal edge, so
+        connectivity placement cannot see it.  Anchoring it to the first
+        consumer of its net (rotation 0) avoids the "island in a corner with
+        stacked vertical text" look.
+        """
+        connectors = [c for c in comps if c.ref.upper().startswith("J")]
+        if not connectors:
+            return
+        snap = lambda v: round(v / 1.27) * 1.27
+        net_refs: dict[str, list[str]] = {}
+        my_nets: dict[str, set[str]] = {}
+        for net in self.ir.nets:
+            refs = [token.split(":", 1)[0] for token in net.pins]
+            for ref in refs:
+                my_nets.setdefault(ref, set()).add(net.name)
+            if is_power_net(net.name, net.cls):
+                net_refs[net.name] = refs
+
+        index = 0
+        for comp in sorted(connectors, key=lambda c: c.key):
+            anchor = None
+            for name in sorted(my_nets.get(comp.ref, ())):
+                for ref in net_refs.get(name, ()):
+                    if ref == comp.ref:
+                        continue
+                    for other in comps:
+                        if (
+                            other.ref == ref
+                            and other.key in place
+                            and not self._is_power_only(other)
+                        ):
+                            anchor = place[other.key]
+                            break
+                    if anchor:
+                        break
+                if anchor:
+                    break
+            if anchor is None:
+                anchor = (63.5, 63.5 + 30.48 * index)
+                index += 1
+            place[comp.key] = (
+                snap(anchor[0] - 30.48),
+                snap(anchor[1] + 30.48 + 12.7 * index),
+            )
 
     def _signal_nets(self):
         return [n for n in self.ir.nets if not is_power_net(n.name, n.cls)]
@@ -251,6 +404,16 @@ class Placer:
             key=lambda c: (len(adjacency.get(c.key, ())), pin_count.get(c.key, 0), c.key),
         )
         centre_x, centre_y = 148.59, 105.41
+        bands = self._block_bands(comps)
+        if bands is not None:
+            place, rects = bands
+            self.bands = rects
+            rotations = {
+                c.key: (0 if c.ref.upper().startswith("J") else self._best_rotation(c, place, signal))
+                for c in comps
+            }
+            return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
+
         place[hub.key] = (centre_x, centre_y)
 
         def signal_weight(a: str, b: str) -> int:
@@ -297,7 +460,11 @@ class Placer:
             clustered = self._cluster_order([c for c in comps if not self._is_power_only(c)])
             self._pack_rows(comps, clustered, by_key, place)
             self._dock_power_parts(comps, place)
+            self._place_connectors(comps, place)
             rotations = {c.key: self._best_rotation(c, place, signal) for c in comps}
+            for c in comps:
+                if c.ref.upper().startswith("J"):
+                    rotations[c.key] = 0
             return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
 
         small = len(comps) <= 3
@@ -420,9 +587,12 @@ class Placer:
                 if not moved:
                     break
 
+        self._place_connectors(comps, place)
         rotations: dict[str, int] = {}
         for comp in comps:
-            rotations[comp.key] = self._best_rotation(comp, place, signal)
+            rotations[comp.key] = (
+                0 if comp.ref.upper().startswith("J") else self._best_rotation(comp, place, signal)
+            )
         return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
 
     def _cluster_order(self, comps) -> list[str]:

@@ -128,6 +128,30 @@ nl2board run "..." --backend cli                            # 只用 kicad-cli
 
 `incomplete` 绝不折算成 pass。
 
+## PCB 设计规则与计算器（吸收自 kicad-pcb-design）
+
+从 `kicad-pcb-design` 技能中只吸收**流程与数值方法**，不照抄它的 CLI 配方（其命令有多处笔误，例如 `sch ERC`、`pcb export gerber`、`pcb lib verify` 在 KiCad 10 中并不存在）。实现放在 `src/nl2board/pcbcalc.py`，公式按 IPC-2221 / IPC-2141 重新核对：
+
+| 能力 | 函数 | 说明 |
+| --- | --- | --- |
+| 载流线宽 | `trace_width(I, dT, oz, internal)` | `A = (I / (k·ΔT^0.44))^(1/0.725)`，外层 k=0.048、内层 0.024；1A/10℃/1oz → 外层 0.300mm、内层 0.781mm |
+| 微带阻抗 | `microstrip_impedance(w, h, er, t)` | Hammerstad 两段式 |
+| 带状线阻抗 | `stripline_impedance(w, h, er, t)` | IPC-2141 `60/√er·ln(1.9(2h+t)/(0.8w+t))` |
+| 差分阻抗 | `differential_impedance(z0, s, h)` | `2·z0·(1-0.48·e^(-0.96·s/h))` |
+| 反解宽/间距 | `width_for_impedance` / `width_for_differential` | 二分搜索，可给上下界与容差 |
+| 叠层报表 | `stackup_report(...)` | 单端 + 差分成对给出建议线宽/间距 |
+| 检查单 | `RULES` / `rules_markdown()` | 12 条：叠层、去耦 ≤2mm、完整地平面、差分等长 5%、3W、避免 90°、过孔短桩、ESD、DRC 0 error、Gerber/ODB++、BOM/坐标核对 |
+
+```bash
+nl2board pcbcalc --current 2 --temp-rise 10 --copper-oz 1
+nl2board pcbcalc --impedance 50 --height-mil 6 --er 4.2
+nl2board pcbcalc --diff 100 --gap-mil 12 --height-mil 6
+nl2board pcbcalc --stackup --layers 4
+nl2board pcbcalc --rules
+```
+
+这些规则目前是**设计阶段的建议与文档输出**，不参与 `status` 判定；PCB 阶段（下一步）才会接 `create_board_from_schematic` / `run_drc` / Gerber 导出。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -138,6 +162,7 @@ nl2board run "..." --backend cli                            # 只用 kicad-cli
 | `nl2board run "..." --no-review` | 跳过两轮审批（调试用） |
 | `nl2board emit design.json` | 只把已有 IR 发射成原理图 |
 | `nl2board web` | 启动本地网页应用 |
+| `nl2board pcbcalc --current 2` | IPC-2221 线宽 / 阻抗 / 叠层 / PCB 设计检查单 |
 | `nl2board list` | 列出历史运行 |
 
 ## 产物目录
@@ -262,6 +287,31 @@ runs/<run_id>/
 - 验证：LED（计划 2 块 5 件）与 555（计划 4 块 12 件）走 `--backend mcp` 均 ERC 0、网表 0 mismatch、两轮 pass。
 - 已知问题：MCP 的 `list_schematic_nets` 对 label/global_label 画法解析不到（返回 No nets found），网表校验仍用 `kicad-cli`；555 的计划有时会多画一条冗余 LED 支路，属于计划评审要拦的质量问题。
 
+### 2026-11-27 PCB 设计规则吸收与连接器/文字修正
+
+- 评估并安装 `kicad-pcb-design`（设计流程指南），只吸收可验证的部分：新增 `pcbcalc.py`（线宽/阻抗/叠层/12 条检查单）与 `pcbcalc` 子命令，配 10 条单元测试；对技能里写错的 KiCad CLI 命令逐条核对，未并入代码。
+- 布局：连接器不再参与「纯电源件」停靠，改为锚定到其供电网上的第一个消费元件附近并强制 `rotation=0`，避免竖排文字压在自身引脚上。
+- 发射：路由障碍从「引脚包围盒」扩到「符号本体」，修掉两引脚器件内部夹线被视觉审查判成短路的问题；IC 的 Reference/Value 改为体上/体下居中，不再压住左侧引脚名。
+- 计划：`PLAN_SYSTEM` 与 `PLAN_CRITIC_SYSTEM` 增加「每个功能只实现一次」规则（P105），消除 555 反复多画第二条 LED 支路。
+- 复核结论：此前报的「D2 阳极悬空」是视觉误读（网表 0 mismatch、ERC 0）；已在 Review2 提示词中写明「线停在 stub 末端即已连接」「LED 极性看符号三角形/横杠，不看走线」。
+- 验证：555（10 元件 7 网）与 LED（3 元件 3 网）走 `--backend mcp` 均 ERC 0、网表 0 mismatch、两轮 pass（`status=warning`，仅剩文字/摆位类 warning）；`22 tests OK`。
+
+### 2026-11-27 功能区方框与标签（可读性）
+
+- 布局改为「一个功能块一条横向带」：`_block_bands()` 按 IR 的 `component.block` 分组，块内按位号排序、按符号包围盒装箱；块与块之间留白，整列在页面上水平居中。
+- 发射器新增 `_frames()`：每个块画一个蓝色矩形框 + 中文标题（电源与去耦 / 定时·振荡 / 逻辑运算 / 输出·指示 / 对外接口 / 控制 / 保护），标题栏预留 16.5mm，底部多留 10mm 给 GND 符号。
+- 页面自适应：内容高度 >190mm 时自动换 **A3**（`paper` 字段随内容变化），否则 A4。
+- 配套修正：连接器不再参与「纯电源件」停靠、固定 `rotation=0`；IC 的 Reference 在体上、Value 在体下居中（不再压 GND 引脚名）；路由障碍包含符号本体（避免线从两引脚器件体内穿过被判短路）。
+- 验证：555（10 元件 7 网，3 个功能框）与 LED（3 元件 3 网，2 个功能框）走 `--backend mcp` 均 ERC 0、网表 0 mismatch、两轮 pass；`22 tests OK`。
+- 收尾三个 warning：
+  - 跨功能块的长信号网：A* 失败时依次尝试「沿功能框上下通道绕行」(`_detour_path`) 与「L 形两段线」(`_l_path`)，OUT 网不再退化成网络标签；
+  - 连接器位号/值文字改到符号正上/正下居中，`Conn_01x02` 不再压住相邻电容；
+  - 功能框标题栏加高到 19.05mm，`+5V` 箭头不再顶到「电源与去耦」标题；标题栏去掉重复的 company 文本，避免与 comment 叠字；
+  - 仍用标签的网（CONT）改为「2.54mm 侧向引线 + 标签」，标签不再落在 +5V 引线上。
+- 收尾最后两点：
+  - 网络标签归零：`_channel_ys()` 取「首框之上 / 相邻框之间 / 末框之下」三条水平通道，`_detour_path()` 只在**符号本体**的障碍下寻路（文字框不阻断通道），跨块网（CONT）也变成实线；555 现在 **0 label / 67 段导线 / 3 个功能框**；
+  - 跨块长线走**框间通道**：OUT 不再绕到图顶，而是从「定时」框底部与「输出」框顶部之间穿过，蓝框只被穿越一次。
+
 ### 里程碑与提交对照
 
 | 日期 | 里程碑 | 验证方式 |
@@ -276,6 +326,8 @@ runs/<run_id>/
 | 11-24 | 一键启动脚本（start.bat/ps1/sh） | SmokeTest：`/api/runs` → 200 |
 | 11-27 | plan 模式 + KiCAD-MCP-Server 后端 | 计划评审通过；LED / 555 走 MCP ERC+渲染 pass |
 | 11-27 | 独立分析（kicad-happy）+ 证据门禁 + 三态判定 | 95/95 原理图可解析；分析摘要进 review2；`--strict-analyzer` 消融臂 |
+| 11-27 | PCB 设计规则吸收（pcbcalc）+ 连接器/文字/去重修正 | `22 tests OK`；555/LED 走 MCP 双审 pass、ERC 0、网表 0 |
+| 11-27 | 功能区方框 + 中文标签 + A3 自适应 | 555 三框、LED 两框图；ERC 0、网表 0、双审 pass |
 
 ## 参考资料
 

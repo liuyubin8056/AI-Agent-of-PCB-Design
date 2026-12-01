@@ -169,7 +169,11 @@ human reviewer would approve before layout starts:
    inputs/outputs/power). A board with no connector has nothing driving it.
 4. Write the acceptance checks a reviewer should apply (current limiting,
    decoupling, reset, unused inputs tied off, polarity, connector pinout ...).
-5. List assumptions and the top risks.
+5. Implement every requested function exactly once. Do not add parts whose only
+   purpose is an unrequested extra indicator, second status LED, spare test
+   point or duplicate branch - those are the most common source of floating
+   wires. Each block must map to a phrase in the request.
+6. List assumptions and the top risks.
 
 Be specific and compact. Return JSON only:
 {"summary": "...",
@@ -190,6 +194,9 @@ Check, in order:
    power and ground; unconnected logic inputs are called out.
 4. FEASIBILITY: the plan can be drawn with the catalog symbols; flag invented or
    unsuitable parts.
+5. NO DUPLICATION: one function is implemented once. Two branches doing the same
+   job (e.g. two LED+resistor indicator chains, two identical RC timers) is a P105
+   error - the part count grows and the extra branch is often left dangling.
 
 Return JSON only:
 {"verdict": "pass" | "fail",

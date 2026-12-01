@@ -114,9 +114,14 @@ class SchematicEmitter:
         body: list[list] = []
         emitted: list[EmittedPin] = []
         obstacles: list[Rect] = []
+        self._obstacles: list[Rect] = obstacles
+        self._bodies: list[Rect] = []
         stubs: list[tuple[float, float, float, float]] = []
 
-        placements = Placer(ir, self.libs).place()
+        placer = Placer(ir, self.libs)
+        self._bands = []
+        placements = placer.place()
+        self._bands = list(getattr(placer, "bands", []) or [])
         counter = {"#PWR": 0, "#FLG": 0}
         locations: dict[str, Loc] = {}
 
@@ -163,7 +168,18 @@ class SchematicEmitter:
             if points:
                 xs = [p[0] for p in points]
                 ys = [p[1] for p in points]
-                obstacles.append(Rect(min(xs), min(ys), max(xs), max(ys)))
+                # Block the symbol body, not just the pin span: a wire squeezing
+                # between two pins of a two-pin part looks like it joins the body
+                # and gets reported as a short by visual review.
+                half = 3.81
+                body_rect = Rect(
+                        min(min(xs), cx - half),
+                        min(min(ys), cy - half),
+                        max(max(xs), cx + half),
+                        max(max(ys), cy + half),
+                    )
+                obstacles.append(body_rect)
+                self._bodies.append(body_rect)
             for rect in self._text_rects(info, comp.ref, comp.value, cx, cy, rotation, comp.unit):
                 # Never let a text box swallow a pin or stub end: that would
                 # make the net unroutable instead of merely ugly.
@@ -307,7 +323,10 @@ class SchematicEmitter:
             paths = self._route_net(router, resolved)
             if paths is None:
                 for loc in resolved:
-                    body.append(self._label(net.name, loc.ex, loc.ey, loc.ox, loc.oy))
+                    dx, dy = self._label_offset(loc)
+                    lx, ly = loc.ex + dx, loc.ey + dy
+                    body.append(self._wire(loc.ex, loc.ey, lx, ly))
+                    body.append(self._label(net.name, lx, ly, dx, 0.0))
                     stats["labels"] += 1
                 continue
             for path in paths:
@@ -336,9 +355,10 @@ class SchematicEmitter:
             [Sym("generator"), Str("eeschema")],
             [Sym("generator_version"), Str("8.0")],
             [Sym("uuid"), Str(root_uuid)],
-            [Sym("paper"), Str("A4")],
+            [Sym("paper"), Str(self._paper(placer))],
             self._title_block(spec),
             [Sym("lib_symbols")] + [self.libs.embed(lib_id) for lib_id in used],
+            *self._frames(getattr(placer, "bands", [])),
             *body,
             [Sym("sheet_instances"), [Sym("path"), Str("/"), [Sym("page"), Str("1")]]],
         ]
@@ -354,7 +374,147 @@ class SchematicEmitter:
             labels=stats["labels"],
         )
 
+    # ------------------------------------------------------------------ frames
+    BLOCK_LABELS = {
+        "power": "电源与去耦",
+        "supply": "电源与去耦",
+        "vcc": "电源与去耦",
+        "decoupling": "电源与去耦",
+        "interface": "对外接口",
+        "io": "对外接口",
+        "connector": "对外接口",
+        "timing": "定时 / 振荡",
+        "oscillator": "定时 / 振荡",
+        "logic": "逻辑运算",
+        "output": "输出负载",
+        "load": "输出负载",
+        "control": "控制",
+        "protection": "保护",
+        "misc": "其它",
+    }
+
+    _BLOCK_HINTS = (
+        (("output", "led", "load", "输出", "指示"), "输出 / 指示"),
+        (("power", "supply", "vcc", "decoup", "电容", "电源"), "电源与去耦"),
+        (("timing", "oscillat", "rc", "定时", "振荡"), "定时 / 振荡"),
+        (("logic", "gate", "adder", "逻辑", "门"), "逻辑运算"),
+        (("interface", "conn", "io", "接口", "端子"), "对外接口"),
+        (("control", "reset", "控制", "复位"), "控制"),
+        (("protect", "esd", "保护"), "保护"),
+    )
+
+    def _block_label(self, name: str) -> str:
+        text = (name or "misc").strip().lower()
+        for keys, label in self._BLOCK_HINTS:
+            if any(key in text for key in keys):
+                return label
+        return (name or "misc").replace("_", " ").strip() or "其它"
+
+    @staticmethod
+    def _paper(placer) -> str:
+        bands = getattr(placer, "bands", None) or []
+        if bands and max(band[4] for band in bands) > 190.0:
+            return "A3"
+        return "A4"
+
+    def _frames(self, bands: list[tuple[str, float, float, float, float]]) -> list[list]:
+        """Blue frames with a caption per functional block, like a hand-drawn sheet."""
+        nodes: list[list] = []
+        for name, x1, y1, x2, y2 in bands:
+            label = self._block_label(name)
+            nodes.append(
+                [
+                    Sym("rectangle"),
+                    [Sym("start"), Sym(_num(x1)), Sym(_num(y1))],
+                    [Sym("end"), Sym(_num(x2)), Sym(_num(y2))],
+                    [
+                        Sym("stroke"),
+                        [Sym("width"), Sym("0.254")],
+                        [Sym("type"), Sym("default")],
+                        [Sym("color"), Sym("0"), Sym("0"), Sym("255"), Sym("1")],
+                    ],
+                    [Sym("fill"), [Sym("type"), Sym("none")]],
+                    [Sym("uuid"), _u()],
+                ]
+            )
+            nodes.append(
+                [
+                    Sym("text"),
+                    Str(label),
+                    [Sym("exclude_from_sim"), Sym("no")],
+                    [Sym("at"), Sym(_num(x1 + 2.54)), Sym(_num(y1 + 8.89)), Sym("0")],
+                    [
+                        Sym("effects"),
+                        [
+                            Sym("font"),
+                            [Sym("size"), Sym("2.54"), Sym("2.54")],
+                            [Sym("color"), Sym("0"), Sym("0"), Sym("255"), Sym("1")],
+                        ],
+                        [Sym("justify"), Sym("left"), Sym("bottom")],
+                    ],
+                    [Sym("uuid"), _u()],
+                ]
+            )
+        return nodes
+
     # ------------------------------------------------------------------ routing
+    def _l_path(self, a, b, obstacles: list[Rect]):
+        """Two-segment orthogonal fallback when A* gives up (long cross-band runs)."""
+        (ax, ay), (bx, by) = a, b
+        for path in (
+            [(ax, ay), (bx, ay), (bx, by)],
+            [(ax, ay), (ax, by), (bx, by)],
+        ):
+            ok = True
+            for (x1, y1), (x2, y2) in zip(path, path[1:]):
+                if x1 == x2 and y1 == y2:
+                    continue
+                lo_x, hi_x = sorted((x1, x2))
+                lo_y, hi_y = sorted((y1, y2))
+                for rect in obstacles:
+                    if rect.x1 - 1.27 < hi_x and lo_x < rect.x2 + 1.27 and rect.y1 - 1.27 < hi_y and lo_y < rect.y2 + 1.27:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                return path
+        return None
+
+    def _channel_ys(self) -> list[float]:
+        """Horizontal free channels: above the first band, between bands, below the last."""
+        bands = getattr(self, "_bands", [])
+        if not bands:
+            return []
+        channels: list[float] = []
+        ordered = sorted(bands, key=lambda b: b[2])
+        channels.append(ordered[0][2] - 7.62)
+        for upper, lower in zip(ordered, ordered[1:]):
+            channels.append(round((upper[4] + lower[2]) / 2.0 / 1.27) * 1.27)
+        channels.append(ordered[-1][4] + 7.62)
+        return channels
+
+    def _detour_path(self, a, b):
+        """Route between functional blocks through the free channel between them."""
+        (ax, ay), (bx, by) = a, b
+        def clear(path) -> bool:
+            for (px1, py1), (px2, py2) in zip(path, path[1:]):
+                lo_x, hi_x = sorted((px1, px2))
+                lo_y, hi_y = sorted((py1, py2))
+                for rect in self._bodies:
+                    if rect.x1 - 1.27 < hi_x and lo_x < rect.x2 + 1.27 and rect.y1 - 1.27 < hi_y and lo_y < rect.y2 + 1.27:
+                        return False
+            return True
+
+        best = None
+        for cy in self._channel_ys():
+            path = [(ax, ay), (ax, cy), (bx, cy), (bx, by)]
+            if clear(path):
+                cost = abs(ay - cy) + abs(by - cy) + abs(ax - bx)
+                if best is None or cost < best[0]:
+                    best = (cost, path)
+        return best[1] if best else None
+
     def _route_net(self, router: Router, resolved: list[Loc]) -> list[list[tuple[float, float]]] | None:
         points = [(loc.ex, loc.ey) for loc in resolved]
         router.begin_net()
@@ -362,6 +522,10 @@ class SchematicEmitter:
             return None
         if len(points) == 2:
             path = router.route(points[0], points[1])
+            if path is None:
+                path = self._detour_path(points[0], points[1])
+            if path is None:
+                path = self._l_path(points[0], points[1], self._obstacles)
             return [path] if path else None
 
         # Star routing around a trunk point: the pin nearest the centroid is the
@@ -551,10 +715,12 @@ class SchematicEmitter:
         if len(visible) > 2:
             pts = [pin_abs(x, y, rotation, pin) for pin in visible]
             min_x = min(px for px, _ in pts)
+            max_x = max(px for px, _ in pts)
             min_y = min(py for _, py in pts)
             max_y = max(py for _, py in pts)
-            ats = [(min_x - 2.54, min_y - 2.54), (min_x - 2.54, max_y + 2.54)]
-            justify = "right"
+            cx = (min_x + max_x) / 2
+            ats = [(cx, min_y - 5.08), (cx, max_y + 6.35)]
+            justify = None
         elif horizontal:
             ats = [(x, y - 5.08), (x, y + 5.08)]
             justify = None
@@ -596,15 +762,20 @@ class SchematicEmitter:
             ref_at = (x, y - 8.89)
             value_at = (x, y + 5.08) if is_gnd else (x, y - 5.08)
             justify = None
+        elif ref.upper().startswith("J"):
+            ref_at, value_at = (x, y - 6.35), (x, y + 6.35)
+            justify = None
         elif len(visible_pins) > 2:
             # IC-like symbol: park the texts at the free upper-left/lower-left
             # corners of the pin bounding box, outside the body and its labels.
             pts = [pin_abs(x, y, rotation, pin) for pin in visible_pins]
             min_x = min(px for px, _ in pts)
+            max_x = max(px for px, _ in pts)
             min_y = min(py for _, py in pts)
             max_y = max(py for _, py in pts)
-            ref_at, value_at = (min_x - 2.54, min_y - 2.54), (min_x - 2.54, max_y + 2.54)
-            justify = "right"
+            cx = (min_x + max_x) / 2
+            ref_at, value_at = (cx, min_y - 2.54), (cx, max_y + 6.35)
+            justify = None
         elif horizontal:
             ref_at, value_at = (x, y - 5.08), (x, y + 5.08)
             justify = None
@@ -719,6 +890,12 @@ class SchematicEmitter:
             body.append(self._wire(ex, ey, ex, ty))
             body.append(self._global_label(text, ex, ty, 1.0, 0.0))
 
+    def _label_offset(self, loc) -> tuple[float, float]:
+        """Label leads leave the stub sideways so they cannot sit on a power lead."""
+        if abs(loc.ox) < 0.5:
+            return (2.54 if loc.ex < 260 else -2.54), 0.0
+        return 0.0, (2.54 if loc.ey < 150 else -2.54)
+
     def _label(self, text: str, x: float, y: float, ox: float, oy: float) -> list:
         # Horizontal text stays readable in the rasterised preview; vertical
         # pins are separated by staggered stub lengths instead of rotated text.
@@ -744,8 +921,8 @@ class SchematicEmitter:
             [Sym("title"), Str(spec.title)],
             [Sym("date"), Str("2026-11-20")],
             [Sym("rev"), Str("A")],
-            [Sym("company"), Str("nl2board")],
-            [Sym("comment"), Sym("1"), Str("Generated from natural language by nl2board")],
+            [Sym("company"), Str("")],
+            [Sym("comment"), Sym("1"), Str("nl2board · generated from natural language")],
         ]
 
 

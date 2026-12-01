@@ -138,6 +138,50 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pcbcalc(args: argparse.Namespace) -> int:
+    import json
+
+    from . import pcbcalc
+
+    payload: dict = {}
+    if args.current:
+        payload["trace_width"] = pcbcalc.trace_width(
+            args.current,
+            temp_rise_c=args.temp_rise,
+            copper_oz=args.copper_oz,
+            internal=args.internal,
+        ).to_dict()
+    if args.impedance:
+        payload["single_ended"] = pcbcalc.width_for_impedance(
+            args.impedance,
+            args.height_mil,
+            er=args.er,
+            trace_type=args.trace_type,
+        )
+    if args.diff:
+        payload["differential"] = pcbcalc.width_for_differential(
+            args.diff,
+            args.height_mil,
+            args.gap_mil,
+            er=args.er,
+        )
+    if args.stackup:
+        payload["stackup"] = pcbcalc.stackup_report(
+            layers=args.layers,
+            copper_oz=args.copper_oz,
+            er=args.er,
+            height_mil=args.height_mil,
+            target_se_ohm=args.impedance or 50.0,
+            target_diff_ohm=args.diff or 100.0,
+            spacing_mil=args.gap_mil,
+        )
+    if args.rules or not payload:
+        print(pcbcalc.rules_markdown())
+        return 0
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_web(args: argparse.Namespace) -> int:
     import threading
     import webbrowser
@@ -205,6 +249,24 @@ def build_parser() -> argparse.ArgumentParser:
     web_p.add_argument("--port", type=int, default=8765)
     web_p.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     web_p.set_defaults(func=cmd_web)
+
+    calc = sub.add_parser("pcbcalc", help="PCB 设计规则计算器（线宽/阻抗/差分/叠层）")
+    calc.add_argument("--current", type=float, default=0.0, help="电流 A")
+    calc.add_argument("--temp-rise", type=float, default=10.0, help="允许温升 ℃")
+    calc.add_argument("--copper-oz", type=float, default=1.0, help="铜厚 oz/ft²")
+    calc.add_argument("--internal", action="store_true", help="内层走线")
+    calc.add_argument("--impedance", type=float, default=0.0, help="目标单端阻抗 Ω")
+    calc.add_argument("--diff", type=float, default=0.0, help="目标差分阻抗 Ω")
+    calc.add_argument("--gap-mil", type=float, default=6.0, help="差分间距 mil")
+    calc.add_argument("--height-mil", type=float, default=6.0, help="介质厚度 mil")
+    calc.add_argument("--er", type=float, default=4.2, help="相对介电常数")
+    calc.add_argument("--layers", type=int, default=2, help="层数")
+    calc.add_argument(
+        "--trace-type", choices=("microstrip", "stripline"), default="microstrip"
+    )
+    calc.add_argument("--stackup", action="store_true", help="输出叠层/阻抗汇总")
+    calc.add_argument("--rules", action="store_true", help="只打印设计规则清单")
+    calc.set_defaults(func=cmd_pcbcalc)
     return parser
 
 

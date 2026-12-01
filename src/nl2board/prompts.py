@@ -214,7 +214,11 @@ Hard rules:
    board through a connector such as Connector_Generic:Conn_01x04, with one net
    per pin. Never leave a signal net that only reaches gate input pins - such a
    net has no driver and is electrically floating.
-13. Output JSON only, no markdown, no comments.
+13. Implement each function exactly once. Do not add extra indicator/test
+   branches that the request did not ask for (for example a second LED with its
+   own resistor when the user asked for one blinking LED). If the plan already
+   implements a function, do not implement it again with spare parts.
+14. Output JSON only, no markdown, no comments.
 
 IR JSON shape:
 {"spec": {"title": str, "board_type": str, "supply": str,
@@ -322,6 +326,14 @@ and a compact description of the same netlist. Your job is purely visual quality
 - wires crossing through symbol bodies or text
 - polarity/marking that looks obviously wrong (LED arrow direction, polarized cap)
 - overall: would a human reviewer accept this drawing as clean?
+
+How this generator draws connections (do not treat these as defects):
+- Every visible pin gets a short stub; a wire that ends exactly at the far end of
+  a stub IS connected. A stub end with no wire is a pin left intentionally open.
+- Power pins use a short lead plus an upright +5V/GND symbol or a net label.
+- Symbols are absolute; KiCad has no hidden pins. Do not infer a short from two
+  parallel wires that do not share an endpoint, and do not infer LED polarity
+  from wire routing - read the triangle/bar of the symbol itself.
 
 Severity policy (important):
 - "error" ONLY for something that would make an engineer wire the board wrongly:
