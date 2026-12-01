@@ -104,13 +104,14 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
         "classic": (classic_path, classic_result, geom_score(geom_metrics(classic_path)))
     }
     variants = {
-        "elk": None,
-        "elk-flat": {"elk.layered.considerModelOrder.strategy": "NONE"},
+        "elk": (None, False),
+        "elk-flat": ({"elk.layered.considerModelOrder.strategy": "NONE"}, False),
+        "elk-dock": (None, True),
     }
-    for name, opts in variants.items():
+    for name, (opts, dock) in variants.items():
         path = schematic.with_name(f"schematic.{name}.kicad_sch")
         try:
-            result = emit_elk(design, libs, path, elk_options=opts)
+            result = emit_elk(design, libs, path, elk_options=opts, dock_connectors=dock)
         except Exception as exc:  # node missing, ELK crash, ...
             _log(f"      layout variant {name} unavailable ({exc})")
             continue

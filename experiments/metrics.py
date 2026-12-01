@@ -1,13 +1,4 @@
-"""Geometry metrics for generated schematics.
-
-The visual reviewer is a language model, so its verdicts drift between runs.
-These metrics are deterministic: they turn "looks messy" into numbers we can
-regress against while iterating on layout/routing.
-
-Usage::
-
-    PYTHONPATH=src python experiments/metrics.py <schematic.kicad_sch> [design.json]
-"""
+"""Compatibility shim: metrics moved to nl2board.geom_metrics."""
 
 from __future__ import annotations
 
@@ -15,157 +6,19 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board import sexpr  # noqa: E402
-
-
-def _wires(root):
-    out = []
-    for node in root:
-        if isinstance(node, list) and node and node[0] == "wire":
-            pts_node = sexpr.find(node, "pts")
-            pts = sexpr.find_all(pts_node, "xy") if pts_node else sexpr.find_all(node, "xy")
-            xy = [(round(float(p[1]), 2), round(float(p[2]), 2)) for p in pts]
-            if len(xy) >= 2:
-                out.append((xy[0], xy[1]))
-    return out
-
-
-def _rects(root):
-    out = []
-    for node in root:
-        if isinstance(node, list) and node and node[0] == "rectangle":
-            start = sexpr.find(node, "start")
-            end = sexpr.find(node, "end")
-            if start and end:
-                out.append(
-                    (
-                        min(float(start[1]), float(end[1])),
-                        min(float(start[2]), float(end[2])),
-                        max(float(start[1]), float(end[1])),
-                        max(float(start[2]), float(end[2])),
-                    )
-                )
-    return out
-
-
-def _labels(root) -> int:
-    return sum(1 for n in root if isinstance(n, list) and n and n[0] == "label")
-
-
-def _junctions(root) -> int:
-    return sum(1 for n in root if isinstance(n, list) and n and n[0] == "junction")
-
-
-def _bends(segments) -> int:
-    """A bend is a point where two consecutive segments are not collinear."""
-    return 0 if segments else 0
-
-
-def _crossings(segments) -> int:
-    def inter(a, b, c, d):
-        (x1, y1), (x2, y2) = a, b
-        (x3, y3), (x4, y4) = c, d
-        if x1 == x2 and y3 == y4:
-            lo, hi = sorted((x3, x4))
-            if lo <= x1 <= hi and y1 != y3 and min(y1, y2) <= y3 <= max(y1, y2):
-                return (x1, y3)
-        if y1 == y2 and x3 == x4:
-            lo, hi = sorted((y3, y4))
-            if lo <= y1 <= hi and x1 != x3 and min(x1, x2) <= x3 <= max(x1, x2):
-                return (x3, y1)
-        return None
-
-    count = 0
-    for i in range(len(segments)):
-        for j in range(i + 1, len(segments)):
-            point = inter(segments[i][0], segments[i][1], segments[j][0], segments[j][1])
-            if point is None:
-                continue
-            # A crossing where an endpoint lands on the other wire is a T
-            # connection, not a visual crossing.
-            if point in segments[i] or point in segments[j]:
-                continue
-            count += 1
-    return count
-
-
-def _inside_rects(segments, rects) -> int:
-    """Segments whose midpoint falls inside a symbol body frame."""
-
-    def mid(a, b):
-        return ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
-
-    hits = 0
-    for a, b in segments:
-        mx, my = mid(a, b)
-        for x1, y1, x2, y2 in rects:
-            if x1 < mx < x2 and y1 < my < y2:
-                hits += 1
-                break
-    return hits
-
-
-def metrics(path: Path, design: Path | None = None) -> dict:
-    root = sexpr.parse(path.read_text(encoding="utf-8"))
-    segments = _wires(root)
-    total_len = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in segments)
-    bends, crossings = _bends(segments), _crossings(segments)
-
-    # Bends are counted per polyline inside the emitter; here we approximate by
-    # counting distinct wire endpoints that are not pins/junctions.
-    ends: dict[tuple[float, float], int] = {}
-    for a, b in segments:
-        for p in (a, b):
-            ends[p] = ends.get(p, 0) + 1
-    dangling = 0
-    for point, count_ in ends.items():
-        if count_ > 1:
-            continue
-        for a, b in segments:
-            if point in (a, b):
-                continue
-            if (a[0] == b[0] == point[0] and min(a[1], b[1]) < point[1] < max(a[1], b[1])) or (
-                a[1] == b[1] == point[1] and min(a[0], b[0]) < point[0] < max(a[0], b[0])
-            ):
-                break
-        else:
-            dangling += 1
-
-    result = {
-        "wires": len(segments),
-        "wire_mm": round(total_len, 1),
-        "bends": bends,
-        "crossings": crossings,
-        "labels": _labels(root),
-        "junctions": _junctions(root),
-        "dangling_ends": dangling,
-        "frames": len(_rects(root)),
-    }
-    if design is not None:
-        d = json.loads(design.read_text(encoding="utf-8"))
-        result["components"] = len(d["ir"]["components"])
-        expected = len(d["ir"]["nets"])
-        result["nets_expected"] = expected
-        result["labels_ratio"] = round(result["labels"] / max(1, expected), 3)
-        result["net_count"] = expected
-    return result
-
-
-def score(m: dict) -> float:
-    """Lower is better; weights follow the survey in docs/布局布线调研.md."""
-    # Crossing weight is deliberately high: a reader follows a wire with their
-    # eyes, and a crossing costs far more than 6mm of extra length.
-    return round(
-        m["bends"]
-        + m["wire_mm"] / 1.27
-        + 15 * m["crossings"]
-        + 40 * m.get("net_count", 0) * m.get("labels_ratio", 0),
-        1,
-    )
-
+from nl2board.geom_metrics import (  # noqa: E402,F401
+    _bends,
+    _crossings,
+    _inside_rects,
+    _junctions,
+    _labels,
+    _rects,
+    _wires,
+    metrics,
+    score,
+)
 
 if __name__ == "__main__":
     sch = Path(sys.argv[1])

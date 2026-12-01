@@ -119,12 +119,68 @@ def _try_route(router, a, b, emitter):
     return _dogleg(a, b, rects)
 
 
+
+
+def _dock_connectors(design: Design, layout) -> None:
+    """Put interface connectors on the left edge of their block.
+
+    Every connector's signal partners sit to its left after ELK layering, so
+    leaving them wherever ELK dropped them produced wires that ran the width of
+    the sheet.  Dock them at the block's left margin and let the A* router draw
+    the short hops.
+    """
+    by_key = {c.key: c for c in design.ir.components}
+    partners: dict[str, list[tuple[float, float]]] = {}
+    for net in design.ir.nets:
+        keys = []
+        for token in net.pins:
+            ref = token.split(":", 1)[0]
+            for key, comp in by_key.items():
+                if comp.ref == ref:
+                    keys.append(key)
+        for key in keys:
+            if not by_key[key].ref.upper().startswith("J"):
+                continue
+            partners.setdefault(key, [])
+            partners[key].extend(
+                layout.placements[k] for k in keys if k != key and k in layout.placements
+            )
+    for key, others in partners.items():
+        if not others or key not in layout.placements:
+            continue
+        comp = by_key[key]
+        block = comp.block or "main"
+        band = next((b for b in layout.blocks if b[0] == block), None)
+        if band is None:
+            continue
+        ys = sorted(y for _, y in others)
+        target = ys[len(ys) // 2]
+        x = band[1] + 10.16
+        occupied = [
+            pos for k, pos in layout.placements.items() if k != key
+        ]
+        best_y, best_cost = target, None
+        y = band[2] + 20.32
+        while y <= band[4] - 20.32:
+            collisions = sum(
+                1 for ox, oy in occupied if abs(ox - x) < 34.0 and abs(oy - y) < 30.0
+            )
+            cost = (collisions, abs(y - target))
+            if best_cost is None or cost < best_cost:
+                best_y, best_cost = y, cost
+            if collisions == 0:
+                break
+            y += 5.08
+        layout.placements[key] = (_snap(x), _snap(best_y))
+
+
 def emit_elk(
     design: Design,
     libs: SymbolLibrary,
     out_path: Path,
     layout=None,
     elk_options: dict | None = None,
+    dock_connectors: bool = False,
 ) -> EmitResult:
     spec, ir = design.spec, design.ir
     emitter = SchematicEmitter(libs)
@@ -139,6 +195,8 @@ def emit_elk(
 
     if layout is None:
         layout = layout_design(ir, libs, SERVER, elk_options)
+        if dock_connectors:
+            _dock_connectors(design, layout)
 
     # Centre the whole drawing before emitting anything, so instances, wires and
     # block frames stay aligned (this was the cause of the 230mm offset).
