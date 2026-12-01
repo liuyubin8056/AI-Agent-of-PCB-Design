@@ -315,6 +315,10 @@ def emit_elk(
                 )
                 counter["#PWR"] += 1
                 taken.append((loc.ax, sy))
+                # Keep later signal wires off the rail stub and the symbol: a
+                # wire that clips a power pin reads as a short in review.
+                router.mark(loc.ax, loc.ay, loc.ax, sy)
+                obstacles.append(Rect(loc.ax - 4.45, sy - 4.45, loc.ax + 4.45, sy + 4.45))
                 anchor = (loc.ax, sy, ground)
             if net.name not in flagged and anchor is not None:
                 flagged.add(net.name)

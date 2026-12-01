@@ -335,6 +335,13 @@ How this generator draws connections (do not treat these as defects):
   parallel wires that do not share an endpoint, and do not infer LED polarity
   from wire routing - read the triangle/bar of the symbol itself.
 
+Connectivity is NOT your job: before this image was rendered the netlist was
+exported from the generated schematic and compared net-by-net with the
+intended design (round-trip check). If a wire merely passes near a power
+symbol, a label or another pin, that is not a connection - KiCad connects only
+at shared endpoints or junction dots. Never report "pin X is on the wrong net"
+as an error; the verified netlist already proves connectivity.
+
 Severity policy (important):
 - "error" ONLY for something that would make an engineer wire the board wrongly:
   a wire that clearly ends in mid-air, a pin that visually has no connection at all,
