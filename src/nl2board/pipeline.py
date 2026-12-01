@@ -85,6 +85,11 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
     metrics instead of guessing.
     """
     requested = options.layout if options.layout in ("classic", "elk", "auto") else "auto"
+    # Tiny series chains (LED + resistor + connector) are what the classic
+    # placer does best: it aligns the chain into one straight run, while ELK
+    # layers it into a loop that scores well on length but reads worse.
+    if requested == "auto" and len(design.ir.components) <= 4:
+        requested = "classic"
     if requested == "classic":
         return emitter.emit(design.spec, design.ir, schematic), "classic", {
             "requested": requested,
