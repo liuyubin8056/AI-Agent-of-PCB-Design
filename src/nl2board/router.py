@@ -18,8 +18,12 @@ STEP = 1.27
 X0, Y0 = 19.05, 19.05
 COLS, ROWS = 200, 134
 
-TURN_COST = 8.0
-WIRE_COST = 3.0
+import os as _os
+
+#: Bend penalty.  Every extra corner costs the reader a stop, so it is priced
+#: well above raw length; overridable for experiments.
+TURN_COST = float(_os.environ.get("NL2BOARD_TURN_COST", "24"))
+WIRE_COST = float(_os.environ.get("NL2BOARD_WIRE_COST", "3"))
 
 
 @dataclass(frozen=True)

@@ -384,6 +384,12 @@ runs/<run_id>/
 - 电源轨 stub 与电源符号进入障碍集合（`Rect ±4.45mm` + `router.mark`），后续信号线不再横穿电源引脚；代价是 555 ELK 线长 +5mm，但视觉上少一类「像短路」的线。
 - 回归：LED `status=warning`（elk 82 分两轮 pass）、555 `status=warning`（classic 787 分两轮 pass、0 label）、加法器 `status=pass`（elk-flat 1300、ERC 9 warning、网表 0）。
 
+### 2026-12-01 折弯代价调优（第 7 轮）
+
+- A* 的 `TURN_COST` 从 8 提到 **24**（`NL2BOARD_TURN_COST` 可覆盖），`WIRE_COST` 保持 3：每个拐角对读者的代价远高于几毫米线长。
+- 效果（ELK 候选）：555 交叉 6→3、评分 916→867；加法器 `elk-dock` 1485→1406；`classic` 与 `elk-flat` 分别仍是 555（787）与加法器（1300）的胜者。
+- 说明布线参数与布局选择是两层独立的正交问题：参数调优让「候选内部更好」，候选选择保证「整体取最优」。
+
 ### 里程碑与提交对照
 
 | 日期 | 里程碑 | 验证方式 |
