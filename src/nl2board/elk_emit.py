@@ -303,15 +303,28 @@ def emit_elk(
             rail = emitter._symbol(used, lib_id)
             anchor = None
             for loc in resolved:
+                # A horizontal power pin gets a short lead first, so the symbol
+                # can still stand upright instead of lying on its side.
+                if abs(loc.ox) > 0.5:
+                    lead = 5.08 * (1 if loc.ox > 0 else -1)
+                    px = loc.ax + lead
+                    body.append(emitter._wire(loc.ax, loc.ay, px, loc.ay))
+                    stats["wires"] += 1
+                else:
+                    px = loc.ax
                 sy = loc.ay + (7.62 if ground else -7.62)
-                body.append(emitter._wire(loc.ax, loc.ay, loc.ax, sy))
-                stats["wires"] += 1
+                if abs(loc.ox) > 0.5:
+                    body.append(emitter._wire(px, loc.ay, px, sy))
+                    stats["wires"] += 1
+                else:
+                    body.append(emitter._wire(loc.ax, loc.ay, loc.ax, sy))
+                    stats["wires"] += 1
                 body.append(
                     emitter._instance(
                         rail,
                         "#PWR%02d" % (counter["#PWR"] + 1),
                         net.name,
-                        loc.ax,
+                        px,
                         sy,
                         0,
                         root_uuid,
@@ -319,12 +332,12 @@ def emit_elk(
                     )
                 )
                 counter["#PWR"] += 1
-                taken.append((loc.ax, sy))
+                taken.append((px, sy))
                 # Keep later signal wires off the rail stub and the symbol: a
                 # wire that clips a power pin reads as a short in review.
-                router.mark(loc.ax, loc.ay, loc.ax, sy)
-                obstacles.append(Rect(loc.ax - 4.45, sy - 4.45, loc.ax + 4.45, sy + 4.45))
-                anchor = (loc.ax, sy, ground)
+                router.mark(loc.ax, loc.ay, px, sy)
+                obstacles.append(Rect(px - 4.45, sy - 4.45, px + 4.45, sy + 4.45))
+                anchor = (px, sy, ground)
             if net.name not in flagged and anchor is not None:
                 flagged.add(net.name)
                 ax, sy, ground = anchor
