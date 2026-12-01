@@ -273,12 +273,17 @@ def emit_elk(
         blocks = {ref_block.get(tok.split(":")[0], "main") for tok in net.pins}
         return len(blocks) > 1
 
+    def _has_connector(net) -> bool:
+        return any(tok.split(":")[0].upper().startswith("J") for tok in net.pins)
+
+    # Rails first, then interface nets (they fan out from one connector and are
+    # the least flexible), then nets that cross blocks, then local wiring.
     ordered = sorted(
         ir.nets,
         key=lambda n: (
             0
             if is_power_net(n.name, n.cls)
-            else (1 if _is_cross(n) else 2),
+            else (1 if _has_connector(n) else (2 if _is_cross(n) else 3)),
             n.name,
         ),
     )
