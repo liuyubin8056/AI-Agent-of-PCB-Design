@@ -26,12 +26,18 @@ GRID = 1.27
 NODE_PAD = 7.62
 MIN_HALF = 7.62
 
+import os
+
+_SPACING = os.environ.get("NL2BOARD_ELK_SPACING")
+if _SPACING:
+    _NODE_SP, _LAYER_SP = _SPACING.split(",")
+
 BLOCK_OPTIONS = {
     "elk.algorithm": "layered",
     "elk.direction": "RIGHT",
     "elk.edgeRouting": "ORTHOGONAL",
-    "elk.spacing.nodeNode": "26",
-    "elk.layered.spacing.nodeNodeBetweenLayers": "34",
+    "elk.spacing.nodeNode": _SPACING.split(",")[0] if _SPACING else "10",
+    "elk.layered.spacing.nodeNodeBetweenLayers": _SPACING.split(",")[1] if _SPACING else "14",
     "elk.spacing.edgeNode": "14",
     "elk.spacing.edgeEdge": "9",
     "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",

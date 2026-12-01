@@ -156,12 +156,13 @@ def metrics(path: Path, design: Path | None = None) -> dict:
 
 def score(m: dict) -> float:
     """Lower is better; weights follow the survey in docs/布局布线调研.md."""
+    # Crossing weight is deliberately high: a reader follows a wire with their
+    # eyes, and a crossing costs far more than 6mm of extra length.
     return round(
         m["bends"]
         + m["wire_mm"] / 1.27
-        + 5 * m["crossings"]
-        + 40 * m.get("net_count", 0) * m.get("labels_ratio", 0)
-        + 10 * m["dangling_ends"],
+        + 15 * m["crossings"]
+        + 40 * m.get("net_count", 0) * m.get("labels_ratio", 0),
         1,
     )
 
