@@ -57,8 +57,27 @@ def _junctions(root) -> int:
 
 
 def _bends(segments) -> int:
-    """A bend is a point where two consecutive segments are not collinear."""
-    return 0 if segments else 0
+    """Count corners where two wires meet and turn.
+
+    Emitted wires are two-point segments, so a corner shows up as an endpoint
+    shared by exactly two perpendicular segments.  T junctions (3+ wires) and
+    straight pass-throughs are not bends.
+    """
+    ends: dict[tuple[float, float], list[tuple[int, int]]] = {}
+    for a, b in segments:
+        direction = (int(a[0] != b[0]), int(a[1] != b[1]))
+        ends.setdefault(a, []).append(direction)
+        ends.setdefault(b, []).append(direction)
+    bends = 0
+    for dirs in ends.values():
+        if len(dirs) != 2:
+            continue
+        (dx1, dy1), (dx2, dy2) = dirs
+        if dy1 == 0 and dx2 == 0:  # horizontal meets vertical
+            bends += 1
+        elif dx1 == 0 and dy2 == 0:
+            bends += 1
+    return bends
 
 
 def _crossings(segments) -> int:
@@ -107,7 +126,8 @@ def _inside_rects(segments, rects) -> int:
 
 def metrics(path: Path, design: Path | None = None) -> dict:
     root = sexpr.parse(path.read_text(encoding="utf-8"))
-    segments = _wires(root)
+    polylines = _wires(root)
+    segments = [(a, b) for points in polylines for a, b in zip(points, points[1:])]
     total_len = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in segments)
     bends, crossings = _bends(segments), _crossings(segments)
 
