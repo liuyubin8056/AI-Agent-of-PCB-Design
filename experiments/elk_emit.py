@@ -58,6 +58,70 @@ def _anchor(points, start, end):
     return clean
 
 
+def _seg_hits(a, b, rects) -> bool:
+    (x1, y1), (x2, y2) = a, b
+    for r in rects:
+        rx1, ry1, rx2, ry2 = r.x1 - 1.27, r.y1 - 1.27, r.x2 + 1.27, r.y2 + 1.27
+        if x1 == x2:
+            if rx1 <= x1 <= rx2 and max(ry1, min(y1, y2)) <= min(ry2, max(y1, y2)):
+                return True
+        else:
+            if ry1 <= y1 <= ry2 and max(rx1, min(x1, x2)) <= min(rx2, max(x1, x2)):
+                return True
+    return False
+
+
+def _dogleg(a, b, rects):
+    """A 3-segment Manhattan path through a free corridor, or None."""
+    xs = {a[0], b[0]}
+    ys = {a[1], b[1]}
+    for r in rects:
+        xs.update((r.x1 - 5.08, r.x2 + 5.08))
+        ys.update((r.y1 - 5.08, r.y2 + 5.08))
+    for x in sorted(xs):
+        path = [a, (x, a[1]), (x, b[1]), b]
+        if all(not _seg_hits(p, q, rects) for p, q in zip(path, path[1:])):
+            return path
+    for y in sorted(ys):
+        path = [a, (a[0], y), (b[0], y), b]
+        if all(not _seg_hits(p, q, rects) for p, q in zip(path, path[1:])):
+            return path
+    # Four-segment detour: leave along x, travel along y, come back along x.
+    for x in sorted(xs):
+        for y in sorted(ys):
+            path = [a, (x, a[1]), (x, y), (b[0], y), b]
+            if all(not _seg_hits(p, q, rects) for p, q in zip(path, path[1:])):
+                return path
+    for y in sorted(ys):
+        for x in sorted(xs):
+            path = [a, (a[0], y), (x, y), (x, b[1]), b]
+            if all(not _seg_hits(p, q, rects) for p, q in zip(path, path[1:])):
+                return path
+    return None
+
+
+def _try_route(router, a, b, emitter):
+    """Route one segment with the same fallbacks the production emitter uses."""
+    path = router.route(a, b)
+    if path:
+        return path
+    path = emitter._detour_path(a, b)
+    if path:
+        return path
+    # The endpoints sit on their own symbol's bounding box; keeping that box
+    # would reject every candidate segment, so drop boxes that contain them.
+    rects = [
+        r
+        for r in emitter._obstacles
+        if not (r.x1 - 1.27 <= a[0] <= r.x2 + 1.27 and r.y1 - 1.27 <= a[1] <= r.y2 + 1.27)
+        and not (r.x1 - 1.27 <= b[0] <= r.x2 + 1.27 and r.y1 - 1.27 <= b[1] <= r.y2 + 1.27)
+    ]
+    path = emitter._l_path(a, b, rects)
+    if path:
+        return path
+    return _dogleg(a, b, rects)
+
+
 def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path) -> EmitResult:
     spec, ir = design.spec, design.ir
     emitter = SchematicEmitter(libs)
@@ -213,17 +277,29 @@ def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path) -> EmitResult:
                 counter["#FLG"] += 1
             continue
 
+        # ELK gives the placement; every wire is drawn by the body-aware A*.
+        # Committed copper is *not* blocked: crossing a wire is legal in KiCad
+        # (a crossing without a junction is not a connection), while a body is
+        # hard-blocked.  Blocking copper only makes later nets fail and fall
+        # back to labels.
         paths: list[list[tuple[float, float]]] = []
-        for src, dst, pts in layout.wires.get(net.name, []):
-            a = locations.get(src)
-            b = locations.get(dst)
-            if a is None or b is None:
-                continue
-            paths.append(_anchor(pts, (a.ax, a.ay), (b.ax, b.ay)))
-        if not paths:
-            for loc in resolved:
-                ensure_stub(loc)
-            paths = emitter._route_net(router, resolved) or []
+        anchors = [(loc.ex, loc.ey) for loc in resolved]
+        for loc in resolved:
+            ensure_stub(loc)
+        if len(anchors) == 2:
+            path = _try_route(router, anchors[0], anchors[1], emitter)
+            if path:
+                paths.append(path)
+        elif len(anchors) > 2:
+            cx = sum(p[0] for p in anchors) / len(anchors)
+            cy = sum(p[1] for p in anchors) / len(anchors)
+            hub = min(anchors, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+            for point in anchors:
+                if point == hub:
+                    continue
+                path = _try_route(router, hub, point, emitter)
+                if path:
+                    paths.append(path)
         if not paths:
             for loc in resolved:
                 dx, dy = emitter._label_offset(loc)
@@ -236,7 +312,6 @@ def emit_elk(design: Design, libs: SymbolLibrary, out_path: Path) -> EmitResult:
             for (x1, y1), (x2, y2) in zip(path, path[1:]):
                 body.append(emitter._wire(x1, y1, x2, y2))
                 stats["wires"] += 1
-                router.mark(x1, y1, x2, y2)
         for x, y in emitter._junctions(paths):
             body.append(emitter._junction(x, y))
             stats["junctions"] += 1

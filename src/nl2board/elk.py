@@ -214,9 +214,25 @@ def _layout_block(ir: IR, libs: SymbolLibrary, comps, server_dir: Path):
 
 
 def layout_design(ir: IR, libs: SymbolLibrary, server_dir: Path) -> ElkLayout:
+    # Power-only units (the VCC/GND half of a logic package) and decoupling caps
+    # belong with the rails, not in the middle of the signal flow.
+    power_nets = set()
+    for net in ir.nets:
+        if is_power_net(net.name, net.cls):
+            power_nets.update(net.pins)
     groups: dict[str, list] = {}
     for comp in ir.components:
-        groups.setdefault(comp.block or "main", []).append(comp)
+        info = libs.resolve(comp.lib_id)
+        pins = [
+            f"{comp.ref}:{p.number}"
+            for p in info.pins_of(comp.unit)
+            if not p.hidden
+        ]
+        power_only = bool(pins) and all(t in power_nets for t in pins)
+        block = comp.block or "main"
+        if power_only and not any(k in block for k in ("power", "decoup", "supply")):
+            block = "power_input_decoupling"
+        groups.setdefault(block, []).append(comp)
     order = sorted(groups, key=lambda name: (name not in ("power", "supply"), name))
 
     placements: dict[str, tuple[float, float]] = {}

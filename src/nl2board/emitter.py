@@ -394,8 +394,10 @@ class SchematicEmitter:
     }
 
     _BLOCK_HINTS = (
+        (("main", "主"), "主电路"),
         (("output", "led", "load", "输出", "指示"), "输出 / 指示"),
-        (("power", "supply", "vcc", "decoup", "电容", "电源"), "电源与去耦"),
+        (("power", "supply", "vcc"), "电源单元"),
+        (("decoup", "电容"), "去耦电容"),
         (("timing", "oscillat", "rc", "定时", "振荡"), "定时 / 振荡"),
         (("logic", "gate", "adder", "逻辑", "门"), "逻辑运算"),
         (("interface", "conn", "io", "接口", "端子"), "对外接口"),
