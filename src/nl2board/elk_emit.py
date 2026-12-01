@@ -174,6 +174,31 @@ def _dock_connectors(design: Design, layout) -> None:
         layout.placements[key] = (_snap(x), _snap(best_y))
 
 
+
+
+def _lane_paths(anchor, targets, lane_x, bodies) -> list[list[tuple[float, float]]] | None:
+    """Route connector fans through one vertical bus lane.
+
+    A connector's pins all leave on the same side, so a shared vertical lane
+    plus one horizontal run per target is what a human draws; A* instead finds
+    long wandering paths around other symbols.
+    """
+    ax, ay = anchor
+    paths = []
+    for tx, ty in targets:
+        if abs(ay - ty) < 1e-6:
+            continue
+        segs = [
+            ((ax, ay), (lane_x, ay)),
+            ((lane_x, ay), (lane_x, ty)),
+            ((lane_x, ty), (tx, ty)),
+        ]
+        if any(_seg_hits(a, b, bodies) for a, b in segs):
+            return None
+        paths.extend(segs)
+    return paths
+
+
 def emit_elk(
     design: Design,
     libs: SymbolLibrary,
@@ -250,6 +275,7 @@ def emit_elk(
         obstacles.append(Rect(min(xs), min(ys), max(xs), max(ys)))
 
     stubbed: set[tuple[str, str]] = set()
+    body_paths: list[list] = []
 
     def ensure_stub(loc: Loc) -> None:
         key = (loc.ref, loc.pin.number)
@@ -370,6 +396,21 @@ def emit_elk(
         anchors = [(loc.ex, loc.ey) for loc in resolved]
         for loc in resolved:
             ensure_stub(loc)
+        if dock_connectors and len(anchors) == 2 and any(
+            loc.ref.upper().startswith("J") for loc in resolved
+        ):
+            jloc = next(loc for loc in resolved if loc.ref.upper().startswith("J"))
+            other = next(loc for loc in resolved if loc is not jloc)
+            lane_x = _snap(jloc.ex + 7.62 + 5.08 * len(body_paths))
+            segs = _lane_paths((jloc.ex, jloc.ey), [(other.ex, other.ey)], lane_x, emitter._bodies)
+            if segs:
+                body_paths.append(segs)
+                for a, b in segs:
+                    stats["wires"] += 1
+                    body.append(emitter._wire(a[0], a[1], b[0], b[1]))
+                    router.mark(a[0], a[1], b[0], b[1])
+                continue
+
         if len(anchors) == 2:
             path = _try_route(router, anchors[0], anchors[1], emitter)
             if path:

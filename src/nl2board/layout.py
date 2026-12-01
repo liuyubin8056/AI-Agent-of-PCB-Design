@@ -68,11 +68,18 @@ def pin_outward(rotation: int, pin: Pin) -> tuple[float, float]:
     )
 
 
+#: Stack series chains vertically inside a block.  Off by default: the power
+#: symbols of the chain ends then land between the parts, so the drawing needs
+#: a dedicated chain router before this becomes a win.
+_VERTICAL_CHAINS = False
+
+
 class Placer:
     def __init__(self, ir: IR, libs: SymbolLibrary):
         self.ir = ir
         self.libs = libs
         self.bands: list[tuple[str, float, float, float, float]] = []
+        self._forced_rot: dict[str, int] = {}
         self._info: dict[str, object] = {}
         self._token_key: dict[str, str] | None = None
 
@@ -226,6 +233,53 @@ class Placer:
             place[rest.key] = (snap(x), snap(y))
             x += 22.86
 
+
+    def _series_chain(self, members):
+        """Return members ordered as a single series chain, or ``None``.
+
+        A two-pin part (resistor, capacitor, LED, diode) carries the signal
+        straight through, so stacking a resistor and its LED vertically gives
+        the one-straight-wire drawing a human would sketch.  ELK's layered flow
+        cannot express that, so this small pattern is handled directly.
+        """
+        if not 2 <= len(members) <= 4:
+            return None
+        refs = {c.ref for c in members}
+        pins_of = {}
+        for comp in members:
+            info = self._symbol(comp.lib_id)
+            if info is None:
+                return None
+            pins = [p for p in info.pins_of(comp.unit) if not p.hidden]
+            if len(pins) != 2:
+                return None
+            pins_of[comp.ref] = pins
+        adjacency: dict[str, set[str]] = {ref: set() for ref in refs}
+        for net in self.ir.nets:
+            if len(net.pins) != 2:
+                continue
+            a, b = (token.split(":", 1)[0] for token in net.pins)
+            if a in refs and b in refs and a != b:
+                adjacency[a].add(b)
+                adjacency[b].add(a)
+        if any(len(v) > 2 for v in adjacency.values()):
+            return None
+        if sum(1 for v in adjacency.values() if len(v) == 1) != 2:
+            return None
+        if any(len(v) == 0 for v in adjacency.values()):
+            return None
+        start = min(r for r, v in adjacency.items() if len(v) == 1)
+        chain = [start]
+        seen = {start}
+        while len(chain) < len(refs):
+            nxt = [n for n in adjacency[chain[-1]] if n not in seen]
+            if len(nxt) != 1:
+                return None
+            chain.append(nxt[0])
+            seen.add(nxt[0])
+        by_ref = {c.ref: c for c in members}
+        return [by_ref[r] for r in chain if r in by_ref]
+
     def _block_bands(self, comps, compact: bool = False):
         """Lay parts out in one horizontal band per functional block.
 
@@ -261,6 +315,11 @@ class Placer:
         y = 25.4
         for name in order:
             members = sorted(groups[name], key=lambda c: (c.ref, c.unit))
+            chain = self._series_chain(members) if _VERTICAL_CHAINS else None
+            if chain is not None and self._place_chain(chain, members, name, y, left, pad, title_h, gap_y, place, rects):
+                y = rects[-1][4] + gap_y
+                continue
+
             rows: list[list] = []
             row: list = []
             x = left + pad
@@ -327,6 +386,133 @@ class Placer:
     def _is_decoupling_block(name: str) -> bool:
         text = name.lower()
         return any(word in text for word in ("power", "decoup", "电源", "去耦", "supply"))
+
+
+    def _place_chain(self, chain, members, name, y, left, pad, title_h, gap_y, place, rects) -> bool:
+        """Stack a series chain in one column, pins facing each other.
+
+        A chain such as +5V -> R1 -> D1 -> GND reads best as a vertical run:
+        the top element's free pin points up (rail symbol above), the bottom
+        element's free pin points down (ground below) and the shared pins meet
+        without detours.
+        """
+        if chain is None or len(chain) < 2 or len(chain) != len(members):
+            return False
+        index = {c.key: c for c in chain}
+        tokens = {f"{c.ref}:{p.name}": c.key for c in chain for p in (self._symbol(c.lib_id).pins_of(c.unit) if self._symbol(c.lib_id) else [])}
+        tokens.update({f"{c.ref}:{p.number}": c.key for c in chain for p in (self._symbol(c.lib_id).pins_of(c.unit) if self._symbol(c.lib_id) else [])})
+        links: list[tuple[str, str, str, str]] = []
+        for net in self.ir.nets:
+            if len(net.pins) != 2:
+                continue
+            ta, tb = net.pins
+            a, b = tokens.get(ta), tokens.get(tb)
+            if a in index and b in index and a != b:
+                links.append((a, ta, b, tb))
+        if len(links) != len(chain) - 1:
+            return False
+        neighbours: dict[str, list[tuple[str, str, str]]] = {c.key: [] for c in chain}
+        for a, ta, b, tb in links:
+            neighbours[a].append((b, ta, tb))
+            neighbours[b].append((a, tb, ta))
+        if any(len(v) > 2 for v in neighbours.values()):
+            return False
+
+        chain_refs = {c.ref for c in chain}
+
+        def free_net(key: str):
+            """Name of the net leaving the chain at this element (rail net)."""
+            ref = index[key].ref
+            for net in self.ir.nets:
+                if not any(t.split(":", 1)[0] == ref for t in net.pins):
+                    continue
+                inside = [t for t in net.pins if t.split(":", 1)[0] in chain_refs]
+                if len(inside) == 1:
+                    return net.name
+            return ""
+
+        ends = [key for key, nb in neighbours.items() if len(nb) == 1]
+        if len(ends) != 2:
+            return False
+        high = lambda n: any(k in n.upper() for k in ("+5", "+3", "VCC", "VDD", "VBUS", "+12"))
+        top = ends[0]
+        if high(free_net(ends[1])) and not high(free_net(ends[0])):
+            top = ends[1]
+        order = [top]
+        prev = None
+        while len(order) < len(chain):
+            cur = order[-1]
+            nxt = [nb[0] for nb in neighbours[cur] if nb[0] != prev]
+            if not nxt:
+                return False
+            prev, cur = cur, nxt[0]
+            order.append(cur)
+
+        def rot_for(comp, down_token, up_token) -> int | None:
+            info = self._symbol(comp.lib_id)
+            if info is None:
+                return None
+            best, best_score = None, None
+            for rot in (0, 180, 90, 270):
+                low = up = None
+                for pin in info.pins_of(comp.unit):
+                    if pin.hidden:
+                        continue
+                    pt = pin_abs(0.0, 0.0, rot, pin)
+                    if f"{comp.ref}:{pin.name}" == down_token or f"{comp.ref}:{pin.number}" == down_token:
+                        low = pt[1]
+                    if f"{comp.ref}:{pin.name}" == up_token or f"{comp.ref}:{pin.number}" == up_token:
+                        up = pt[1]
+                if low is None or up is None:
+                    continue
+                score = low - up
+                if best_score is None or score > best_score:
+                    best, best_score = rot, score
+            return best
+
+        for i, key in enumerate(order):
+            comp = index[key]
+            nb = neighbours[key]
+            info = self._symbol(comp.lib_id)
+            if info is None:
+                return False
+            visible = [p for p in info.pins_of(comp.unit) if not p.hidden]
+            if len(visible) != 2:
+                return False
+            forward_pin = back_pin = None
+            for other, mine, theirs in nb:
+                if i < len(order) - 1 and other == order[i + 1]:
+                    forward_pin = mine
+                if i > 0 and other == order[i - 1]:
+                    back_pin = mine
+            other_pin = None
+            for pin in visible:
+                token = f"{comp.ref}:{pin.name}"
+                if token not in (forward_pin, back_pin):
+                    other_pin = token
+                    break
+            rot = rot_for(comp, forward_pin or other_pin, back_pin or other_pin)
+            if rot is None:
+                return False
+            self._forced_rot[comp.key] = rot
+
+        widths = []
+        for comp in chain:
+            info = self._symbol(comp.lib_id)
+            rot = self._forced_rot.get(comp.key, 0)
+            pts = [pin_abs(0.0, 0.0, rot, p) for p in info.pins_of(comp.unit) if not p.hidden]
+            widths.append(max(abs(x) for x, _ in pts) * 2 + 2 * 7.62)
+        cx = left + pad + max(widths) / 2
+        cursor = y + title_h
+        for comp in chain:
+            info = self._symbol(comp.lib_id)
+            rot = self._forced_rot.get(comp.key, 0)
+            pts = [pin_abs(0.0, 0.0, rot, p) for p in info.pins_of(comp.unit) if not p.hidden]
+            h = (max(py for _, py in pts) - min(py for _, py in pts)) + 2 * 7.62
+            place[comp.key] = (round(cx / 1.27) * 1.27, round((cursor + h / 2) / 1.27) * 1.27)
+            cursor += h + 15.24
+        rects.append((name, left, y, cx + max(widths) / 2 + pad, cursor + pad))
+        return True
 
     def _place_connectors(self, comps, place: dict[str, tuple[float, float]]) -> None:
         """Park connectors next to the part they actually feed.
@@ -409,7 +595,9 @@ class Placer:
             place, rects = bands
             self.bands = rects
             rotations = {
-                c.key: (0 if c.ref.upper().startswith("J") else self._best_rotation(c, place, signal))
+                c.key: self._forced_rot.get(
+                    c.key, 0 if c.ref.upper().startswith("J") else self._best_rotation(c, place, signal)
+                )
                 for c in comps
             }
             return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
@@ -461,7 +649,7 @@ class Placer:
             self._pack_rows(comps, clustered, by_key, place)
             self._dock_power_parts(comps, place)
             self._place_connectors(comps, place)
-            rotations = {c.key: self._best_rotation(c, place, signal) for c in comps}
+            rotations = {c.key: self._forced_rot.get(c.key, self._best_rotation(c, place, signal)) for c in comps}
             for c in comps:
                 if c.ref.upper().startswith("J"):
                     rotations[c.key] = 0
@@ -590,8 +778,8 @@ class Placer:
         self._place_connectors(comps, place)
         rotations: dict[str, int] = {}
         for comp in comps:
-            rotations[comp.key] = (
-                0 if comp.ref.upper().startswith("J") else self._best_rotation(comp, place, signal)
+            rotations[comp.key] = self._forced_rot.get(
+                comp.key, 0 if comp.ref.upper().startswith("J") else self._best_rotation(comp, place, signal)
             )
         return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
 

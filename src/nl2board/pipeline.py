@@ -14,7 +14,7 @@ from . import html as html_mod
 from .config import RUNS_DIR, find_kicad_cli, find_kicad_libs, llm_config
 from .elk_emit import emit_elk
 from .emitter import SchematicEmitter
-from .geom_metrics import metrics as geom_metrics, score as geom_score
+from .geom_metrics import metrics as geom_metrics, score as geom_score, series_alignment
 from .kicadlib import SymbolLibrary
 from .llm import LLMClient, LLMConfig, LLMError
 from .prompts import (
@@ -69,6 +69,16 @@ class PipelineError(RuntimeError):
     pass
 
 
+def _layout_score(path, design, libs) -> float:
+    """Geometry score plus a penalty for series nets drawn as detours."""
+    base = geom_score(geom_metrics(path))
+    try:
+        aligned, total = series_alignment(path, design, libs)
+    except Exception:
+        return base
+    return round(base + 25 * (total - aligned), 1)
+
+
 def _emit_with(design, libs, emitter, engine: str, schematic: Path):
     """Emit the design with one engine into ``schematic``."""
     if engine == "elk":
@@ -106,7 +116,7 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
     classic_path = schematic.with_name("schematic.classic.kicad_sch")
     classic_result = emitter.emit(design.spec, design.ir, classic_path)
     candidates: dict[str, tuple] = {
-        "classic": (classic_path, classic_result, geom_score(geom_metrics(classic_path)))
+        "classic": (classic_path, classic_result, _layout_score(classic_path, design, libs))
     }
     variants = {
         "elk": (None, False),
@@ -120,7 +130,7 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
         except Exception as exc:  # node missing, ELK crash, ...
             _log(f"      layout variant {name} unavailable ({exc})")
             continue
-        candidates[name] = (path, result, geom_score(geom_metrics(path)))
+        candidates[name] = (path, result, _layout_score(path, design, libs))
 
     winner = min(candidates, key=lambda k: candidates[k][2])
     path, result, _ = candidates[winner]

@@ -190,3 +190,66 @@ if __name__ == "__main__":
     m = metrics(sch, design)
     m["score"] = score(m)
     print(json.dumps(m, ensure_ascii=False, indent=2))
+
+
+def series_alignment(schematic: Path, design, libs) -> tuple[int, int]:
+    """How many two-pin nets read as one straight run.
+
+    A series chain (rail -> resistor -> LED -> ground) is the clearest drawing
+    there is, yet total wire length barely notices when the same net is routed
+    as a detour.  Counting "both pins share x or y" makes straightness visible
+    to the score.
+    """
+    from .layout import pin_abs
+
+    root = sexpr.parse(Path(schematic).read_text(encoding="utf-8"))
+    placed: dict[str, tuple] = {}
+    for node in root:
+        if not (isinstance(node, list) and node and node[0] == "symbol"):
+            continue
+        lib = sexpr.find(node, "lib_id")
+        at = sexpr.find(node, "at")
+        unit = sexpr.find(node, "unit")
+        if not (lib and at):
+            continue
+        ref = ""
+        for prop in node:
+            if isinstance(prop, list) and prop and prop[0] == "property" and str(prop[1]) == "Reference":
+                ref = str(prop[2])
+        if not ref or ref.startswith("#"):
+            continue
+        placed.setdefault(
+            ref,
+            (str(lib[1]), float(at[1]), float(at[2]), int(float(at[3])) if len(at) > 3 else 0,
+             int(unit[1]) if unit else 1),
+        )
+
+    aligned = total = 0
+    for net in design.ir.nets:
+        if len(net.pins) != 2:
+            continue
+        points = []
+        for token in net.pins:
+            ref, _, name = token.partition(":")
+            entry = placed.get(ref)
+            if entry is None:
+                points = []
+                break
+            lib_id, x, y, rot, unit = entry
+            info = libs.resolve(lib_id)
+            if info is None:
+                points = []
+                break
+            try:
+                pin = info.pin(name, unit)
+            except Exception:
+                points = []
+                break
+            points.append(pin_abs(x, y, rot, pin))
+        if len(points) != 2:
+            continue
+        total += 1
+        (x1, y1), (x2, y2) = points
+        if abs(x1 - x2) < 0.02 or abs(y1 - y2) < 0.02:
+            aligned += 1
+    return aligned, total
