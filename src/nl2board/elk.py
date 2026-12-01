@@ -159,6 +159,55 @@ def _build_block_graph(ir: IR, libs: SymbolLibrary, comps, options: dict | None 
     return graph, {"halves": halves, "port_token": port_token, "rotations": rotations}
 
 
+
+
+def _port_positions(result: dict) -> dict[str, tuple[float, float]]:
+    """Absolute (x, y) of every port in an ELK result."""
+    pos: dict[str, tuple[float, float]] = {}
+    for node in result.get("children", []):
+        nx, ny = node.get("x", 0.0), node.get("y", 0.0)
+        for port in node.get("ports", []) or []:
+            pos[port["id"]] = (nx + port.get("x", 0.0), ny + port.get("y", 0.0))
+    return pos
+
+
+def _apply_port_indices(graph: dict, result: dict) -> None:
+    """Order each node's ports along its side by where their nets go.
+
+    ELK lays nodes out by layers; without ``elk.port.index`` the ports keep the
+    order the symbol declares, so two nets entering the same side cross each
+    other even when the targets are already in the right vertical order.  A
+    barycenter pass over the first layout tells us that order.
+    """
+    pos = _port_positions(result)
+    neighbours: dict[str, list[tuple[str, float]]] = {}
+    for edge in result.get("edges", []):
+        srcs = edge.get("sources") or []
+        tgts = edge.get("targets") or []
+        if len(srcs) != 1 or len(tgts) != 1:
+            continue
+        a, b = srcs[0], tgts[0]
+        pa, pb = pos.get(a), pos.get(b)
+        if pa is None or pb is None:
+            continue
+        neighbours.setdefault(a, []).append((b, pb[1]))
+        neighbours.setdefault(b, []).append((a, pa[1]))
+
+    for node in graph.get("children", []):
+        ports = node.get("ports", []) or []
+        per_side: dict[str, list[tuple[float, int, dict]]] = {}
+        for i, port in enumerate(ports):
+            side = (port.get("layoutOptions") or {}).get("elk.port.side", "EAST")
+            linked = neighbours.get(port["id"], [])
+            key = sum(y for _, y in linked) / len(linked) if linked else float(i)
+            per_side.setdefault(side, []).append((key, i, port))
+        reverse = os.environ.get("NL2BOARD_ELK_PORTS", "1") == "rev"
+        for side, entries in per_side.items():
+            entries.sort(key=lambda e: (e[0], e[1]), reverse=reverse)
+            for index, (_, _, port) in enumerate(entries):
+                port.setdefault("layoutOptions", {})["elk.port.index"] = str(index)
+
+
 def _run_elk(graph: dict, server_dir: Path) -> dict:
     node = server_dir / "layout.js"
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
@@ -207,6 +256,19 @@ def _layout_block(ir: IR, libs: SymbolLibrary, comps, server_dir: Path, options:
             cursor += 2 * hw + 12.7
         return centres, meta, {}
     result = _run_elk(graph, server_dir)
+    if (
+        graph.get("edges")
+        and (options or {}).get("elk.portConstraints") == "FIXED_ORDER"
+        and os.environ.get("NL2BOARD_ELK_PORTS", "1") != "0"
+    ):
+        # Second pass with barycenter port order: same nodes, cleaner crossings.
+        _apply_port_indices(graph, result)
+        try:
+            refined = _run_elk(graph, server_dir)
+            if refined.get("children"):
+                result = refined
+        except RuntimeError:
+            pass
     centres = {}
     for node in result.get("children", []):
         hw, hh = meta["halves"][node["id"]]

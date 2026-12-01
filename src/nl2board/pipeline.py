@@ -79,14 +79,45 @@ def _layout_score(path, design, libs) -> float:
     return round(base + 25 * (total - aligned), 1)
 
 
+#: engine name -> (extra ELK options, dock connectors)
+_ENGINE_OPTIONS: dict[str, tuple[dict | None, bool]] = {
+    "elk": (None, False),
+    "elk-flat": ({"elk.layered.considerModelOrder.strategy": "NONE"}, False),
+    "elk-dock": (None, True),
+    "elk-ports": ({"elk.portConstraints": "FIXED_ORDER"}, False),
+}
+
+
 def _emit_with(design, libs, emitter, engine: str, schematic: Path):
     """Emit the design with one engine into ``schematic``."""
-    if engine == "elk":
-        return emit_elk(design, libs, schematic)
+    if engine in _ENGINE_OPTIONS:
+        opts, dock = _ENGINE_OPTIONS[engine]
+        return emit_elk(design, libs, schematic, elk_options=opts, dock_connectors=dock)
     return emitter.emit(design.spec, design.ir, schematic)
 
 
-def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
+def _candidate_score(path: Path, design, libs, tools, workdir: Path) -> tuple[float, int]:
+    """Score a candidate, but never let an electrically wrong one win.
+
+    Geometry metrics cannot see a shorted net, so every candidate is checked
+    against the netlist it produces; a mismatch pushes it behind everything
+    that is wired correctly.
+    """
+    from .verify import check_netlist
+
+    score = _layout_score(path, design, libs)
+    try:
+        net = workdir / f"{path.stem}.net"
+        tools.export_netlist(path, net)
+        bad = len(check_netlist(design.ir, libs, net))
+    except Exception:
+        return score + 10000.0, -1
+    if bad:
+        return score + 10000.0 * (1 + bad), bad
+    return score, 0
+
+
+def _emit_best(design, libs, emitter, options: "Options", schematic: Path, tools=None):
     """Emit one or both layouts and keep the geometrically better one.
 
     The two engines fail differently: the classic placer keeps a 555 compact
@@ -115,14 +146,13 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
 
     classic_path = schematic.with_name("schematic.classic.kicad_sch")
     classic_result = emitter.emit(design.spec, design.ir, classic_path)
-    candidates: dict[str, tuple] = {
-        "classic": (classic_path, classic_result, _layout_score(classic_path, design, libs))
-    }
-    variants = {
-        "elk": (None, False),
-        "elk-flat": ({"elk.layered.considerModelOrder.strategy": "NONE"}, False),
-        "elk-dock": (None, True),
-    }
+    workdir = schematic.parent
+    score, bad = (_candidate_score(classic_path, design, libs, tools, workdir)
+                  if tools is not None else (_layout_score(classic_path, design, libs), 0))
+    if bad:
+        _log(f"      classic netlist mismatch: {bad}")
+    candidates: dict[str, tuple] = {"classic": (classic_path, classic_result, score)}
+    variants = dict(_ENGINE_OPTIONS)
     for name, (opts, dock) in variants.items():
         path = schematic.with_name(f"schematic.{name}.kicad_sch")
         try:
@@ -130,7 +160,11 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path):
         except Exception as exc:  # node missing, ELK crash, ...
             _log(f"      layout variant {name} unavailable ({exc})")
             continue
-        candidates[name] = (path, result, _layout_score(path, design, libs))
+        score, bad = (_candidate_score(path, design, libs, tools, workdir)
+                      if tools is not None else (_layout_score(path, design, libs), 0))
+        if bad:
+            _log(f"      {name} netlist mismatch: {bad}")
+        candidates[name] = (path, result, score)
 
     winner = min(candidates, key=lambda k: candidates[k][2])
     path, result, _ = candidates[winner]
@@ -464,7 +498,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
     for attempt in range(options.max_repairs + 1):
         if chosen_engine is None:
             emit_result, chosen_engine, layout_info = _emit_best(
-                design, libs, emitter, options, schematic
+                design, libs, emitter, options, schematic, tools
             )
             layout_info["requested"] = options.layout
             _log(
