@@ -97,6 +97,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         analyzer=not args.no_analyzer,
         strict_analyzer=args.strict_analyzer,
         layout=args.layout,
+        pcb=args.pcb,
     )
     try:
         report = run(args.prompt, options)
@@ -137,6 +138,30 @@ def cmd_list(args: argparse.Namespace) -> int:
     for created, status, run_id in sorted(rows, reverse=True):
         print(f"{created}  {status:<4}  {run_id}")
     return 0
+
+
+def cmd_pcb(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path as _Path
+
+    from .config import find_kicad_libs
+    from .kicadlib import SymbolLibrary
+    from .pcb import build_pcb
+    from .schema import Design
+
+    design = Design.from_dict(
+        json.loads(_Path(args.design).read_text(encoding="utf-8"))
+    )
+    libs = SymbolLibrary(find_kicad_libs())
+    out = _Path(args.out)
+    result = build_pcb(design, libs, out)
+    drc = result.get("drc") or {}
+    print(f"board      : {result.get('board')}")
+    print(f"footprints : {result.get('footprints')}  nets: {result.get('nets')}")
+    print(f"tracks     : {(result.get('stats') or {}).get('tracks')}")
+    print(f"drc        : violations={drc.get('violations')} errors={drc.get('errors')} unconnected={drc.get('unconnected')}")
+    print(f"preview    : {result.get('preview')}")
+    return 0 if result.get("built") else 2
 
 
 def cmd_pcbcalc(args: argparse.Namespace) -> int:
@@ -221,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--no-review", action="store_true", help="跳过两轮子智能体审批")
     run_p.add_argument("--no-plan", action="store_true", help="跳过 plan 阶段（先计划、再审计划）")
     run_p.add_argument("--no-analyzer", action="store_true", help="跳过 kicad-happy 独立分析")
+    run_p.add_argument("--pcb", action="store_true", help="同时生成 PCB（封装/布局/布线/DRC）")
     run_p.add_argument(
         "--layout", choices=["auto", "classic", "elk"], default="auto",
         help="布局引擎：auto 两种都画按几何评分取优（默认）",
@@ -245,6 +271,11 @@ def build_parser() -> argparse.ArgumentParser:
     emit_p.add_argument("design", help="设计 JSON（含 spec 与 ir）")
     emit_p.add_argument("--out", default=None, help="输出目录")
     emit_p.set_defaults(func=cmd_emit)
+
+    pcb_p = sub.add_parser("pcb", help="从设计 JSON 生成 PCB（封装/布局/布线/DRC）")
+    pcb_p.add_argument("--design", required=True, help="设计 JSON（spec+ir）")
+    pcb_p.add_argument("--out", default="runs/_pcb", help="输出目录")
+    pcb_p.set_defaults(func=cmd_pcb)
 
     list_p = sub.add_parser("list", help="列出历史运行")
     list_p.set_defaults(func=cmd_list)

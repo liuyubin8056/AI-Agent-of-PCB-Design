@@ -141,8 +141,8 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 | 独立分析 | ⚠️ | kicad-happy 分析器已接（电源树/去耦/ESD/几何近失），默认只作旁证 |
 | 视觉审查 | ⚠️ | 已明确「不裁决连通性」；仍会产生排版类 warning |
 | 网页应用 | ✅ | 本地会话 / 上下文与文本引用 / 实时日志 / 修改指令 / 历史 / Prompt trace |
-| PCB 布局布线 | ❌ | 未开始 |
-| PCB DRC 闭环 | ❌ | 未开始 |
+| PCB 布局布线 | ⚠️ | `src/nl2board/pcb.py` + `tools/kicad_pcb/build_board.py`：真实库封装、按功能组逐行摆放（75mm 换行）、0.5mm 网格 A* 双层布线（换层 via）。LED 板 DRC 全 0；555/加法器仍有残留（多次运行有 ±1 抖动），见 2.3 |
+| PCB DRC 闭环 | ⚠️ | `kicad-cli pcb drc --format json` 解析 `violations`+`unconnected_items`，写 `10_pcb.json`、出 `pcb.png`/`pcb3d.png`；尚不能自动回灌修复 |
 | 多 Agent 三角色 | ⚠️ | 已有四个审查者，但未拆成显式三 Agent |
 | 仿真评测 | ❌ | 未开始 |
 
@@ -174,6 +174,24 @@ PYTHONPATH=src python -m nl2board.cli run "用基础门电路电路芯片搭建�
 | `20261204-204238` | 不再有 JSON 错误，但只生成 4 个被动件，计划评审失败，结果不能实现振荡/调节 | 中文需求词未映射到 KiCad `Timer:NE555P` / `Device:R_Potentiometer`，提示词目录因此漏掉可用元件；补齐检索映射。计划生成/评审失败现在会停止后续绘图，不会再把不完整前端当作可交付原理图。 |
 | `20261204-204804` | 计划和网表审查通过，发射器报 `R3:1` 与 `J2:2` 在 `(63.5, 101.6)` 冲突 | 这是连接器 pin-stub 终点与另一 pin 的坐标重叠，可通过调整 stub 解决；旧流程在 stub 分离前先拒绝。现先分离不同网络的 stub，再做硬冲突检查。 |
 | `20261204-205637` | 完整流程结束并生成原理图 | 15 个元件、11 个网络；计划通过，Classic 候选胜出，ERC 0 error、网表 0 mismatch、几何分析 0 issue。最终状态为 `warning`，限制见下方。 |
+
+### 2.3 PCB 阶段基线（2026-12-05）
+
+| 用例 | 封装/网 | 走线 | DRC violations | error | unconnected | 3D 预览 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5V LED | 3 / 3 | 13 | 0 | 0 | 0 | `runs/_pcb_led/pcb3d.png` |
+| NE555 1Hz | 10 / 7 | 117 | 3 | 2 | 2 | `runs/_pcb555/pcb3d.png` |
+| 1 位全加器 | 10 / 10 | 189 | 14 | 10 | 6 | `runs/_pcb_adder/pcb3d.png` |
+
+生成命令：
+
+```bash
+PYTHONPATH=src python -m nl2board.cli pcb --design runs/<run>/02_design.json --out runs/_pcbX
+# 或让 CLI 全流程顺带出板：
+PYTHONPATH=src python -m nl2board.cli run "<需求>" --pcb
+```
+
+已知限制：网格 A* 只在 pad 周围留 0.4mm 边距、走线净空 0.45mm，密集板（555/加法器）仍会留下 `clearance`/`track_dangling` 与少量未连网；`_relax()` 力导向布局已写但未启用（会重叠）。PCB 尚未进入 HTML 报告与多候选评分。
 
 复跑命令（PowerShell，`--fresh` 禁用 LLM 缓存）：
 
@@ -486,6 +504,8 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | 12-01 | 折弯度量修正 + ≤4 元件走 classic + 端口 FIXED_ORDER + 候选闸门 | 22 单测；加法器暴露短路（闸门判 fail） | `362f6dc`…`f5f7d8f` |
 | 12-04 | **README 重写为交接文档**（需求对照/进度/遗留/规划） | 交接文档提交；此前基线 22 单测 |
 | 12-04 | 固定 IR 回归、方波全流程验证、网页交付 smoke、视觉审查降级为建议 | 44 tests OK；方波计划通过、ERC 0、网表 0 mismatch；网页 API 使用固定 LED IR 离线通过 | 工作树未提交 |
+| 12-04 | 网页交互重构（会话合并、空会话复用、轨迹卡、审查 chip）+ planner JSON 抢救 | 50 tests OK；方波 13 元件/10 网 ERC 0、网表 0、pass | `50e2953` |
+| 12-05 | **PCB 封装 + 布局 + 双层 A* 布线 + DRC 闭环（MVP）** | LED 板 DRC 0/0/0；555 板 3 违规/2 未连；加法器 14 违规/6 未连；56 tests OK | `9ab2c7b` |
 
 ### 8.2 关键决策与教训（答辩可直接用）
 
@@ -520,12 +540,12 @@ nl2board/
 ├─ src/nl2board/             # 28 个模块（见 §4.5）
 │  ├─ knowledge/blocks.json  # 积木库（LED、去耦、复位、晶振、LDO、MCU 最小系统）
 │  └─ web/index.html         # 单页应用
-├─ tests/                    # 44 个单元测试；fixtures/ 保存固定设计 IR
+├─ tests/                    # 56 个单元测试；fixtures/ 保存固定设计 IR
 ├─ experiments/              # 布局/度量/调参实验脚本（薄壳）
 ├─ examples/                 # 手写 IR 示例（led_5v.json）
 ├─ docs/                     # 设计报告、答辩 PPT、真实演示流程、外部评估
 ├─ scripts/build_defense_ppt.py # 从 UTF-8 源码重建答辩 PPT（需 python-pptx）
-├─ tools/                    # 未入库：KiCAD-MCP-Server、elk（按需安装）
+├─ tools/kicad_pcb/           # PCB 构建器（pcbnew + 网格 A*），随仓库入库
 ├─ runs/sessions/            # 本机会话、上下文与引用文件（gitignore）
 └─ runs/<run_id>/            # 每次运行的完整产物（gitignore）
 ```
@@ -540,6 +560,8 @@ runs/<run_id>/
 ├─ schematic.elk.kicad_sch / .elk-flat. / .elk-dock. / .elk-ports.
 ├─ schematic.pdf / .png / svg/
 ├─ netlist.net / bom.csv
+├─ pcb/pcb.kicad_pcb         # PCB（--pcb 时）；同目录有 pcb_drc.json / pcb.png / pcb3d.png
+├─ 10_pcb.json                # PCB 阶段摘要（封装数/走线/DRC）
 ├─ 00_symbol_catalog.txt       # 本次检索到的符号与权威引脚表
 ├─ 01_plan.json / 01_plan_review.json
 ├─ 01_design_attempt*.json / 02_design.json

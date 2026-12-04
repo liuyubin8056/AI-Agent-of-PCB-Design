@@ -77,6 +77,8 @@ class Options:
     #: ERC / rendering backend: "auto" prefers KiCAD-MCP-Server, "cli" is
     #: kicad-cli only, "mcp" refuses to fall back silently.
     backend: str = "auto"
+    #: Also build a PCB (footprints + placement + routing + DRC).
+    pcb: bool = False
     #: Run the vendored kicad-happy analyzer for a second, deterministic opinion.
     analyzer: bool = True
     #: Promote the analyzer's high-value rules (short / single-pin / passive
@@ -808,6 +810,35 @@ def run(prompt: str, options: Options | None = None) -> dict:
     else:
         _log("[4b/6] 跳过独立分析 (--no-analyzer)")
 
+    pcb_result = None
+    if options.pcb:
+        _log("[4c/6] PCB 封装、布局与布线（pcbnew + A* 正交走线）")
+        _event("stage", "PCB 布局布线", step=4, total=6)
+        try:
+            from .pcb import build_pcb
+
+            pcb_dir = store.path("pcb")
+            pcb_dir.mkdir(parents=True, exist_ok=True)
+            pcb_result = build_pcb(design, libs, pcb_dir)
+            store.save_json("10_pcb.json", pcb_result)
+            drc = pcb_result.get("drc") or {}
+            _log(
+                f"      footprints={pcb_result.get('footprints')} "
+                f"tracks={(pcb_result.get('stats') or {}).get('tracks')} "
+                f"drc_errors={drc.get('errors')} unconnected={drc.get('unconnected')}"
+            )
+            _event(
+                "tool",
+                "KiCad PCB DRC",
+                tool="kicad-cli pcb drc",
+                errors=drc.get("errors"),
+                unconnected=drc.get("unconnected"),
+                preview=pcb_result.get("preview"),
+            )
+        except Exception as exc:  # PCB stage must never kill the schematic run
+            _log(f"      PCB stage skipped: {exc}")
+            _event("warning", "PCB 阶段失败", message=str(exc))
+
     review2 = None
     if options.review and png:
         _log("[5/6] 子智能体第二轮审批（渲染图视觉审查）")
@@ -868,6 +899,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "verify": [d.to_dict() for d in verify_diags],
         "analysis": analysis_summary,
         "analyzer_diagnostics": [d.to_dict() for d in analyzer_diags],
+        "pcb": pcb_result,
         "erc": [d.to_dict() for d in erc_diags],
         "plan": plan.to_dict() if plan else None,
         "plan_review": plan_review.to_dict() if plan_review else None,
