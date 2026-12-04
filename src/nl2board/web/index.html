@@ -6,16 +6,9 @@
 <title>nl2board · 自然语言画电路板</title>
 <style>
   :root {
-    --bg: #0b0f14;
-    --panel: #111821;
-    --panel-2: #0e141c;
-    --line: #1e2a38;
-    --text: #dbe6f2;
-    --muted: #7d8fa6;
-    --accent: #3ddc97;
-    --accent-2: #4aa8ff;
-    --warn: #ffb454;
-    --fail: #ff6b6b;
+    --bg: #0b0f14; --panel: #111821; --panel-2: #0e141c; --line: #1e2a38;
+    --text: #dbe6f2; --muted: #7d8fa6; --accent: #3ddc97; --accent-2: #4aa8ff;
+    --warn: #ffb454; --fail: #ff6b6b; --ok: #3ddc97;
     --mono: "Cascadia Code", Consolas, "JetBrains Mono", monospace;
   }
   * { box-sizing: border-box; }
@@ -24,159 +17,261 @@
     font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
     height: 100vh; display: flex; flex-direction: column;
   }
+  button { font: inherit; }
+  .ghost {
+    background: #0f1720; color: #c3d4e5; border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  .ghost:hover { border-color: #2f6f96; color: #e6f0fa; }
+  .ghost:disabled { opacity: .45; cursor: not-allowed; }
+  .ghost.danger { color: #ff9d9d; border-color: #4a1f1f; }
+  .primary {
+    background: linear-gradient(180deg, #1f8f66, #157253); color: #eafff5;
+    border: 1px solid #2aa87b; border-radius: 8px; padding: 8px 16px; cursor: pointer;
+    font-weight: 600;
+  }
+  .primary:hover { filter: brightness(1.08); }
+  .primary:disabled { opacity: .5; cursor: progress; }
+  .primary.small { padding: 4px 10px; font-size: 12px; }
+
+  .banner {
+    display: flex; gap: 10px; align-items: center; padding: 9px 22px; font-size: 12.5px;
+    border-bottom: 1px solid #3a2a12; background: #2a1d0c; color: #ffcf8a;
+  }
+  .banner.bad { border-color: #4a1f1f; background: #2a1010; color: #ff9d9d; }
+  .banner button { margin-left: auto; }
+
   header {
-    display: flex; align-items: center; gap: 14px;
-    padding: 14px 22px; border-bottom: 1px solid var(--line);
-    background: linear-gradient(180deg, #101823, #0b0f14);
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #101823, #0b0f14);
   }
-  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
-  header .tag {
-    font-size: 11px; color: var(--accent); border: 1px solid #1f4d3c;
-    padding: 2px 8px; border-radius: 999px; background: #0e241c;
-  }
+  header h1 { font-size: 17px; margin: 0; }
+  header .tag { font-size: 11px; color: var(--accent); border: 1px solid #1f4d3c;
+    padding: 2px 8px; border-radius: 999px; background: #0e241c; }
   header .spacer { flex: 1; }
   header a { color: var(--muted); text-decoration: none; font-size: 12px; }
-  header a:hover { color: var(--text); }
+  .service { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 6px #3ddc9780; }
+  .dot.bad { background: var(--fail); }
 
   main { flex: 1; display: flex; min-height: 0; }
   aside {
-    width: 268px; border-right: 1px solid var(--line); background: var(--panel-2);
+    width: 300px; border-right: 1px solid var(--line); background: var(--panel-2);
     display: flex; flex-direction: column; min-height: 0;
   }
-  aside .head { padding: 12px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
-  #history { overflow: auto; padding: 8px; }
-  .run-item {
-    padding: 9px 10px; border: 1px solid transparent; border-radius: 8px;
-    cursor: pointer; margin-bottom: 4px;
+  .side-head {
+    padding: 10px 12px; font-size: 12px; color: var(--muted);
+    border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px;
   }
-  .run-item:hover { background: #131c26; border-color: var(--line); }
-  .run-item.active { background: #14222c; border-color: #24506b; }
-  .run-item .t { font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
-  .run-item .p { font-size: 11px; color: var(--muted); margin-top: 2px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .dot.pass { background: var(--accent); }
-  .dot.fail { background: var(--fail); }
-  .dot.running { background: var(--warn); }
+  .side-head .grow { flex: 1; }
+  .sessions { overflow: auto; padding: 8px; flex: 1; }
+  .session-item {
+    position: relative; padding: 9px 34px 9px 11px; border: 1px solid transparent;
+    border-radius: 9px; cursor: pointer; margin-bottom: 6px;
+  }
+  .session-item:hover { background: #131c26; border-color: var(--line); }
+  .session-item.active { background: #14222c; border-color: #24506b; }
+  .session-item .title {
+    font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .session-item .meta { font-size: 11px; color: var(--muted); margin-top: 3px;
+    display: flex; gap: 8px; align-items: center; }
+  .session-item .kill {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer;
+    font-size: 15px; padding: 2px 6px; border-radius: 6px;
+  }
+  .session-item:hover .kill { opacity: 1; }
+  .session-item .kill:hover { color: var(--fail); background: #2a1414; }
+  .sessions-empty { color: var(--muted); font-size: 12px; padding: 12px; }
+  .orphans { border-top: 1px solid var(--line); padding: 10px 12px; font-size: 12px; color: var(--muted); }
+  .orphans summary { cursor: pointer; }
+  .orphan-item { padding: 6px 0; border-bottom: 1px dashed #1a2430; cursor: pointer; }
+  .orphan-item:hover { color: var(--text); }
 
-  section.work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .composer { padding: 16px 22px 10px; border-bottom: 1px solid var(--line); }
-  .composer textarea {
-    width: 100%; min-height: 74px; resize: vertical; background: #0d141c;
-    color: var(--text); border: 1px solid var(--line); border-radius: 10px;
-    padding: 12px 14px; font: inherit; outline: none;
+  .work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .session-bar {
+    display: flex; gap: 8px; align-items: center; padding: 10px 18px;
+    border-bottom: 1px solid var(--line); flex-wrap: wrap;
   }
-  .composer textarea:focus { border-color: #2f6f96; box-shadow: 0 0 0 3px #13303f; }
-  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-  button {
-    background: #16352a; color: var(--accent); border: 1px solid #245c46;
-    padding: 8px 16px; border-radius: 8px; font: inherit; cursor: pointer;
+  .session-bar input {
+    flex: 1; min-width: 200px; background: #0d141c; border: 1px solid var(--line);
+    color: var(--text); border-radius: 8px; padding: 7px 11px; font: inherit;
   }
-  button:hover { background: #1b4434; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.ghost { background: #121b25; color: var(--text); border-color: var(--line); }
-  button.ghost:hover { background: #17222e; }
-  button.primary { background: var(--accent); color: #06231a; border-color: var(--accent); font-weight: 600; }
-  button.primary:hover { filter: brightness(1.08); }
+  details.ctx { border: 1px solid var(--line); border-radius: 8px; background: #0d141c; }
+  details.ctx summary { padding: 7px 11px; cursor: pointer; font-size: 12px; color: #b9cbdd; }
+  details.ctx > div { padding: 0 11px 11px; }
+  .ctx textarea {
+    width: 100%; min-height: 70px; background: #0b131b; color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit;
+  }
+  .references { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .reference-item { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #b9cbdd; }
+
+  .scroll { flex: 1; overflow: auto; padding: 18px 22px 8px; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+  .empty h2 { color: #cfe0f0; font-size: 18px; margin: 0 0 6px; }
+  .examples { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+  .examples button { max-width: 320px; text-align: left; }
+  .messages { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .message { max-width: 82%; background: #101923; border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 13px; }
+  .message.user { align-self: flex-end; background: #12222c; border-color: #23495f; }
+  .message .meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .message .body { white-space: pre-wrap; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: #dbe6f2; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip { font-size: 11.5px; padding: 2px 9px; border-radius: 999px;
+    border: 1px solid var(--line); color: #b9cbdd; background: #0e141c; }
+  .chip.ok { color: #b7f5d8; border-color: #1f5c46; background: #0e241c; }
+  .chip.warn { color: #ffd9a1; border-color: #5c471f; background: #241d0e; }
+  .chip.bad { color: #ffc0c0; border-color: #5c1f1f; background: #240e0e; }
+  .chip.muted { color: var(--muted); }
   .hint { color: var(--muted); font-size: 12px; }
-
-  .scroll { flex: 1; overflow: auto; padding: 18px 22px 40px; min-height: 0; }
-  .empty { color: var(--muted); text-align: center; margin-top: 60px; }
-  pre.log {
-    background: #070b10; border: 1px solid var(--line); border-radius: 10px;
-    padding: 12px 14px; font: 12px/1.6 var(--mono); color: #9fb3c8;
-    max-height: 190px; overflow: auto; white-space: pre-wrap; margin: 0 0 16px;
-  }
-  pre.log .ok { color: var(--accent); }
-  pre.log .err { color: var(--fail); }
-
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 16px 18px; margin-bottom: 16px;
-  }
-  .card h2 { font-size: 14px; margin: 0 0 12px; color: #b9cbdd; font-weight: 600; }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip {
-    font-size: 12px; padding: 3px 9px; border-radius: 999px;
-    background: #0f1a24; border: 1px solid var(--line); color: #a9bccf;
-  }
-  .chip.pass { color: var(--accent); border-color: #245c46; background: #10251d; }
-  .chip.fail { color: var(--fail); border-color: #5c2424; background: #251010; }
-  .chip.warn { color: var(--warn); border-color: #5c4524; background: #241d10; }
-
-  .schematic-wrap { background: #f6f4ef; border-radius: 10px; padding: 6px; }
-  .schematic-wrap img { width: 100%; display: block; border-radius: 6px; }
-
-  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #17222e; }
-  th { color: var(--muted); font-weight: 500; }
-  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
-
-  .nets { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-  .net { background: #0d151d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-  .net .name { font-family: var(--mono); font-size: 12px; color: var(--accent-2); }
-  .net .pin { font-family: var(--mono); font-size: 11px; color: #9fb3c8; margin-top: 3px; }
-
-  .issue { font-size: 12.5px; padding: 8px 10px; border-left: 3px solid var(--line); margin-bottom: 6px; }
+  .result-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .result-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 16px; }
+  .result-body figure { margin: 0; }
+  .result-body img { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .actions a, .actions button { font-size: 12.5px; }
+  .actions a { color: var(--accent-2); text-decoration: none; padding: 6px 10px;
+    border: 1px solid var(--line); border-radius: 8px; }
+  .actions a:hover { border-color: #2f6f96; }
+  table.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.kv td { padding: 4px 6px; border-bottom: 1px solid #16202b; vertical-align: top; }
+  table.kv td:first-child { color: var(--muted); width: 120px; }
+  details.block { margin-top: 10px; }
+  details.block summary { cursor: pointer; color: #a9c2d8; font-size: 12.5px; }
+  .issue { font-size: 12.5px; padding: 7px 10px; border-left: 3px solid var(--line); margin: 6px 0; }
   .issue.error { border-color: var(--fail); }
   .issue.warning { border-color: var(--warn); }
-  .issue .m { color: #b9cbdd; }
-  .issue .f { color: var(--muted); margin-top: 2px; }
+  .issue .fix { color: var(--muted); }
 
-  .modify {
-    position: sticky; bottom: 0; background: linear-gradient(180deg, #0b0f14dd, #0b0f14);
-    border-top: 1px solid var(--line); padding: 12px 22px;
-    display: flex; gap: 10px; align-items: center;
+  .trace-item { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 6px; }
+  .trace-item.stage { border-color: #2f6f96; }
+  .trace-item.llm { border-color: var(--accent); }
+  .trace-item.tool { border-color: #b48cff; }
+  .trace-item.plan { border-color: var(--accent-2); }
+  .trace-item.result { border-color: #ffd166; }
+  .trace-item.error { border-color: var(--fail); }
+  .trace-title { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; }
+  .trace-kind { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .trace-body { font-size: 12px; color: #9fb2c6; margin-top: 3px; }
+  .trace-body pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 11.5px; color: #8fa4ba; }
+  .trace-body summary { cursor: pointer; color: #8fb6d6; font-size: 11.5px; }
+
+  .composer { border-top: 1px solid var(--line); padding: 12px 20px; background: var(--panel-2); }
+  .composer textarea {
+    width: 100%; min-height: 76px; resize: vertical; background: #0d141c; color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit;
   }
-  .modify input {
-    flex: 1; background: #0d141c; border: 1px solid var(--line); color: var(--text);
-    border-radius: 9px; padding: 10px 13px; font: inherit; outline: none;
+  .composer textarea:focus { outline: none; border-color: #2f6f96; }
+  .composer .row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  .composer .row input {
+    flex: 1; background: #0d141c; color: var(--text); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 12px; font: inherit;
   }
-  .modify input:focus { border-color: #2f6f96; }
+  .composer .row input:focus { outline: none; border-color: #2f6f96; }
 
   .toast {
-    position: fixed; right: 20px; bottom: 76px; background: #16232f; border: 1px solid #2b4358;
+    position: fixed; right: 20px; bottom: 90px; background: #16232f; border: 1px solid #2b4358;
     color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 12.5px;
     opacity: 0; transform: translateY(6px); transition: .18s; pointer-events: none;
   }
   .toast.show { opacity: 1; transform: none; }
-  .links a { color: var(--accent-2); text-decoration: none; font-size: 12.5px; }
-  .links a:hover { text-decoration: underline; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .spinner { width: 12px; height: 12px; border: 2px solid #2a3a4a; border-top-color: var(--accent);
+    border-radius: 50%; display: inline-block; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 980px) {
+    .result-body { grid-template-columns: 1fr; }
+    aside { width: 240px; }
+  }
 </style>
 </head>
 <body>
+<div class="banner" id="banner" hidden>
+  <span id="bannerText"></span>
+  <button class="ghost" id="bannerAction" hidden>重试</button>
+</div>
 <header>
   <h1>nl2board</h1>
   <span class="tag">自然语言 → KiCad 原理图</span>
   <span class="spacer"></span>
-  <a href="/api/runs" target="_blank">JSON</a>
+  <span class="service"><span class="dot" id="serviceDot"></span><span id="serviceState">检测中…</span></span>
+  <a href="/api/health" target="_blank">健康检查</a>
 </header>
 
 <main>
   <aside>
-    <div class="head">历史运行</div>
-    <div id="history"></div>
+    <div class="side-head">
+      <span class="grow">会话</span>
+      <button id="newSession" class="primary small">＋ 新建</button>
+    </div>
+    <div id="sessions" class="sessions"></div>
+    <details class="orphans" id="orphansBox" hidden>
+      <summary>无归属运行 <span id="orphanCount"></span></summary>
+      <div id="orphanRuns"></div>
+    </details>
   </aside>
 
   <section class="work">
+    <div class="session-bar">
+      <input id="sessionTitle" placeholder="会话名称" disabled />
+      <button id="saveSession" class="ghost" disabled>保存</button>
+      <button id="deleteSession" class="ghost danger" disabled>删除</button>
+      <details class="ctx">
+        <summary>上下文与引用文件</summary>
+        <div>
+          <textarea id="sessionContext" placeholder="本会话的长期约束、背景或偏好，会随每次请求发给模型"></textarea>
+          <div class="row" style="display:flex; gap:8px; align-items:center; margin-top:8px">
+            <button id="saveContext" class="ghost">保存上下文</button>
+            <label class="hint">添加文本文件
+              <input id="referenceFile" type="file" />
+            </label>
+          </div>
+          <div class="references" id="references"></div>
+        </div>
+      </details>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <div class="empty" id="empty">
+        <h2>用一句话描述你要的电路</h2>
+        <div class="hint">生成过程会实时展示：规划 → 审查 → 发射 KiCad → ERC → 网表回读 → 视觉审查</div>
+        <div class="examples">
+          <button class="ghost" data-example="5V 电源供电，用限流电阻点亮一个红色 LED，作为电源指示灯">5V 点亮红色 LED 指示灯</button>
+          <button class="ghost" data-example="用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%">NE555 1Hz 闪烁 LED</button>
+          <button class="ghost" data-example="做一个产生方波、可调节幅值、频率和占空比的电路发生器">可调方波发生器</button>
+        </div>
+      </div>
+      <div class="messages" id="messages"></div>
+      <section class="card" id="progressCard" hidden>
+        <div class="chips"><span class="spinner"></span><span id="progressText">准备中…</span></div>
+      </section>
+      <section class="card" id="resultCard" hidden></section>
+      <section class="card" id="traceCard" hidden>
+        <div class="chips" style="margin-bottom:10px">
+          <span class="chip">智能体轨迹</span>
+          <span class="hint" id="traceHint">阶段、模型思考、工具调用与审查结论</span>
+        </div>
+        <div id="trace"></div>
+      </section>
+    </div>
+
     <div class="composer">
       <textarea id="prompt" placeholder="例如：用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%"></textarea>
       <div class="row">
         <button class="primary" id="generate">生成电路</button>
-        <span class="hint">流程：解析需求 → 网表审查 → 发射原理图 → ERC → 渲染 → 视觉审查</span>
+        <span class="hint" id="runHint">Ctrl + Enter 快速生成</span>
       </div>
-    </div>
-
-    <div class="scroll" id="scroll">
-      <div class="empty" id="empty">输入一句中文电路需求，或从左侧选择一次历史运行。</div>
-      <pre class="log" id="log" hidden></pre>
-      <div id="result"></div>
-    </div>
-
-    <div class="modify">
-      <input id="instruction" placeholder="修改指令，例如：把限流电阻改成 1kΩ，并增加一个电源指示 LED" disabled />
-      <button class="primary" id="apply" disabled>应用修改</button>
+      <div class="row">
+        <input id="instruction" placeholder="修改指令，例如：把限流电阻改成 1kΩ" disabled />
+        <button class="ghost" id="apply" disabled>应用修改</button>
+      </div>
     </div>
   </section>
 </main>
@@ -185,225 +280,661 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let activeRun = null;
-let polling = null;
+const NL = String.fromCharCode(10);
 
-function toast(msg) {
+const state = {
+  sessions: [],
+  session: null,
+  run: null,
+  running: false,
+  jobId: null,
+  events: [],
+  pollTimer: null,
+};
+
+function toast(message) {
   const el = $("toast");
-  el.textContent = msg;
+  el.textContent = message;
   el.classList.add("show");
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove("show"), 2600);
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-async function api(path, body) {
-  const res = await fetch(path, body ? {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  } : undefined);
-  return res.json();
-}
-
-function timeAgo(ts) {
-  const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 60) return Math.round(s) + " 秒前";
-  if (s < 3600) return Math.round(s / 60) + " 分钟前";
-  if (s < 86400) return Math.round(s / 3600) + " 小时前";
-  return Math.round(s / 86400) + " 天前";
-}
-
-async function loadHistory() {
-  const data = await api("/api/runs");
-  const box = $("history");
-  box.innerHTML = "";
-  for (const run of data.runs || []) {
-    const el = document.createElement("div");
-    el.className = "run-item" + (run.run_id === activeRun ? " active" : "");
-    el.innerHTML = `
-      <div class="t"><span class="dot ${run.status || 'running'}"></span>
-        <span>${escapeHtml(run.title || "未命名")}</span></div>
-      <div class="p">${escapeHtml(run.prompt || "")}</div>
-      <div class="p">${timeAgo(run.mtime || 0)}</div>`;
-    el.onclick = () => showRun(run.run_id);
-    box.appendChild(el);
-  }
-}
-
-function escapeHtml(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+function escapeHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function statusChip(report) {
-  const ok = report.status === "pass";
-  return `<span class="chip ${ok ? "pass" : "fail"}">${ok ? "✓ 通过" : "✗ 未通过"}</span>`;
+async function api(path, body, method) {
+  let response;
+  try {
+    response = await fetch(path, body === undefined ? { method: method || "GET" } : {
+      method: method || "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    return { error: "无法连接后端（" + (error && error.message ? error.message : "network error") + "）" };
+  }
+  const ctype = response.headers.get("Content-Type") || "";
+  if (!ctype.includes("application/json")) {
+    const text = await response.text().catch(() => "");
+    return {
+      error: "后端返回非 JSON 响应（HTTP " + response.status + "），通常是旧版服务或接口不存在，请用 start.bat -Reload 重启。",
+      stale_server: true,
+      raw: text.slice(0, 160),
+    };
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    return { error: "响应 JSON 解析失败：" + (error && error.message ? error.message : "") };
+  }
+  return response.ok ? data : { error: data.error || ("HTTP " + response.status) };
 }
 
-async function showRun(runId) {
-  activeRun = runId;
-  localStorage.setItem("nl2board.active", runId);
+function setBanner(text, actionLabel, action, bad) {
+  $("bannerText").textContent = text;
+  $("banner").hidden = false;
+  $("banner").classList.toggle("bad", Boolean(bad));
+  $("bannerAction").hidden = !actionLabel;
+  $("bannerAction").textContent = actionLabel || "";
+  $("bannerAction").onclick = action || null;
+}
+
+function clearBanner() { $("banner").hidden = true; }
+
+function markService(ok, text) {
+  $("serviceDot").className = "dot " + (ok ? "ok" : "bad");
+  $("serviceState").textContent = text;
+}
+
+function timeAgo(ts) {
+  if (!ts) return "";
+  const seconds = Math.max(0, Date.now() / 1000 - ts);
+  if (seconds < 60) return "刚刚";
+  if (seconds < 3600) return Math.round(seconds / 60) + " 分钟前";
+  if (seconds < 86400) return Math.round(seconds / 3600) + " 小时前";
+  return Math.round(seconds / 86400) + " 天前";
+}
+
+function statusClass(status) {
+  if (status === "pass") return "ok";
+  if (status === "warning") return "warn";
+  if (status === "incomplete") return "warn";
+  if (status === "fail") return "bad";
+  return "muted";
+}
+
+function statusText(status) {
+  return ({ pass: "通过", warning: "有建议", incomplete: "待补测", fail: "未通过" })[status] || "未完成";
+}
+
+/* ------------------------------------------------------------------ sessions */
+
+async function loadSessions() {
+  const data = await api("/api/sessions");
+  if (data.error) { toast("会话读取失败"); return; }
+  state.sessions = data.sessions || [];
+  renderSessions();
+  renderOrphans();
+}
+
+function renderSessions() {
+  const box = $("sessions");
+  if (!state.sessions.length) {
+    box.innerHTML = '<div class="sessions-empty">还没有会话，点右上角「＋ 新建」开始。</div>';
+    return;
+  }
+  box.innerHTML = state.sessions.map((session) => {
+    const active = state.session && state.session.id === session.id;
+    const status = session.last_status ? '<span class="chip ' + statusClass(session.last_status) + '">' + statusText(session.last_status) + '</span>' : "";
+    const meta = [
+      session.message_count ? session.message_count + " 条" : "空会话",
+      status,
+      timeAgo(session.updated),
+    ].join(" · ");
+    return '<div class="session-item' + (active ? " active" : "") + '" data-id="' + escapeHtml(session.id) + '">' +
+      '<div class="title">' + escapeHtml(session.last_title || session.title || "新会话") + '</div>' +
+      '<div class="meta">' + meta + '</div>' +
+      '<button class="kill" data-kill="' + escapeHtml(session.id) + '" title="删除会话">×</button>' +
+      '</div>';
+  }).join("");
+  box.querySelectorAll(".session-item").forEach((item) => {
+    item.onclick = (event) => {
+      if (event.target.dataset.kill) return;
+      selectSession(item.dataset.id);
+    };
+  });
+  box.querySelectorAll("[data-kill]").forEach((button) => {
+    button.onclick = (event) => {
+      event.stopPropagation();
+      deleteSession(button.dataset.kill);
+    };
+  });
+}
+
+async function renderOrphans() {
+  const data = await api("/api/runs");
+  if (data.error) return;
+  const known = new Set(state.sessions.map((s) => s.last_run).filter(Boolean));
+  const orphans = (data.runs || []).filter((run) => !known.has(run.run_id)).slice(0, 20);
+  $("orphansBox").hidden = !orphans.length;
+  $("orphanCount").textContent = orphans.length ? "(" + orphans.length + ")" : "";
+  $("orphanRuns").innerHTML = orphans.map((run) =>
+    '<div class="orphan-item" data-run="' + escapeHtml(run.run_id) + '">' +
+      escapeHtml(run.title || run.prompt || run.run_id) +
+      ' <span class="chip ' + statusClass(run.status) + '">' + statusText(run.status) + '</span>' +
+    '</div>').join("");
+  $("orphanRuns").querySelectorAll("[data-run]").forEach((item) => {
+    item.onclick = () => showRun(item.dataset.run);
+  });
+}
+
+async function createSession() {
+  if (state.running) { toast("正在生成，完成后再新建会话"); return; }
+  if (state.session && state.session.messages && state.session.messages.length === 0) {
+    toast("当前已经是空会话，直接输入需求即可");
+    $("prompt").focus();
+    return;
+  }
+  const button = $("newSession");
+  button.disabled = true;
+  button.textContent = "创建中…";
+  const created = await api("/api/sessions", { title: "新会话" });
+  button.disabled = false;
+  button.textContent = "＋ 新建";
+  if (created.error) {
+    setBanner("新建会话失败：" + created.error, "重试", () => createSession(), true);
+    return;
+  }
+  clearBanner();
+  clearCanvas();
+  await loadSessions();
+  await selectSession(created.id);
+  if (created.reused) toast("已复用现有的空会话");
+  $("prompt").focus();
+}
+
+async function selectSession(sessionId) {
+  if (state.running) { toast("正在生成，无法切换会话"); return; }
+  clearCanvas();
+  const session = await api("/api/sessions/" + encodeURIComponent(sessionId));
+  if (session.error) { toast("会话读取失败：" + session.error); return; }
+  state.session = session;
+  state.run = null;
+  localStorage.setItem("nl2board.session", session.id);
+  $("sessionTitle").value = session.title || "";
+  $("sessionTitle").disabled = false;
+  $("saveSession").disabled = false;
+  $("deleteSession").disabled = false;
+  $("sessionContext").value = session.context || "";
+  renderReferences(session.references || []);
+  renderMessages(session.messages || []);
+  $("empty").hidden = Boolean((session.messages || []).length);
+  await loadSessions();
+  const runs = session.runs || [];
+  if (runs.length) {
+    await showRun(runs[runs.length - 1].run_id, { keepMessages: true });
+  } else {
+    $("instruction").disabled = true;
+    $("apply").disabled = true;
+  }
+}
+
+function clearCanvas() {
+  $("messages").innerHTML = "";
+  $("resultCard").hidden = true;
+  $("resultCard").innerHTML = "";
+  $("traceCard").hidden = true;
+  $("trace").innerHTML = "";
+  $("progressCard").hidden = true;
+  $("instruction").value = "";
+  $("instruction").disabled = true;
+  $("apply").disabled = true;
+  $("empty").hidden = true;
+  state.run = null;
+  state.events = [];
+}
+
+function renderMessages(messages) {
+  $("messages").innerHTML = (messages || []).map((message) =>
+    '<div class="message ' + (message.role === "user" ? "user" : "") + '">' +
+      '<div class="meta">' + (message.role === "user" ? "你" : escapeHtml(message.agent_role || "智能体")) + '</div>' +
+      '<div class="body">' + escapeHtml(message.content || "") + '</div>' +
+      (message.run_id ? '<div class="actions"><a href="#" data-open-run="' + escapeHtml(message.run_id) + '">查看运行结果</a></div>' : "") +
+    '</div>').join("");
+  $("messages").querySelectorAll("[data-open-run]").forEach((link) => {
+    link.onclick = (event) => { event.preventDefault(); showRun(link.dataset.openRun); };
+  });
+}
+
+async function deleteSession(sessionId) {
+  if (state.running) { toast("正在生成，无法删除会话"); return; }
+  if (!confirm("删除该会话及其上下文、引用和对话记录？运行产物不会被删除。")) return;
+  const removed = await api("/api/sessions/" + encodeURIComponent(sessionId), undefined, "DELETE");
+  if (removed.error) { toast("删除失败：" + removed.error); return; }
+  if (state.session && state.session.id === sessionId) {
+    state.session = null;
+    clearCanvas();
+    $("sessionTitle").value = "";
+    $("sessionTitle").disabled = true;
+    $("saveSession").disabled = true;
+    $("deleteSession").disabled = true;
+    $("sessionContext").value = "";
+    $("references").innerHTML = "";
+    $("empty").hidden = false;
+  }
+  await loadSessions();
+}
+
+async function saveSession() {
+  if (!state.session) return;
+  const updated = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/update", {
+    title: $("sessionTitle").value,
+    context: $("sessionContext").value,
+  });
+  if (updated.error) { toast("保存失败：" + updated.error); return; }
+  state.session = updated;
+  toast("会话已保存");
+  await loadSessions();
+}
+
+function renderReferences(references) {
+  $("references").innerHTML = (references || []).map((ref) =>
+    '<div class="reference-item"><span>' + escapeHtml(ref.name) + ' · ' + ref.chars + ' 字符</span>' +
+    '<button class="ghost" data-ref="' + escapeHtml(ref.id) + '" style="padding:2px 8px">移除</button></div>'
+  ).join("");
+  $("references").querySelectorAll("[data-ref]").forEach((button) => {
+    button.onclick = async () => {
+      const result = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/references/" +
+        encodeURIComponent(button.dataset.ref), undefined, "DELETE");
+      if (result.error) { toast("移除失败：" + result.error); return; }
+      await selectSession(state.session.id);
+    };
+  });
+}
+
+async function addReference(file) {
+  if (!file || !state.session) return;
+  if (file.size > 200000) { toast("文件过大（上限 200 KB）"); return; }
+  const text = await file.text();
+  const result = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/references", {
+    name: file.name, content: text,
+  });
+  if (result.error) { toast("添加引用失败：" + result.error); return; }
+  await selectSession(state.session.id);
+  toast("引用已加入会话");
+}
+
+/* ---------------------------------------------------------------------- runs */
+
+async function showRun(runId, opts) {
+  const report = await api("/api/run/" + encodeURIComponent(runId));
+  if (report.error) { toast("运行结果读取失败：" + report.error); return; }
+  state.run = report;
+  $("empty").hidden = true;
+  renderResult(report);
   $("instruction").disabled = false;
   $("apply").disabled = false;
-  $("empty").hidden = true;
-  const report = await api("/api/run/" + encodeURIComponent(runId));
-  render(report);
-  loadHistory();
+  await renderHistoryTrace(report);
+  if (!opts || !opts.keepMessages) await loadHistoryTraceMessages(report);
 }
 
-function render(report) {
-  if (!report || !report.run_id) return;
-  activeRun = report.run_id;
-  const r1 = report.review1, r2 = report.review2;
-  const diag = report.diagnostics || [];
-  const erc = report.erc || [];
-  const ir = report.ir || {};
-  const comps = ir.components || [];
-  const nets = ir.nets || [];
-  const artifacts = report.artifacts || {};
-  const base = "/run/" + encodeURIComponent(report.run_id) + "/";
-
-  const issues = (gate, data) => {
-    const list = (data && data.issues) || [];
-    if (!list.length) return `<div class="hint">无问题</div>`;
-    return list.map((it) => `
-      <div class="issue ${escapeHtml(it.severity || "warning")}">
-        <div class="m">[${escapeHtml(it.code || "")}] ${escapeHtml(it.message || "")}</div>
-        ${it.fix ? `<div class="f">建议：${escapeHtml(it.fix)}</div>` : ""}
-      </div>`).join("");
-  };
-
-  const diagHtml = diag.length ? diag.map((d) => `
-      <div class="issue ${escapeHtml(d.severity)}">
-        <div class="m">[${escapeHtml(d.code)}] ${escapeHtml(d.target || "")} ${escapeHtml(d.message)}</div>
-        ${d.hint ? `<div class="f">${escapeHtml(d.hint)}</div>` : ""}
-      </div>`).join("") : `<div class="hint">确定性校验 0 问题</div>`;
-
-  const ercHtml = erc.length ? erc.map((d) => `
-      <div class="issue ${escapeHtml(d.severity)}">
-        <div class="m">[${escapeHtml(d.code)}] ${escapeHtml(d.message)}</div>
-      </div>`).join("") : `<div class="hint">ERC 0 违规</div>`;
-
-  $("result").innerHTML = `
-    <div class="card">
-      <div class="chips" style="margin-bottom:10px">
-        ${statusChip(report)}
-        <span class="chip">${escapeHtml(report.spec?.title || "")}</span>
-        <span class="chip">${escapeHtml(report.spec?.supply || "")} 供电</span>
-        <span class="chip">${comps.length} 元件</span>
-        <span class="chip">${nets.length} 网络</span>
-        <span class="chip">ERC ${erc.length}</span>
-        <span class="chip">${report.stats?.elapsed_s ?? "?"}s</span>
-      </div>
-      <div class="hint" style="margin-bottom:12px">${escapeHtml(report.prompt || "")}</div>
-      ${report.instruction ? `<div class="hint">修改指令：${escapeHtml(report.instruction)}</div>` : ""}
-      ${artifacts.png ? `
-        <div class="schematic-wrap">
-          <img alt="KiCad 原理图渲染" src="${base}schematic.png?t=${Date.now()}" />
-        </div>` : `<div class="hint">本次没有生成渲染图（PDF 导出失败）</div>`}
-      <div class="actions">
-        <button class="primary" onclick="openInKiCad('${escapeHtml(report.run_id)}')">打开原理图 (.kicad_sch)</button>
-        ${artifacts.pdf ? `<a href="${base}${escapeHtml(artifacts.pdf)}" target="_blank"><button class="ghost">PDF</button></a>` : ""}
-        ${artifacts.svg ? `<a href="${base}${escapeHtml(artifacts.svg)}" target="_blank"><button class="ghost">SVG</button></a>` : ""}
-        ${artifacts.netlist ? `<a href="${base}${escapeHtml(artifacts.netlist)}" download><button class="ghost">网表</button></a>` : ""}
-        ${artifacts.bom ? `<a href="${base}${escapeHtml(artifacts.bom)}" download><button class="ghost">BOM</button></a>` : ""}
-        <a href="/run/${encodeURIComponent(report.run_id)}/preview.html" target="_blank"><button class="ghost">完整报告</button></a>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>元件表</h2>
-      <table><thead><tr><th>Ref</th><th>lib_id</th><th>值</th><th>封装</th><th>说明</th></tr></thead><tbody>
-      ${comps.map((c) => `<tr><td class="mono">${escapeHtml(c.ref)}</td><td class="mono">${escapeHtml(c.lib_id)}</td>
-        <td>${escapeHtml(c.value)}</td><td class="mono">${escapeHtml(c.footprint || "—")}</td>
-        <td class="hint">${escapeHtml(c.notes || "")}</td></tr>`).join("")}
-      </tbody></table>
-    </div>
-
-    <div class="card">
-      <h2>网络与引脚</h2>
-      <div class="nets">
-        ${nets.map((n) => `<div class="net">
-          <div class="name">${escapeHtml(n.name)} <span class="chip" style="padding:0 6px">${escapeHtml(n.class || "signal")}</span></div>
-          <div class="pin">${(n.pins || []).map(escapeHtml).join(" · ")}</div>
-        </div>`).join("")}
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>审查与校验</h2>
-      <div class="chips" style="margin-bottom:10px">
-        <span class="chip ${r1?.passed ? "pass" : "fail"}">网表审查：${r1 ? escapeHtml(r1.verdict) : "跳过"}</span>
-        <span class="chip ${r2?.passed ? "pass" : "fail"}">视觉审查：${r2 ? escapeHtml(r2.verdict) : "跳过"}</span>
-      </div>
-      <div class="hint" style="margin-bottom:6px">第一轮（结构 / 引脚真值 / 电气 / 意图）</div>
-      ${issues("r1", r1)}
-      <div class="hint" style="margin:10px 0 6px">第二轮（渲染图可读性）</div>
-      ${issues("r2", r2)}
-      <div class="hint" style="margin:10px 0 6px">确定性校验</div>
-      ${diagHtml}
-      <div class="hint" style="margin:10px 0 6px">KiCad ERC</div>
-      ${ercHtml}
-    </div>`;
-}
-
-async function openInKiCad(runId) {
-  const res = await api("/api/open", { run_id: runId, artifact: "schematic.kicad_sch" });
-  toast(res.ok ? "已交给系统打开（若未弹出，请检查 KiCad 文件关联）" : "无法自动打开：" + (res.error || "未知错误"));
-}
-
-async function watchJob(jobId) {
-  clearInterval(polling);
-  $("log").hidden = false;
-  $("log").textContent = "排队中…";
-  polling = setInterval(async () => {
-    const job = await api("/api/jobs/" + jobId);
-    $("log").textContent = (job.log || []).join("\n") || "…";
-    $("log").scrollTop = $("log").scrollHeight;
-    if (job.state === "done") {
-      clearInterval(polling);
-      $("log").textContent += "\n[done]";
-      if (job.report) { render(job.report); loadHistory(); }
-      toast("生成完成");
-      $("generate").disabled = false;
-    } else if (job.state === "error") {
-      clearInterval(polling);
-      $("log").textContent += "\n[error] " + job.error;
-      toast("生成失败：" + job.error);
-      $("generate").disabled = false;
+async function loadHistoryTraceMessages(report) {
+  if (report.session_id && (!state.session || state.session.id !== report.session_id)) {
+    const session = await api("/api/sessions/" + encodeURIComponent(report.session_id));
+    if (!session.error) {
+      state.session = session;
+      renderMessages(session.messages || []);
     }
-  }, 1200);
+  }
 }
 
-$("generate").onclick = async () => {
+async function renderHistoryTrace(report) {
+  const data = await api("/api/run/" + encodeURIComponent(report.run_id) + "/prompt-trace");
+  if (data.error || !data.calls || !data.calls.length) {
+    $("traceCard").hidden = true;
+    return;
+  }
+  const events = data.calls.map((call) => ({
+    kind: "llm",
+    title: "模型调用 · " + (call.stage || "unknown"),
+    ts: call.ts,
+    detail: {
+      model: call.model,
+      cached: Boolean(call.cached),
+      usage: call.usage || {},
+      reasoning: call.reasoning || "",
+      finish_reason: call.finish_reason || "",
+    },
+  }));
+  $("traceCard").hidden = false;
+  $("traceHint").textContent = "历史运行：来自 prompt_trace.jsonl 的模型调用（旧运行不保存阶段事件）";
+  $("trace").innerHTML = events.map((event, index) => renderTraceItem(event, index)).join("");
+}
+
+/* ------------------------------------------------------------------- compare */
+
+function reviewChip(label, review, enabled) {
+  if (!review) {
+    const text = enabled === false ? "未启用" : "未运行";
+    return '<span class="chip muted" title="' + (enabled === false
+      ? "本次运行关闭了审查（--no-review）" : "旧运行没有记录审查结果") + '">' + label + "：" + text + "</span>";
+  }
+  const hasError = (review.issues || []).some((issue) => issue.severity === "error");
+  const cls = review.verdict === "pass" ? "ok" : hasError ? "bad" : "warn";
+  const text = review.verdict === "pass" ? "通过" : hasError ? "有问题" : "有建议";
+  return '<span class="chip ' + cls + '">' + label + "：" + text + "</span>";
+}
+
+function renderIssues(issues) {
+  if (!issues || !issues.length) return '<div class="hint">无问题</div>';
+  return issues.map((issue) =>
+    '<div class="issue ' + escapeHtml(issue.severity || "warning") + '">' +
+      '<div>[' + escapeHtml(issue.code || "") + "] " + escapeHtml(issue.message || "") + "</div>" +
+      (issue.fix ? '<div class="fix">建议：' + escapeHtml(issue.fix) + "</div>" : "") +
+    "</div>").join("");
+}
+
+function renderResult(report) {
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/";
+  const ir = report.ir || {};
+  const components = ir.components || [];
+  const nets = ir.nets || [];
+  const layout = report.layout || {};
+  const reviewEnabled = report.reviews_enabled;
+
+  const componentRows = components.slice(0, 40).map((comp) =>
+    "<tr><td>" + escapeHtml(comp.ref) + "</td><td>" + escapeHtml(comp.lib_id) + "</td><td>" +
+    escapeHtml(comp.value || "") + "</td><td>" + escapeHtml(comp.block || "") + "</td></tr>").join("");
+  const netRows = nets.slice(0, 40).map((net) =>
+    "<tr><td>" + escapeHtml(net.name) + "</td><td>" + escapeHtml((net.pins || []).join(", ")) + "</td></tr>").join("");
+
+  $("resultCard").hidden = false;
+  $("resultCard").innerHTML =
+    '<div class="result-head">' +
+      '<span class="chip ' + statusClass(report.status) + '">' + statusText(report.status) + '</span>' +
+      '<span class="chip">' + escapeHtml(report.spec && report.spec.title || "") + '</span>' +
+      (report.spec && report.spec.supply
+        ? '<span class="chip">' + escapeHtml(report.spec.supply) + ' 供电</span>' : "") +
+      '<span class="chip">' + components.length + ' 元件 / ' + nets.length + ' 网</span>' +
+      (layout.engine ? '<span class="chip">布局 ' + escapeHtml(layout.engine) + '</span>' : "") +
+      '<span class="chip">' + escapeHtml(report.backend || "") + '</span>' +
+    '</div>' +
+    '<div class="chips" style="margin-bottom:12px">' +
+      reviewChip("网表审查", report.review1, reviewEnabled) +
+      reviewChip("视觉审查", report.review2, reviewEnabled) +
+      '<span class="chip ' + (((report.erc || []).some((d) => d.severity === "error")) ? "bad" : "ok") + '">ERC ' + (report.erc || []).length + " 违规</span>" +
+      '<span class="chip ' + ((report.diagnostics || []).some((d) => d.severity === "error") ? "bad" : "ok") + '">确定性校验 ' + (report.diagnostics || []).length + " 条</span>" +
+    '</div>' +
+    '<div class="result-body">' +
+      '<figure><img src="' + base + 'schematic.png" alt="原理图预览" loading="lazy" /></figure>' +
+      '<div>' +
+        '<div class="actions">' +
+          '<button class="ghost" data-open-sch="' + escapeHtml(report.run_id) + '">打开 .kicad_sch</button>' +
+          '<a href="' + base + 'schematic.pdf" target="_blank">PDF</a>' +
+          '<a href="' + base + 'svg/schematic.svg" target="_blank">SVG</a>' +
+          '<a href="' + base + 'netlist.net" target="_blank">网表</a>' +
+          '<a href="' + base + 'bom.csv" target="_blank">BOM</a>' +
+          '<a href="' + base + 'preview.html" target="_blank">完整报告</a>' +
+        '</div>' +
+        (report.plan ? '<details class="block"><summary>电路计划 · ' + (report.plan.blocks || []).length + ' 个功能块 / ' + (report.plan.parts || []).length + ' 个元件</summary><div class="hint" style="margin-top:6px">' + escapeHtml(report.plan.summary || "") + '</div></details>' : "") +
+        '<details class="block" open><summary>确定性校验 / ERC</summary>' +
+          renderIssues((report.diagnostics || []).concat(report.erc || [])) +
+        '</details>' +
+        (report.review1 ? '<details class="block"><summary>第一轮：结构审查</summary>' + renderIssues(report.review1.issues) + '</details>' : "") +
+        (report.review2 ? '<details class="block"><summary>第二轮：视觉审查</summary>' + renderIssues(report.review2.issues) + '</details>' : "") +
+        '<details class="block"><summary>元件清单</summary><table class="kv">' + componentRows + '</table></details>' +
+        '<details class="block"><summary>网络连接</summary><table class="kv">' + netRows + '</table></details>' +
+      '</div>' +
+    '</div>';
+
+  const openButton = $("resultCard").querySelector("[data-open-sch]");
+  if (openButton) {
+    openButton.onclick = async () => {
+      const result = await api("/api/open", { run_id: report.run_id, artifact: "schematic.kicad_sch" });
+      toast(result.ok ? "已交给系统打开" : "无法打开：" + (result.error || "未知错误"));
+    };
+  }
+}
+
+/* -------------------------------------------------------------------- trace */
+
+function renderTraceItem(event, index) {
+  const key = index + ":" + (event.kind || "info");
+  const kind = event.kind || "info";
+  const icons = { stage: "▸", llm: "◆", tool: "⚙", plan: "▤", result: "★", error: "✖", warning: "!" };
+  const payload = event.detail || event;
+  const when = event.ts ? new Date(event.ts * 1000).toLocaleTimeString() : "";
+  let summary = "";
+  if (kind === "stage") summary = payload.step ? "[" + payload.step + "/" + (payload.total || 6) + "]" : "";
+  if (kind === "llm") {
+    const bits = [];
+    if (payload.model) bits.push(payload.model);
+    if (payload.cached) bits.push("缓存命中");
+    if (payload.usage && payload.usage.total_tokens) bits.push("tokens " + payload.usage.total_tokens);
+    summary = bits.join(" · ");
+  }
+  if (kind === "tool") summary = payload.summary || "";
+  if (kind === "plan") summary = "计划 " + ((payload.parts || []).length) + " 元件 / " + ((payload.blocks || []).length) + " 功能块 · 评审 " + (payload.verdict || "");
+  if (kind === "result") summary = statusText(payload.status) + " · " + (payload.components || 0) + " 元件 / " + (payload.nets || 0) + " 网";
+  if (kind === "error") summary = payload.detail || "";
+  const details = [];
+  if (payload.reasoning) {
+    details.push('<details data-k="' + key + ':reason"><summary>模型思考（' + payload.reasoning.length + ' 字）</summary><pre>' + escapeHtml(payload.reasoning) + "</pre></details>");
+  }
+  if (kind === "plan") {
+    const lines = (payload.blocks || []).map((block) => "· " + block.name + " — " + block.purpose + " [" + (block.refs || []).join(", ") + "]");
+    if (lines.length) details.push('<details data-k="' + key + ':plan"><summary>计划内容</summary><pre>' + escapeHtml(lines.join(NL)) + "</pre></details>");
+    const issues = payload.issues || [];
+    if (issues.length) details.push('<details data-k="' + key + ':planissues"><summary>计划评审意见</summary><pre>' + escapeHtml(issues.join(NL)) + "</pre></details>");
+  }
+  if (kind === "tool") {
+    const rows = payload.violations || payload.mismatches || [];
+    if (rows.length) details.push('<details data-k="' + key + ':tool"><summary>明细（' + rows.length + ' 条）</summary><pre>' + escapeHtml(rows.join(NL)) + "</pre></details>");
+  }
+  if (kind === "result" && payload.schematic) details.push('<div class="hint">' + escapeHtml(payload.schematic) + "</div>");
+  return '<div class="trace-item ' + escapeHtml(kind) + '">' +
+    '<div class="trace-title"><span class="trace-kind">' + (icons[kind] || "·") + " " + escapeHtml(kind) + "</span>" +
+    "<span>" + escapeHtml(event.title || "") + "</span>" +
+    '<span class="hint">' + escapeHtml(when) + "</span></div>" +
+    '<div class="trace-body">' + escapeHtml(summary) + details.join("") + "</div></div>";
+}
+
+function renderTrace(events) {
+  state.events = events || [];
+  if (!state.events.length) { $("traceCard").hidden = true; return; }
+  const open = Array.from($("trace").querySelectorAll("details[open]"))
+    .map((node) => node.dataset.k).filter(Boolean);
+  $("traceCard").hidden = false;
+  $("traceHint").textContent = "阶段、模型思考、工具调用与审查结论";
+  $("trace").innerHTML = state.events.map((event, index) => renderTraceItem(event, index)).join("");
+  if (open.length) {
+    const wanted = new Set(open);
+    $("trace").querySelectorAll("details[data-k]").forEach((node) => {
+      if (wanted.has(node.dataset.k)) node.open = true;
+    });
+  }
+}
+
+function updateProgress(events) {
+  const stages = (events || []).filter((event) => event.kind === "stage");
+  if (!stages.length) return;
+  const last = stages[stages.length - 1];
+  const detail = last.detail || last;
+  $("progressCard").hidden = false;
+  $("progressText").textContent = (detail.step ? detail.step + "/" + (detail.total || 6) + " · " : "") + (last.title || "运行中");
+}
+
+/* -------------------------------------------------------------------- jobs */
+
+async function startRun() {
   const prompt = $("prompt").value.trim();
-  if (!prompt) { toast("请先输入电路需求"); return; }
-  $("generate").disabled = true;
-  $("result").innerHTML = "";
+  if (!prompt) { toast("请先输入电路需求"); $("prompt").focus(); return; }
+  if (!state.session) { toast("请先新建会话"); return; }
+  if (state.running) return;
+  state.running = true;
+  state.events = [];
+  clearCanvas();
   $("empty").hidden = true;
-  const res = await api("/api/run", { prompt });
-  if (res.job_id) watchJob(res.job_id);
-  else { toast("启动失败：" + (res.error || "")); $("generate").disabled = false; }
-};
+  $("messages").innerHTML = '<div class="message user"><div class="meta">你</div><div class="body">' +
+    escapeHtml(prompt) + '</div></div>';
+  $("progressCard").hidden = false;
+  $("progressText").textContent = "排队中…";
+  setBusy(true);
+  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", { prompt });
+  if (created.error || !created.job_id) {
+    setBusy(false);
+    state.running = false;
+    setBanner("启动失败：" + (created.error || "没有返回任务 id"), "重试", () => startRun(), true);
+    return;
+  }
+  state.jobId = created.job_id;
+  pollJob(created.job_id);
+}
 
-$("apply").onclick = async () => {
+async function startModify() {
   const instruction = $("instruction").value.trim();
-  if (!instruction || !activeRun) return;
-  $("apply").disabled = true;
-  const res = await api("/api/modify", { run_id: activeRun, instruction });
-  if (res.job_id) watchJob(res.job_id);
-  else { toast("启动失败：" + (res.error || "")); $("apply").disabled = false; }
+  if (!instruction) { toast("请输入修改指令"); return; }
+  if (!state.run) { toast("请先生成或选择一次运行"); return; }
+  if (state.running) return;
+  state.running = true;
+  $("progressCard").hidden = false;
+  $("progressText").textContent = "应用修改…";
+  setBusy(true);
+  const created = await api("/api/modify", {
+    run_id: state.run.run_id,
+    instruction: instruction,
+    session_id: state.session ? state.session.id : null,
+  });
+  if (created.error || !created.job_id) {
+    setBusy(false);
+    state.running = false;
+    setBanner("启动修改失败：" + (created.error || "没有返回任务 id"), "重试", () => startModify(), true);
+    return;
+  }
   $("instruction").value = "";
-  setTimeout(() => { $("apply").disabled = false; }, 1500);
-};
+  state.jobId = created.job_id;
+  pollJob(created.job_id);
+}
 
-$("prompt").addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") $("generate").click();
+function setBusy(busy) {
+  $("generate").disabled = busy;
+  $("generate").textContent = busy ? "生成中…" : "生成电路";
+  $("newSession").disabled = busy;
+  $("apply").disabled = busy || !state.run;
+  $("instruction").disabled = busy || !state.run;
+}
+
+function pollJob(jobId) {
+  clearInterval(state.pollTimer);
+  let failures = 0;
+  state.pollTimer = setInterval(async () => {
+    const job = await api("/api/jobs/" + encodeURIComponent(jobId));
+    if (job.error && !job.state) {
+      failures += 1;
+      if (failures >= 5) {
+        clearInterval(state.pollTimer);
+        finishRun();
+        setBanner("任务轮询失败：" + job.error, "重试", () => pollJob(jobId), true);
+      }
+      return;
+    }
+    failures = 0;
+    renderTrace(job.events || []);
+    updateProgress(job.events || []);
+    if (job.state === "done") {
+      clearInterval(state.pollTimer);
+      finishRun();
+      if (job.report) {
+        state.run = job.report;
+        renderResult(job.report);
+        await loadSessions();
+        if (state.session) {
+          const session = await api("/api/sessions/" + encodeURIComponent(state.session.id));
+          if (!session.error) {
+            state.session = session;
+            renderMessages(session.messages || []);
+          }
+        }
+      }
+      toast("生成完成");
+      clearBanner();
+    } else if (job.state === "error") {
+      clearInterval(state.pollTimer);
+      finishRun();
+      setBanner("运行失败：" + job.error, "重试", () => { if (state.run) startModify(); else startRun(); }, true);
+      toast("生成失败");
+    }
+  }, 900);
+}
+
+function finishRun() {
+  state.running = false;
+  state.jobId = null;
+  setBusy(false);
+  $("progressCard").hidden = true;
+}
+
+/* --------------------------------------------------------------------- boot */
+
+async function healthCheck() {
+  const health = await api("/api/health");
+  if (health.error) {
+    markService(false, "后端不可用");
+    setBanner("后端不可用：" + health.error + " 请运行 start.bat -Reload", "重试", () => boot(), true);
+    return false;
+  }
+  if (!health.features || !health.features.events) {
+    markService(false, "版本过旧");
+    setBanner("后端版本过旧（没有智能体轨迹接口），请用 start.bat -Reload 重启。", "重试", () => boot(), true);
+    return false;
+  }
+  markService(true, "服务正常");
+  clearBanner();
+  return true;
+}
+
+async function boot() {
+  const healthy = await healthCheck();
+  await loadSessions();
+  if (!healthy) {
+    $("generate").disabled = true;
+    return;
+  }
+  const saved = localStorage.getItem("nl2board.session");
+  const target = state.sessions.find((s) => s.id === saved) || state.sessions[0];
+  if (target) await selectSession(target.id);
+  else {
+    $("empty").hidden = false;
+    clearCanvas();
+    $("empty").hidden = false;
+  }
+}
+
+$("newSession").onclick = createSession;
+$("saveSession").onclick = saveSession;
+$("saveContext").onclick = saveSession;
+$("deleteSession").onclick = () => state.session && deleteSession(state.session.id);
+$("generate").onclick = startRun;
+$("apply").onclick = startModify;
+$("referenceFile").onchange = async (event) => {
+  await addReference(event.target.files && event.target.files[0]);
+  event.target.value = "";
+};
+document.querySelectorAll("[data-example]").forEach((button) => {
+  button.onclick = () => { $("prompt").value = button.dataset.example; $("prompt").focus(); };
+});
+$("prompt").addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") startRun();
+});
+$("instruction").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") startModify();
 });
 
-loadHistory();
-const last = localStorage.getItem("nl2board.active");
-if (last) showRun(last).catch(() => {});
+boot();
 </script>
 </body>
 </html>

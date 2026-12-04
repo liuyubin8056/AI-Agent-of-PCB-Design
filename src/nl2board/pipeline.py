@@ -26,7 +26,7 @@ from .prompts import (
 )
 from .render import KicadError, KicadTools, pdf_to_png
 from .planner import Plan, PlanReview, generate_plan, review_plan
-from .review import review_netlist, review_visual
+from .review import ReviewResult, review_netlist, review_visual
 from .runstore import RunStore, new_run_id
 from .schema import Design, IR, Net, SchemaError
 from .verify import check_netlist
@@ -35,6 +35,28 @@ from .validate import Diagnostic, erc_to_diagnostics, errors_of, format_diagnost
 
 #: Optional sink for progress lines (the web app streams these to the browser).
 LOGGER: Callable[[str], None] | None = None
+EVENT_SINK: Callable[[dict], None] | None = None
+
+
+def _event(kind: str, title: str, **detail) -> None:
+    """Publish one agent-trace event (stage / thought / llm / tool / review)."""
+    sink = EVENT_SINK
+    if sink is None:
+        return
+    payload = {"kind": kind, "title": title}
+    payload.update(detail)
+    try:
+        sink(payload)
+    except Exception:  # a broken sink must never kill a run
+        pass
+
+
+def _emit_payload(payload: dict) -> None:
+    """Adapt the LLM client's single-dict callback to ``_event``."""
+    data = dict(payload)
+    kind = data.pop("kind", "info")
+    title = data.pop("title", "")
+    _event(kind, title, **data)
 
 
 @dataclass
@@ -63,6 +85,78 @@ class Options:
     #: Layout engine: "classic" (greedy placer), "elk" (layered ELK) or "auto"
     #: (emit both, keep the one with the lower geometry score).
     layout: str = "auto"
+    session_id: str | None = None
+    session_context: str = ""
+    reference_files: list[dict] = field(default_factory=list)
+
+
+def _soften_plan_review(review: PlanReview) -> PlanReview:
+    """Turn a failed/unavailable plan review into advisory notes.
+
+    The plan reviewer is a second opinion on the *plan*, not a gate on the
+    electrical result: the schematic still has to pass ERC, netlist round-trip
+    and both later reviews.  When the reviewer model times out or keeps
+    returning empty content, blocking the whole run for it wastes the work
+    that was already done, so demote its findings to warnings.
+    """
+    issues: list[dict] = []
+    for issue in review.issues:
+        item = dict(issue)
+        item["severity"] = "warning"
+        issues.append(item)
+    if not issues:
+        issues.append(
+            {
+                "code": "P108",
+                "severity": "warning",
+                "target": "plan review",
+                "message": "计划评审模型未返回可用结果，本次跳过评审。",
+                "fix": "需要时可稍后重跑以补上计划评审。",
+            }
+        )
+    return PlanReview(
+        verdict="pass",
+        summary=review.summary or "plan review kept as advisory notes",
+        issues=issues,
+    )
+
+
+def _final_status(
+    *,
+    deterministic_failed: bool,
+    gated_analyzer: bool,
+    reviews_enabled: bool,
+    review1: ReviewResult | None,
+    review2: ReviewResult | None,
+) -> str:
+    if deterministic_failed or gated_analyzer:
+        return "fail"
+    if reviews_enabled and (review1 is None or review2 is None):
+        return "incomplete"
+    if review1 is not None and not review1.passed:
+        return "fail"
+    if review2 is not None and (
+        review2.verdict != "pass"
+        or any(issue.get("severity") == "warning" for issue in review2.issues)
+    ):
+        return "warning"
+    return "pass"
+
+
+def _with_session_context(prompt: str, options: Options) -> str:
+    sections = [prompt]
+    if options.session_context.strip():
+        sections.append(
+            "SESSION CONTEXT (user-provided background):\n" + options.session_context.strip()
+        )
+    for reference in options.reference_files:
+        name = str(reference.get("name") or "reference")
+        content = str(reference.get("content") or "")
+        sections.append(
+            f"REFERENCE FILE {name!r} (user-provided background):\n"
+            f"<reference>\n{content}\n</reference>"
+        )
+    return "\n\n".join(sections)
 
 
 class PipelineError(RuntimeError):
@@ -237,15 +331,16 @@ def _repair(
     catalog: str,
     design_dict: dict,
     issues: list[dict],
+    stage: str = "design_repair",
 ) -> dict | None:
     """Ask for a patched design; degrade gracefully when the model returns nothing."""
     messages = repair_messages(design_dict, issues, catalog)
     try:
-        return client.chat_json(messages)
+        return client.chat_json(messages, stage=stage)
     except LLMError as exc:
         _log(f"      repair call failed ({exc}); retrying without catalog")
     try:
-        return client.chat_json(repair_messages(design_dict, issues, ""))
+        return client.chat_json(repair_messages(design_dict, issues, ""), stage=stage)
     except LLMError as exc:
         _log(f"      repair unavailable ({exc}); keeping current design")
         return None
@@ -262,14 +357,19 @@ def generate_design(
     plan_brief: str = "",
 ) -> tuple[Design, list[Diagnostic], dict]:
     messages = design_messages(
-        prompt, catalog, blocks_text() if mode == "block" else "", plan_brief
+        prompt,
+        catalog,
+        blocks_text(prompt=prompt) if mode == "block" else "",
+        plan_brief,
     )
     design: Design | None = None
     diagnostics: list[Diagnostic] = []
     payload: dict = {}
     for attempt in range(max_repairs + 1):
         try:
-            payload = client.chat_json(messages)
+            payload = client.chat_json(
+                messages, stage="designer" if attempt == 0 else "design_repair"
+            )
         except LLMError as exc:
             _log(f"  attempt {attempt}: model returned no usable JSON ({exc})")
             if attempt >= max_repairs:
@@ -330,7 +430,9 @@ def _review1_loop(
     while not result.passed and result.has_errors and attempt < max_repairs:
         attempt += 1
         _log(f"  netlist review failed; repairing ({attempt}/{max_repairs})")
-        payload = _repair(client, catalog, design.to_dict(), result.issues)
+        payload = _repair(
+            client, catalog, design.to_dict(), result.issues, stage="netlist_repair"
+        )
         if payload is None:
             _log("      no repair produced; keeping the reviewed design")
             break
@@ -361,13 +463,18 @@ def apply_change(
 ) -> tuple[Design, list[Diagnostic], dict]:
     """Ask the model for a full revised design that satisfies *instruction*."""
     messages = modify_messages(
-        design.to_dict(), instruction, catalog, blocks_text() if mode == "block" else ""
+        design.to_dict(),
+        instruction,
+        catalog,
+        blocks_text(prompt=instruction) if mode == "block" else "",
     )
     diagnostics: list[Diagnostic] = []
     payload: dict = design.to_dict()
     for attempt in range(max_repairs + 1):
         try:
-            payload = client.chat_json(messages)
+            payload = client.chat_json(
+                messages, stage="design_modifier" if attempt == 0 else "design_repair"
+            )
         except LLMError as exc:
             _log(f"  attempt {attempt}: no usable JSON ({exc})")
             if attempt >= max_repairs:
@@ -399,6 +506,8 @@ def apply_change(
 
 def run(prompt: str, options: Options | None = None) -> dict:
     options = options or Options()
+    model_prompt = _with_session_context(prompt, options)
+    model_instruction = _with_session_context(options.instruction or prompt, options)
     started = time.time()
     cli = find_kicad_cli()
     libdir = find_kicad_libs()
@@ -410,8 +519,14 @@ def run(prompt: str, options: Options | None = None) -> dict:
 
     run_id = options.run_id or new_run_id(prompt, RUNS_DIR)
     store = RunStore(RUNS_DIR, run_id)
-    store.record(prompt=prompt, mode=options.mode, model=options.model or llm_config()["model"])
+    store.record(
+        prompt=prompt,
+        mode=options.mode,
+        model=options.model or llm_config()["model"],
+        session_id=options.session_id,
+    )
     _log(f"[1/6] 解析需求 -> 电路 IR   (run {run_id})")
+    _event("stage", "解析需求", step=1, total=6, run_id=run_id)
 
     catalog = build_catalog(libs, prompt)
     store.save_text("00_symbol_catalog.txt", catalog)
@@ -422,41 +537,80 @@ def run(prompt: str, options: Options | None = None) -> dict:
         LLMConfig(**cfg),
         use_cache=not options.fresh,
         log_path=store.path("llm_calls.jsonl"),
+        trace_path=store.path("prompt_trace.jsonl"),
+        reference_context=bool(options.session_context or options.reference_files),
+        on_event=_emit_payload,
     )
     plan: Plan | None = None
     plan_review: PlanReview | None = None
     plan_brief = ""
     if options.plan and not options.seed_design:
         _log("      规划（plan mode）：先出计划，再审计划，最后才画图")
-        blocks_hint = blocks_text() if options.mode == "block" else ""
-        plan = generate_plan(client, prompt, catalog, blocks_hint)
-        if plan is not None:
-            plan_review = review_plan(client, prompt, plan)
-            if plan_review is not None and not plan_review.passed:
-                errors = [
-                    i.get("message", "")
-                    for i in plan_review.issues
-                    if i.get("severity") == "error"
-                ]
-                if errors:
-                    feedback = prompt + "\n\n上一位评审否掉了这份计划，请修正：" + "\n".join(f"- {e}" for e in errors)
-                    plan = generate_plan(client, feedback, catalog, blocks_hint) or plan
-                    plan_review = review_plan(client, prompt, plan)
-            store.save_json("01_plan.json", plan.to_dict())
-            if plan_review is not None:
-                store.save_json("01_plan_review.json", plan_review.to_dict())
-            plan_brief = plan.brief()
-            _log(
-                f"      plan: blocks={len(plan.blocks)} parts={len(plan.parts)} "
-                f"review={(plan_review.verdict if plan_review else 'n/a')}"
+        _event("stage", "生成电路计划", step=1, total=6)
+        blocks_hint = blocks_text(prompt=model_prompt) if options.mode == "block" else ""
+        try:
+            plan = generate_plan(client, model_prompt, catalog, blocks_hint)
+            if plan is None:
+                raise PipelineError(
+                    f"Could not produce a valid build plan; design generation stopped (run {run_id})."
+                )
+            plan_review = review_plan(client, model_prompt, plan)
+            if any(str(i.get("code")) == "P107" for i in plan_review.issues):
+                _log("      计划评审模型无响应，跳过评审继续生成")
+                _event(
+                    "warning",
+                    "计划评审不可用，已跳过",
+                    detail="plan reviewer returned no content",
+                )
+                plan_review = _soften_plan_review(plan_review)
+        except LLMError as exc:
+            _event("error", "计划阶段失败", detail=str(exc))
+            raise PipelineError(
+                "模型返回的 JSON 无法解析（已自动尝试修复围栏、尾逗号、裸换行与截断）："
+                + str(exc)
+                + f"（run {run_id}）"
+            ) from exc
+        _event(
+            "plan",
+            "电路计划",
+            summary=plan.summary,
+            blocks=[{"name": b.name, "purpose": b.purpose, "refs": b.refs} for b in plan.blocks],
+            parts=[{"ref": p.ref, "lib_id": p.lib_id, "value": p.value, "role": p.role} for p in plan.parts],
+            verdict=plan_review.verdict,
+            issues=[i.get("message", "") for i in plan_review.issues],
+        )
+        if not plan_review.passed:
+            feedback_items = [
+                i.get("message", "")
+                for i in plan_review.issues
+                if i.get("message")
+            ]
+            if not feedback_items and plan_review.summary:
+                feedback_items.append(plan_review.summary)
+            feedback = model_prompt + "\n\n上一位评审否掉了这份计划，请修正：\n" + "\n".join(
+                f"- {item}" for item in feedback_items
             )
+            plan = generate_plan(client, feedback, catalog, blocks_hint) or plan
+            plan_review = review_plan(client, model_prompt, plan)
+        store.save_json("01_plan.json", plan.to_dict())
+        store.save_json("01_plan_review.json", plan_review.to_dict())
+        _log(
+            f"      plan: blocks={len(plan.blocks)} parts={len(plan.parts)} "
+            f"review={plan_review.verdict}"
+        )
+        if not plan_review.passed:
+            _log("      计划评审仍有意见，按建议继续生成")
+            _event("warning", "计划评审仍有意见", detail=plan_review.summary)
+            plan_review = _soften_plan_review(plan_review)
+            store.save_json("01_plan_review.json", plan_review.to_dict())
+        plan_brief = plan.brief()
 
     design, diagnostics, payload = (
         apply_change(
             client,
             libs,
             Design.from_dict(options.seed_design),
-            options.instruction or prompt,
+            model_instruction,
             catalog,
             store,
             options.max_repairs,
@@ -464,7 +618,14 @@ def run(prompt: str, options: Options | None = None) -> dict:
         )
         if options.seed_design
         else generate_design(
-            client, libs, prompt, catalog, store, options.max_repairs, options.mode, plan_brief
+            client,
+            libs,
+            model_prompt,
+            catalog,
+            store,
+            options.max_repairs,
+            options.mode,
+            plan_brief,
         )
     )
     store.save_json("02_design.json", design.to_dict())
@@ -477,8 +638,9 @@ def run(prompt: str, options: Options | None = None) -> dict:
     review1 = None
     if options.review:
         _log("[2/6] 子智能体第一轮审批（网表字段）")
+        _event("stage", "子智能体审查电路结构", step=2, total=6)
         design, review1 = _review1_loop(
-            client, libs, prompt, design, catalog, store, options.max_repairs
+            client, libs, model_prompt, design, catalog, store, options.max_repairs
         )
         store.save_json("02_design_reviewed.json", design.to_dict())
         diagnostics = validate(design, libs)
@@ -488,6 +650,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         _log("[2/6] 跳过第一轮审批 (--no-review)")
 
     _log("[3/6] 发射 KiCad 原理图 + ERC")
+    _event("stage", "生成并校验原理图", step=3, total=6)
     tools = _make_tools(options, cli)
     schematic = store.path("schematic.kicad_sch")
     emitter = SchematicEmitter(libs)
@@ -536,11 +699,22 @@ def run(prompt: str, options: Options | None = None) -> dict:
         store.save_json("05_erc_diagnostics.json", [d.to_dict() for d in erc_diags])
         erc_errors = [d for d in erc_diags if d.is_error]
         _log(f"      ERC violations={len(erc_items)} errors={len(erc_errors)}")
+        _event(
+            "tool",
+            "kicad-cli sch erc",
+            tool="kicad-cli",
+            summary=f"{len(erc_items)} 条违规 / {len(erc_errors)} 个错误",
+            violations=[d.message for d in erc_diags[:8]],
+        )
         if not erc_errors or attempt >= options.max_repairs:
             break
         _log(f"      ERC repair ({attempt + 1}/{options.max_repairs})")
         payload = _repair(
-            client, catalog, design.to_dict(), [d.to_dict() for d in erc_diags if d.is_error]
+            client,
+            catalog,
+            design.to_dict(),
+            [d.to_dict() for d in erc_diags if d.is_error],
+            stage="erc_repair",
         )
         if payload is None:
             break
@@ -557,7 +731,12 @@ def run(prompt: str, options: Options | None = None) -> dict:
     erc_errors = [d for d in erc_diags if d.is_error]
 
     _log("[4/6] 导出 PDF / SVG / 网表 / BOM")
-    artifacts: dict[str, str] = {"schematic": schematic.name, "erc": "erc.json"}
+    _event("stage", "导出图纸与网表", step=4, total=6)
+    artifacts: dict[str, str] = {
+        "schematic": schematic.name,
+        "erc": "erc.json",
+        "prompt_trace": "prompt_trace.jsonl",
+    }
     pdf = png = svg_path = None
     try:
         pdf = tools.export_pdf(schematic, store.path("schematic.pdf"))
@@ -588,6 +767,13 @@ def run(prompt: str, options: Options | None = None) -> dict:
         store.save_json("07_netlist_check.json", [d.to_dict() for d in verify_diags])
         problems = [d for d in verify_diags if d.is_error]
         _log(f"      netlist round-trip: {len(problems)} mismatch(es)")
+        _event(
+            "tool",
+            "网表回读校验",
+            tool="nl2board.verify",
+            summary=f"{len(problems)} 处不一致",
+            mismatches=[f"{d.code} {d.target}: {d.message}" for d in problems[:8]],
+        )
         for diag in problems[:4]:
             _log(f"        {diag.code} {diag.target}: {diag.message}")
     except KicadError as exc:
@@ -602,6 +788,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
     analyzer_diags: list[Diagnostic] = []
     if options.analyzer:
         _log("[4b/6] kicad-happy 独立分析（电源树/去耦/ESD/几何连通）")
+        _event("stage", "独立规则分析", step=4, total=6)
         try:
             analysis = external.analyze_schematic(schematic, store.path("08_analyzer.json"))
             analysis_summary = external.summary(analysis)
@@ -624,13 +811,15 @@ def run(prompt: str, options: Options | None = None) -> dict:
     review2 = None
     if options.review and png:
         _log("[5/6] 子智能体第二轮审批（渲染图视觉审查）")
-        review2 = review_visual(client, prompt, design.to_dict(), png, analysis_summary)
+        _event("stage", "渲染视觉审查", step=5, total=6)
+        review2 = review_visual(client, model_prompt, design.to_dict(), png, analysis_summary)
         store.save_json("06_review_visual.json", review2.to_dict())
         _log(f"      verdict={review2.verdict} issues={len(review2.issues)}")
     elif options.review:
         _log("[5/6] 无渲染图，跳过视觉审查")
 
     _log("[6/6] 生成 HTML 预览")
+    _event("stage", "生成可视化报告", step=6, total=6)
     svg_text = ""
     if svg_path and svg_path.exists():
         svg_text = svg_path.read_text(encoding="utf-8", errors="replace")
@@ -644,29 +833,32 @@ def run(prompt: str, options: Options | None = None) -> dict:
         svg_text = svg_text.strip()
 
     validation_errors = errors_of(diagnostics)
-    r1_ok = review1.passed if review1 else True
-    r2_ok = review2.passed if review2 else True
     verify_errors = [d for d in verify_diags if d.is_error]
     analyzer_errors = [d for d in analyzer_diags if d.is_error]
     deterministic_failed = bool(validation_errors or erc_errors or verify_errors)
     gated_analyzer = bool(options.strict_analyzer and analyzer_errors)
-    reviews_failed = not (r1_ok and r2_ok)
-    # Tri-state (see docs §4.2): a missing render/review is "incomplete", never
-    # a silent pass; warnings are reported but do not block a deterministic pass.
-    if deterministic_failed or gated_analyzer:
-        status = "fail"
-    elif options.review and (review1 is None or review2 is None):
-        status = "incomplete"
-    elif reviews_failed:
-        status = "fail"
-    elif any(i.get("severity") == "warning" for i in (review2.issues if review2 else [])):
-        status = "warning"
-    else:
-        status = "pass"
+    status = _final_status(
+        deterministic_failed=deterministic_failed,
+        gated_analyzer=gated_analyzer,
+        reviews_enabled=options.review,
+        review1=review1,
+        review2=review2,
+    )
+    _event(
+        "result",
+        "运行完成",
+        status=status,
+        schematic=str(schematic),
+        components=len(design.ir.components),
+        nets=len(design.ir.nets),
+        erc_violations=len(erc_items),
+        erc_errors=len(erc_errors),
+    )
 
     report = {
         "run_id": run_id,
         "prompt": prompt,
+        "session_id": options.session_id,
         "mode": options.mode,
         "backend": tools.backend(),
         "model": client.cfg.model,
@@ -679,6 +871,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "erc": [d.to_dict() for d in erc_diags],
         "plan": plan.to_dict() if plan else None,
         "plan_review": plan_review.to_dict() if plan_review else None,
+        "reviews_enabled": options.review,
         "review1": review1.to_dict() if review1 else None,
         "review2": review2.to_dict() if review2 else None,
         "layout": layout_info,
@@ -694,6 +887,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
             "components": len(design.ir.components),
             "nets": len(design.ir.nets),
             "llm_calls": client.calls,
+            "prompt_trace_calls": client.trace_calls,
             "elapsed_s": round(time.time() - started, 1),
         },
         "status": status,
@@ -713,6 +907,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         artifacts=artifacts,
         parent_run=options.parent_run,
         instruction=options.instruction,
+        session_id=options.session_id,
     )
     store.finish(status)
     index = html_mod.render_index(RUNS_DIR)

@@ -22,15 +22,50 @@ from urllib.parse import unquote, urlparse
 from . import pipeline
 from .config import RUNS_DIR
 from .runstore import RunStore
+from .session_store import SessionError, SessionStore
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+SESSION_STORE = SessionStore(RUNS_DIR / "sessions")
 
 _JOBS: dict[str, dict] = {}
 _JOBS_LOCK = threading.Lock()
 _RUN_LOCK = threading.Lock()  # one generation at a time keeps the LLM cache sane
 
 
-def _new_job(prompt: str, parent_run: str | None, instruction: str | None) -> str:
+def _new_job(
+    prompt: str,
+    parent_run: str | None,
+    instruction: str | None,
+    session_id: str | None = None,
+) -> str:
+    session_context = ""
+    reference_files: list[dict] = []
+    if session_id:
+        session = SESSION_STORE.get(session_id)
+        if not session["messages"] and session["title"] == "新会话":
+            session = SESSION_STORE.update(
+                session_id, title=instruction if instruction else prompt
+            )
+        history = session["messages"][-12:]
+        history_text = "\n".join(
+            f"{item['role']} ({item.get('agent_role', item['role'])}): "
+            f"{str(item.get('content', ''))[:2000]}"
+            for item in history
+        )
+        session_context = session.get("context", "")
+        if history_text:
+            session_context += (
+                ("\n\n" if session_context else "")
+                + "最近会话记录：\n"
+                + history_text
+            )
+        reference_files = session.get("references", [])
+        SESSION_STORE.append_message(
+            session_id,
+            role="user",
+            content=instruction if instruction else prompt,
+            run_id=parent_run,
+        )
     job_id = uuid.uuid4().hex[:12]
     with _JOBS_LOCK:
         _JOBS[job_id] = {
@@ -39,16 +74,32 @@ def _new_job(prompt: str, parent_run: str | None, instruction: str | None) -> st
             "prompt": prompt,
             "parent_run": parent_run,
             "instruction": instruction,
+            "session_id": session_id,
             "log": [],
+            "events": [],
             "report": None,
             "error": None,
             "started": time.time(),
         }
     thread = threading.Thread(
-        target=_run_job, args=(job_id, prompt, parent_run, instruction), daemon=True
+        target=_run_job,
+        args=(job_id, prompt, parent_run, instruction, session_id, session_context, reference_files),
+        daemon=True,
     )
     thread.start()
     return job_id
+
+
+def _append_event(job_id: str, event: dict) -> None:
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None:
+            return
+        payload = dict(event)
+        payload.setdefault("ts", time.time())
+        job["events"].append(payload)
+        if len(job["events"]) > 600:
+            del job["events"][:200]
 
 
 def _append(job_id: str, line: str) -> None:
@@ -60,7 +111,15 @@ def _append(job_id: str, line: str) -> None:
                 del job["log"][:200]
 
 
-def _run_job(job_id: str, prompt: str, parent_run: str | None, instruction: str | None) -> None:
+def _run_job(
+    job_id: str,
+    prompt: str,
+    parent_run: str | None,
+    instruction: str | None,
+    session_id: str | None,
+    session_context: str,
+    reference_files: list[dict],
+) -> None:
     with _JOBS_LOCK:
         job = _JOBS[job_id]
         job["state"] = "running"
@@ -70,24 +129,55 @@ def _run_job(job_id: str, prompt: str, parent_run: str | None, instruction: str 
 
     with _RUN_LOCK:
         pipeline.LOGGER = sink
+        pipeline.EVENT_SINK = lambda event: _append_event(job_id, event)
         try:
-            options = pipeline.Options()
+            options = pipeline.Options(
+                session_id=session_id,
+                session_context=session_context,
+                reference_files=reference_files,
+            )
             if parent_run:
                 seed = _load_seed(parent_run)
                 options.seed_design = seed
                 options.instruction = instruction or ""
                 options.parent_run = parent_run
             report = pipeline.run(prompt, options)
+            if session_id:
+                SESSION_STORE.append_message(
+                    session_id,
+                    role="assistant",
+                    content=(
+                        f"生成完成：{report.get('spec', {}).get('title', '未命名')}，"
+                        f"状态 {report.get('status', 'unknown')}。"
+                    ),
+                    run_id=report.get("run_id"),
+                    agent_role="orchestrator",
+                )
             with _JOBS_LOCK:
                 job["report"] = report
                 job["state"] = "done"
         except Exception as exc:  # surface the error in the page instead of crashing
             traceback.print_exc()
+            if isinstance(exc, json.JSONDecodeError):
+                _append_event(job_id, {"kind": "error", "title": "模型 JSON 解析失败",
+                                       "detail": str(exc)})
+            error = f"{type(exc).__name__}: {exc}"
+            if session_id:
+                try:
+                    SESSION_STORE.append_message(
+                        session_id,
+                        role="assistant",
+                        content=f"生成失败：{error}",
+                        agent_role="orchestrator",
+                    )
+                except SessionError as store_exc:
+                    error += f"; could not save session result: {store_exc}"
             with _JOBS_LOCK:
                 job["state"] = "error"
-                job["error"] = f"{type(exc).__name__}: {exc}"
+                job["error"] = error
         finally:
             pipeline.LOGGER = None
+            pipeline.EVENT_SINK = None
 
 
 def _load_seed(run_id: str) -> dict:
@@ -115,6 +205,37 @@ def _list_runs() -> list[dict]:
         out.append(data)
     out.sort(key=lambda item: item.get("mtime", 0), reverse=True)
     return out
+
+
+def _run_summary(run_id: str) -> dict | None:
+    run_dir = RUNS_DIR / run_id
+    manifest = run_dir / "manifest.json"
+    if not manifest.is_file():
+        return None
+    summary = {"run_id": run_id}
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        summary.update(
+            {
+                "title": data.get("title") or data.get("spec", {}).get("title") or run_id,
+                "prompt": data.get("prompt", ""),
+                "status": data.get("status", ""),
+                "mtime": manifest.stat().st_mtime,
+            }
+        )
+    except (OSError, ValueError):
+        pass
+    report = run_dir / "09_report.json"
+    if report.is_file():
+        try:
+            payload = json.loads(report.read_text(encoding="utf-8"))
+            summary["status"] = payload.get("status", summary.get("status", ""))
+            summary["review1"] = (payload.get("review1") or {}).get("verdict")
+            summary["review2"] = (payload.get("review2") or {}).get("verdict")
+            summary["components"] = len((payload.get("ir") or {}).get("components", []))
+        except (OSError, ValueError):
+            pass
+    return summary
 
 
 def _safe_run_file(run_id: str, rest: str) -> Path | None:
@@ -170,8 +291,54 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, page.read_bytes(), "text/html; charset=utf-8")
             return
+        if path == "/api/health":
+            self._json(
+                200,
+                {
+                    "ok": True,
+                    "service": "nl2board",
+                    "version": "2025.12",
+                    "routes": [
+                        "GET /api/health",
+                        "GET /api/runs",
+                        "POST /api/sessions",
+                        "POST /api/sessions/<id>/run",
+                        "GET /api/jobs/<id>",
+                    ],
+                    "features": {"events": True, "sessions": True},
+                    "cwd": str(RUNS_DIR.parent),
+                },
+            )
+            return
         if path == "/api/runs":
             self._json(200, {"runs": _list_runs()})
+            return
+        if path == "/api/sessions":
+            try:
+                sessions = SESSION_STORE.list()
+                for item in sessions:
+                    summary = _run_summary(item.get("last_run") or "")
+                    if summary:
+                        item["last_status"] = summary.get("status")
+                        item["last_title"] = summary.get("title")
+                self._json(200, {"sessions": sessions})
+            except SessionError as exc:
+                self._json(500, {"error": str(exc)})
+            return
+        if path.startswith("/api/sessions/"):
+            session_id = path.rsplit("/", 1)[-1]
+            try:
+                session = SESSION_STORE.get(session_id)
+                run_ids = []
+                for message in session.get("messages", []):
+                    rid = message.get("run_id")
+                    if rid and rid not in run_ids:
+                        run_ids.append(rid)
+                session["runs"] = [_run_summary(rid) for rid in run_ids if _run_summary(rid)]
+                self._json(200, session)
+            except SessionError as exc:
+                code = 404 if "not found" in str(exc) else 400
+                self._json(code, {"error": str(exc)})
             return
         if path.startswith("/api/jobs/"):
             job_id = path.rsplit("/", 1)[-1]
@@ -184,10 +351,48 @@ class Handler(BaseHTTPRequestHandler):
                     "id": job["id"],
                     "state": job["state"],
                     "log": job["log"][-120:],
+                    "events": job["events"][-400:],
                     "error": job["error"],
                     "report": job["report"],
                 }
             self._json(200, payload)
+            return
+        if path.startswith("/api/run/") and path.endswith("/prompt-trace"):
+            run_id = path.split("/")[3]
+            trace_path = _safe_run_file(run_id, "prompt_trace.jsonl")
+            if trace_path is None:
+                self._json(404, {"error": "prompt trace not found"})
+                return
+            calls = [
+                json.loads(line)
+                for line in trace_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            manifest_path = _safe_run_file(run_id, "manifest.json")
+            manifest = (
+                json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest_path is not None
+                else {}
+            )
+            self._json(
+                200,
+                {
+                    "calls": calls,
+                    "skills": [
+                        {
+                            "name": "可复用电路积木",
+                            "source": "src/nl2board/knowledge/blocks.json",
+                            "sent_to_model": manifest.get("mode", "block") == "block",
+                        },
+                        {
+                            "name": "kicad-happy 原理图分析器",
+                            "source": ".agents/skills/kicad/scripts/analyze_schematic.py",
+                            "sent_to_model": False,
+                        },
+                    ],
+                    "note": "分析器是确定性本地工具，不是发送给大模型的 Agent Skill。",
+                },
+            )
             return
         if path.startswith("/api/run/"):
             run_id = path.split("/")[3]
@@ -240,6 +445,63 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
         body = self._read_body()
+        if path == "/api/sessions":
+            try:
+                if not body.get("fresh"):
+                    for item in SESSION_STORE.list():
+                        if item.get("empty"):
+                            existing = SESSION_STORE.get(item["id"])
+                            existing["reused"] = True
+                            self._json(200, existing)
+                            return
+                session = SESSION_STORE.create(str(body.get("title") or "新会话"))
+            except SessionError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            self._json(201, session)
+            return
+        if path.startswith("/api/sessions/"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[3] == "update":
+                session_id = parts[2]
+                try:
+                    session = SESSION_STORE.update(
+                        session_id,
+                        title=body.get("title") if "title" in body else None,
+                        context=body.get("context") if "context" in body else None,
+                    )
+                    self._json(200, session)
+                except SessionError as exc:
+                    code = 404 if "not found" in str(exc) else 400
+                    self._json(code, {"error": str(exc)})
+                return
+            if len(parts) == 4 and parts[3] == "references":
+                session_id = parts[2]
+                try:
+                    reference = SESSION_STORE.add_reference(
+                        session_id,
+                        str(body.get("name") or ""),
+                        body.get("content"),
+                    )
+                    self._json(201, reference)
+                except SessionError as exc:
+                    code = 404 if "not found" in str(exc) else 400
+                    self._json(code, {"error": str(exc)})
+                return
+            if len(parts) == 4 and parts[3] == "run":
+                session_id = parts[2]
+                prompt = str(body.get("prompt") or "").strip()
+                if not prompt:
+                    self._json(400, {"error": "prompt is empty"})
+                    return
+                try:
+                    job_id = _new_job(prompt, None, None, session_id)
+                except SessionError as exc:
+                    code = 404 if "not found" in str(exc) else 400
+                    self._json(code, {"error": str(exc)})
+                    return
+                self._json(200, {"job_id": job_id})
+                return
         if path == "/api/run":
             prompt = str(body.get("prompt") or "").strip()
             if not prompt:
@@ -250,6 +512,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/modify":
             run_id = str(body.get("run_id") or "").strip()
+            session_id = str(body.get("session_id") or "").strip() or None
             instruction = str(body.get("instruction") or "").strip()
             if not instruction:
                 self._json(400, {"error": "instruction is empty"})
@@ -266,7 +529,12 @@ class Handler(BaseHTTPRequestHandler):
                 + "\n\n修改要求："
                 + instruction
             )
-            job_id = _new_job(prompt, run_id, instruction)
+            try:
+                job_id = _new_job(prompt, run_id, instruction, session_id)
+            except SessionError as exc:
+                code = 404 if "not found" in str(exc) else 400
+                self._json(code, {"error": str(exc)})
+                return
             self._json(200, {"job_id": job_id})
             return
         if path == "/api/open":
@@ -283,6 +551,33 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": False, "path": str(target), "error": str(exc)})
             return
         self._json(404, {"error": "not found"})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parts = unquote(urlparse(self.path).path).strip("/").split("/")
+        if parts[:2] != ["api", "sessions"]:
+            self._json(404, {"error": "not found"})
+            return
+        if len(parts) == 5 and parts[3] == "references":
+            try:
+                SESSION_STORE.remove_reference(parts[2], parts[4])
+            except SessionError as exc:
+                code = 404 if "not found" in str(exc) else 400
+                self._json(code, {"error": str(exc)})
+                return
+            self._json(200, {"ok": True})
+            return
+        if len(parts) != 3:
+            self._json(404, {"error": "not found"})
+            return
+        try:
+            SESSION_STORE.delete(parts[2])
+        except SessionError as exc:
+            code = 404 if "not found" in str(exc) else 400
+            self._json(code, {"error": str(exc)})
+        except OSError as exc:
+            self._json(500, {"error": f"could not delete session: {exc}"})
+        else:
+            self._json(200, {"ok": True})
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
