@@ -1,0 +1,297 @@
+{
+  "spec": {
+    "title": "单比特全加器（基础门电路实现）",
+    "board_type": "logic_adder",
+    "supply": "+5V（外部稳压，经 J1 输入）",
+    "functions": [
+      "SUM = A XOR B XOR CIN（74HC86 双异或门级联）",
+      "COUT = A·B + CIN·(A XOR B)（74HC00 与非门网络，De Morgan 变换）",
+      "A/B/CIN 三路逻辑输入各带 10k 下拉，悬空时读为 0",
+      "SUM/COUT 输出到独立排针，COUT 可级联到下一级 CIN"
+    ],
+    "constraints": [
+      "单板 +5V 供电，全部使用 74HC 系列 CMOS 门电路",
+      "每片 IC 的 VCC/GND 之间就近放置 100nF 去耦电容",
+      "未使用的门输入必须接 GND，未使用门输出悬空，禁止输出短接",
+      "每个门输入有且仅有一个驱动源（连接器、下拉电阻或另一门输出）",
+      "不得增加电源指示灯、状态灯、测试点或第二套加法器分支"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "U1",
+        "lib_id": "74xx:74HC86",
+        "value": "74HC86",
+        "footprint": "",
+        "block": "sum_path",
+        "notes": "异或门1：X1 = A ^ B（引脚 1,2 -> 3）",
+        "unit": 1
+      },
+      {
+        "ref": "U1",
+        "lib_id": "74xx:74HC86",
+        "value": "74HC86",
+        "footprint": "",
+        "block": "sum_path",
+        "notes": "异或门2：SUM = X1 ^ CIN（引脚 4,5 -> 6）",
+        "unit": 2
+      },
+      {
+        "ref": "U1",
+        "lib_id": "74xx:74HC86",
+        "value": "74HC86",
+        "footprint": "",
+        "block": "sum_path",
+        "notes": "异或门3 未使用：输入 9,10 接 GND，输出 8 悬空",
+        "unit": 3
+      },
+      {
+        "ref": "U1",
+        "lib_id": "74xx:74HC86",
+        "value": "74HC86",
+        "footprint": "",
+        "block": "sum_path",
+        "notes": "异或门4 未使用：输入 12,13 接 GND，输出 11 悬空",
+        "unit": 4
+      },
+      {
+        "ref": "U1",
+        "lib_id": "74xx:74HC86",
+        "value": "74HC86",
+        "footprint": "",
+        "block": "sum_path",
+        "notes": "电源单元：14 = VCC(+5V)，7 = GND",
+        "unit": 5
+      },
+      {
+        "ref": "U2",
+        "lib_id": "74xx:74HC00",
+        "value": "74HC00",
+        "footprint": "",
+        "block": "carry_path",
+        "notes": "与非门1：nAB = NAND(A,B)（引脚 1,2 -> 3）",
+        "unit": 1
+      },
+      {
+        "ref": "U2",
+        "lib_id": "74xx:74HC00",
+        "value": "74HC00",
+        "footprint": "",
+        "block": "carry_path",
+        "notes": "与非门2：nCX = NAND(X1,CIN)（引脚 4,5 -> 6）",
+        "unit": 2
+      },
+      {
+        "ref": "U2",
+        "lib_id": "74xx:74HC00",
+        "value": "74HC00",
+        "footprint": "",
+        "block": "carry_path",
+        "notes": "与非门3：COUT = NAND(nAB,nCX)（引脚 9,10 -> 8）",
+        "unit": 3
+      },
+      {
+        "ref": "U2",
+        "lib_id": "74xx:74HC00",
+        "value": "74HC00",
+        "footprint": "",
+        "block": "carry_path",
+        "notes": "与非门4 未使用：输入 12,13 接 GND，输出 11 悬空",
+        "unit": 4
+      },
+      {
+        "ref": "U2",
+        "lib_id": "74xx:74HC00",
+        "value": "74HC00",
+        "footprint": "",
+        "block": "carry_path",
+        "notes": "电源单元：14 = VCC(+5V)，7 = GND",
+        "unit": 5
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "power_input",
+        "notes": "U1 去耦，紧贴 14/7 脚",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "power_input",
+        "notes": "U2 去耦，紧贴 14/7 脚",
+        "unit": 1
+      },
+      {
+        "ref": "J1",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "Conn_01x02",
+        "footprint": "",
+        "block": "power_input",
+        "notes": "电源输入：1=+5V，2=GND",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector_Generic:Conn_01x04",
+        "value": "Conn_01x04",
+        "footprint": "",
+        "block": "input_interface",
+        "notes": "逻辑输入：1=A，2=B，3=CIN，4=GND",
+        "unit": 1
+      },
+      {
+        "ref": "J3",
+        "lib_id": "Connector_Generic:Conn_01x03",
+        "value": "Conn_01x03",
+        "footprint": "",
+        "block": "output_interface",
+        "notes": "逻辑输出：1=SUM，2=COUT，3=GND（COUT 可级联到下一级 CIN）",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "input_interface",
+        "notes": "A 输入下拉，悬空时读为 0",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "input_interface",
+        "notes": "B 输入下拉，悬空时读为 0",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "input_interface",
+        "notes": "CIN 输入下拉，悬空时读为 0",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "+5V",
+        "pins": [
+          "J1:1",
+          "U1:14",
+          "U2:14",
+          "C1:1",
+          "C2:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:2",
+          "J2:4",
+          "J3:3",
+          "U1:7",
+          "U2:7",
+          "C1:2",
+          "C2:2",
+          "R1:2",
+          "R2:2",
+          "R3:2",
+          "U1:9",
+          "U1:10",
+          "U1:12",
+          "U1:13",
+          "U2:12",
+          "U2:13"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "A",
+        "pins": [
+          "J2:1",
+          "R1:1",
+          "U1:1",
+          "U2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "B",
+        "pins": [
+          "J2:2",
+          "R2:1",
+          "U1:2",
+          "U2:2"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CIN",
+        "pins": [
+          "J2:3",
+          "R3:1",
+          "U1:5",
+          "U2:5"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "X1",
+        "pins": [
+          "U1:3",
+          "U1:4",
+          "U2:4"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "SUM",
+        "pins": [
+          "U1:6",
+          "J3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "nAB",
+        "pins": [
+          "U2:3",
+          "U2:9"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "nCX",
+        "pins": [
+          "U2:6",
+          "U2:10"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "COUT",
+        "pins": [
+          "U2:8",
+          "J3:2"
+        ],
+        "class": "signal"
+      }
+    ],
+    "no_connect": [
+      "U1:8",
+      "U1:11",
+      "U2:11"
+    ]
+  }
+}

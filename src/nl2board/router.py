@@ -15,8 +15,10 @@ import math
 from dataclasses import dataclass
 
 STEP = 1.27
-X0, Y0 = 19.05, 19.05
-COLS, ROWS = 200, 134
+# Include the page margins: power symbols and their leads can sit above or to
+# the left of the component field while remaining inside the schematic page.
+X0, Y0 = 0.0, 0.0
+COLS, ROWS = 215, 149
 
 import os as _os
 

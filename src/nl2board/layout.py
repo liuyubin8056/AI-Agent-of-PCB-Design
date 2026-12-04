@@ -518,9 +518,9 @@ class Placer:
         """Park connectors next to the part they actually feed.
 
         A connector whose pins are all on supply nets has no signal edge, so
-        connectivity placement cannot see it.  Anchoring it to the first
-        consumer of its net (rotation 0) avoids the "island in a corner with
-        stacked vertical text" look.
+        connectivity placement cannot see it.  Place it to the right of its
+        first power consumer so its left-facing pins remain inside the router
+        grid and point toward the circuit.
         """
         connectors = [c for c in comps if c.ref.upper().startswith("J")]
         if not connectors:
@@ -536,6 +536,7 @@ class Placer:
                 net_refs[net.name] = refs
 
         index = 0
+        anchor_slots: dict[tuple[float, float], int] = {}
         for comp in sorted(connectors, key=lambda c: c.key):
             anchor = None
             for name in sorted(my_nets.get(comp.ref, ())):
@@ -557,9 +558,13 @@ class Placer:
             if anchor is None:
                 anchor = (63.5, 63.5 + 30.48 * index)
                 index += 1
+                slot = 0
+            else:
+                slot = anchor_slots.get(anchor, 0)
+                anchor_slots[anchor] = slot + 1
             place[comp.key] = (
-                snap(anchor[0] - 30.48),
-                snap(anchor[1] + 30.48 + 12.7 * index),
+                snap(anchor[0] + 30.48),
+                snap(anchor[1] + 30.48 + 12.7 * slot),
             )
 
     def _signal_nets(self):

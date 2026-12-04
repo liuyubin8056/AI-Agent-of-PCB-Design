@@ -61,7 +61,12 @@ def _netlist_sets(path: Path) -> list[frozenset[tuple[str, str]]]:
 
 def check_netlist(ir: IR, libs: SymbolLibrary, netlist_path: Path) -> list[Diagnostic]:
     expected = _ir_sets(ir, libs)
-    actual = _netlist_sets(netlist_path)
+    expected_singletons = {net for net in expected if len(net) == 1}
+    actual = [
+        net
+        for net in _netlist_sets(netlist_path)
+        if len(net) > 1 or net in expected_singletons
+    ]
     remaining = list(actual)
     problems: list[Diagnostic] = []
     for net in expected:

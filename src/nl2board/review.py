@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .kicadlib import SymbolLibrary
-from .llm import LLMClient, image_message
+from .llm import LLMClient, LLMError, image_message, repair_json_text
 from .prompts import (
     fact_sheet,
     review1_messages,
@@ -29,6 +29,7 @@ class ReviewResult:
     summary: str = ""
     issues: list[dict] = field(default_factory=list)
     raw: str = ""
+    advisory: bool = False
 
     @property
     def passed(self) -> bool:
@@ -45,6 +46,7 @@ class ReviewResult:
             "summary": self.summary,
             "issues": self.issues,
             "passed": self.passed,
+            "advisory": self.advisory,
         }
 
 
@@ -86,13 +88,24 @@ def _normalise(gate: str, data: dict, raw: str) -> ReviewResult:
     )
 
 
+def _as_advisory(result: ReviewResult) -> ReviewResult:
+    result.advisory = True
+    for issue in result.issues:
+        issue["severity"] = "warning"
+    if result.verdict == "fail" or result.issues:
+        result.verdict = "warning"
+    return result
+
+
 def review_netlist(
     client: LLMClient, libs: SymbolLibrary, user_prompt: str, design_dict: dict
 ) -> ReviewResult:
     facts = fact_sheet(libs, design_dict)
     messages = review1_messages(user_prompt, design_dict, facts)
     try:
-        raw = client.chat(messages, json_mode=True, max_tokens=16000)
+        raw = client.chat(
+            messages, json_mode=True, max_tokens=16000, stage="netlist_reviewer"
+        )
         data = _parse_json(raw)
     except Exception as exc:  # network or malformed JSON -> does not pass
         return ReviewResult(
@@ -130,44 +143,36 @@ def review_visual(
                 messages,
                 json_mode=json_mode,
                 max_tokens=16000 + attempt * 8000,
+                stage="visual_reviewer",
             )
             data = _parse_json(raw)
-            return _normalise("visual", data, raw)
+            return _as_advisory(_normalise("visual", data, raw))
         except Exception as exc:  # truncated / empty answer -> retry
             last_error = exc
-    return ReviewResult(
-        gate="visual",
-        verdict="fail",
-        summary=f"vision review call failed: {type(last_error).__name__}: {last_error}",
-        issues=[
-            {
-                "code": "R901",
-                "severity": "error",
-                "target": "reviewer",
-                "message": "visual reviewer could not produce a verdict",
-                "fix": "check vision support of the configured model",
-            }
-        ],
+    return _as_advisory(
+        ReviewResult(
+            gate="visual",
+            verdict="fail",
+            summary=f"vision review call failed: {type(last_error).__name__}: {last_error}",
+            issues=[
+                {
+                    "code": "R901",
+                    "severity": "error",
+                    "target": "reviewer",
+                    "message": "visual reviewer could not produce a verdict",
+                    "fix": "check vision support of the configured model",
+                }
+            ],
+        )
     )
 
 
 def _parse_json(raw: str) -> dict:
-    """Parse the reviewer answer, salvaging a response truncated mid-object."""
-    text = _strip_fence(raw)
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    end = text.rfind("}")
-    while end > 0:
-        head = text[: end + 1]
-        for suffix in ("\n]}", "}", "\n]}"):
-            try:
-                return json.loads(head + suffix)
-            except json.JSONDecodeError:
-                continue
-        end = text.rfind("}", 0, end)
-    raise json.JSONDecodeError("could not salvage reviewer JSON", text, 0)
+    """Parse the reviewer answer, repairing fences, trailing commas, truncation."""
+    value = repair_json_text(raw)
+    if value is not None:
+        return value
+    raise LLMError("reviewer returned invalid JSON: " + repr(raw[:200]))
 
 
 def _strip_fence(text: str) -> str:

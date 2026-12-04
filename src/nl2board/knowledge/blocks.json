@@ -59,7 +59,7 @@
     },
     {
       "name": "ldo_5v",
-      "keywords": ["ldo", "稳压", "5V", "AMS1117", "regulator"],
+      "keywords": ["ldo", "稳压", "AMS1117", "regulator"],
       "description": "Linear regulator 5V: 10uF input, 10uF output, 100nF output.",
       "components": [
         {"ref": "U2", "lib_id": "Regulator_Linear:AMS1117-5.0", "value": "AMS1117-5.0"},

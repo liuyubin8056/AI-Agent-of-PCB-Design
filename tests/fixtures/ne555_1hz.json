@@ -1,0 +1,181 @@
+{
+  "spec": {
+    "title": "NE555 1Hz 闪烁 LED",
+    "board_type": "led_blinker_555",
+    "supply": "5V",
+    "functions": [
+      "用 NE555 无稳态振荡器产生约 1Hz 方波",
+      "驱动单个红色 LED 以约 1Hz 闪烁"
+    ],
+    "constraints": [
+      "5V 稳压供电，总电流 < 25mA",
+      "占空比接近 50%（R1<<R2）",
+      "仅一个 LED 与一个限流电阻，无额外测试点或排针"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "U1",
+        "lib_id": "Timer:NE555P",
+        "value": "NE555P",
+        "footprint": "",
+        "block": "astable_timing",
+        "notes": "无稳态振荡器，OUT 输出约 1Hz 方波",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "1k",
+        "footprint": "",
+        "block": "astable_timing",
+        "notes": "+5V 到 DISCH 充电电阻，小阻值使占空比接近 50%",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "100k",
+        "footprint": "",
+        "block": "astable_timing",
+        "notes": "DISCH 到 THRES 定时电阻",
+        "unit": 1
+      },
+      {
+        "ref": "C3",
+        "lib_id": "Device:C",
+        "value": "6.8uF",
+        "footprint": "",
+        "block": "astable_timing",
+        "notes": "定时电容，与 R1/R2 决定 1Hz",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "10nF",
+        "footprint": "",
+        "block": "astable_timing",
+        "notes": "CONT 引脚旁路，稳定阈值",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "power_input_decoupling",
+        "notes": "U1 电源去耦，紧贴引脚8",
+        "unit": 1
+      },
+      {
+        "ref": "C4",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "power_input_decoupling",
+        "notes": "电源接入端储能电容",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "330",
+        "footprint": "",
+        "block": "led_output",
+        "notes": "LED 限流，(5V-Vf)/330 ≈ 9mA",
+        "unit": 1
+      },
+      {
+        "ref": "D1",
+        "lib_id": "Device:LED",
+        "value": "Red",
+        "footprint": "",
+        "block": "led_output",
+        "notes": "闪烁指示 LED，阴极接地",
+        "unit": 1
+      },
+      {
+        "ref": "J1",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "Conn_01x02",
+        "footprint": "",
+        "block": "power_input_decoupling",
+        "notes": "外部 5V 电源输入：Pin_1=+5V，Pin_2=GND",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "+5V",
+        "pins": [
+          "J1:Pin_1",
+          "R1:1",
+          "U1:VCC",
+          "U1:~{RST}",
+          "C1:1",
+          "C4:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:Pin_2",
+          "U1:GND",
+          "C3:2",
+          "C2:2",
+          "C1:2",
+          "C4:2",
+          "D1:K"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "DISCH",
+        "pins": [
+          "U1:DISCH",
+          "R1:2",
+          "R2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "THRES",
+        "pins": [
+          "U1:THRES",
+          "U1:TRIG",
+          "R2:2",
+          "C3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CONT",
+        "pins": [
+          "U1:CONT",
+          "C2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "OUT",
+        "pins": [
+          "U1:OUT",
+          "R3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "LED_A",
+        "pins": [
+          "R3:2",
+          "D1:A"
+        ],
+        "class": "signal"
+      }
+    ],
+    "no_connect": []
+  }
+}

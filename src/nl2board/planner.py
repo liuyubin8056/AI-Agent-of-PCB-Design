@@ -6,11 +6,12 @@ decoupling, no way to connect the board to the outside world), not typos in a
 pin name.  Asking the model for a short, reviewable plan first - and having a
 second agent attack that plan - catches those before any geometry exists.
 
-The plan is advisory for the design stage but is stored with the run and shown
-in the HTML report, so a reviewer can see the intent next to the schematic.
+An unapproved or unavailable plan review blocks design generation; approved
+plans are stored with the run and shown in the HTML report.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -197,6 +198,8 @@ Check, in order:
 5. NO DUPLICATION: one function is implemented once. Two branches doing the same
    job (e.g. two LED+resistor indicator chains, two identical RC timers) is a P105
    error - the part count grows and the extra branch is often left dangling.
+6. CLAIMS: do not promise numeric ranges, independent controls, or rail-to-rail
+   output unless the parts and topology support them; state assumptions instead.
 
 Return JSON only:
 {"verdict": "pass" | "fail",
@@ -253,9 +256,9 @@ def generate_plan(
     last_error = ""
     for _ in range(attempts):
         try:
-            raw = client.chat(messages, max_tokens=6000)
+            raw = client.chat(messages, max_tokens=6000, stage="planner")
             return Plan.from_dict(parse_json_text(raw))
-        except (SchemaError, LLMError) as exc:
+        except (SchemaError, LLMError, json.JSONDecodeError) as exc:
             last_error = str(exc)
             messages = messages + [
                 {
@@ -293,19 +296,42 @@ def review_plan(client: LLMClient, prompt: str, plan: Plan, attempts: int = 2) -
     last: PlanReview | None = None
     for _ in range(attempts):
         try:
-            payload = client.chat_json(messages, max_tokens=4000)
+            payload = client.chat_json(messages, max_tokens=4000, stage="plan_reviewer")
         except (LLMError, ValueError):
             continue
         if not isinstance(payload, dict):
             continue
-        issues = payload.get("issues") or []
-        if not isinstance(issues, list):
-            issues = []
+        verdict = payload.get("verdict")
+        issues = payload.get("issues")
+        if (
+            verdict not in {"pass", "fail"}
+            or not isinstance(issues, list)
+            or any(
+                not isinstance(issue, dict)
+                or issue.get("severity") not in {"error", "warning"}
+                for issue in issues
+            )
+        ):
+            continue
         last = PlanReview(
-            verdict=str(payload.get("verdict", "pass")).lower(),
+            verdict=verdict,
             summary=str(payload.get("summary", "")),
-            issues=[i for i in issues if isinstance(i, dict)],
+            issues=issues,
         )
         if last.passed or any(i.get("severity") == "error" for i in last.issues):
             return last
-    return last or PlanReview(verdict="pass", summary="plan review unavailable")
+    if last is not None:
+        return last
+    return PlanReview(
+        verdict="fail",
+        summary="plan review unavailable",
+        issues=[
+            {
+                "code": "P107",
+                "severity": "error",
+                "target": "plan review",
+                "message": "The plan reviewer did not return valid JSON.",
+                "fix": "Retry plan review before generating a schematic.",
+            }
+        ],
+    )

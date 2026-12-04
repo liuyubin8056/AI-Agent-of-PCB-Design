@@ -12,6 +12,7 @@ only used when the router genuinely cannot find a path.
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,6 +101,10 @@ class EmitResult:
     labels: int = 0
 
 
+class EmitError(RuntimeError):
+    """Raised when the requested netlist cannot be represented without shorts."""
+
+
 class SchematicEmitter:
     def __init__(self, libs: SymbolLibrary, project: str = "nl2board"):
         self.libs = libs
@@ -116,7 +121,6 @@ class SchematicEmitter:
         obstacles: list[Rect] = []
         self._obstacles: list[Rect] = obstacles
         self._bodies: list[Rect] = []
-        stubs: list[tuple[float, float, float, float]] = []
 
         placer = Placer(ir, self.libs)
         self._bands = []
@@ -124,6 +128,8 @@ class SchematicEmitter:
         self._bands = list(getattr(placer, "bands", []) or [])
         counter = {"#PWR": 0, "#FLG": 0}
         locations: dict[str, Loc] = {}
+        pin_locations: list[tuple[str, Loc]] = []
+        pin_points: list[tuple[float, float]] = []
 
         for comp in ir.components:
             info = self._symbol(used, comp.lib_id)
@@ -158,13 +164,13 @@ class SchematicEmitter:
                 ox, oy = pin_outward(rotation, pin)
                 stub = stub_len.get(pin.number, STUB)
                 ex, ey = ax + ox * stub, ay + oy * stub
-                body.append(self._wire(ax, ay, ex, ey))
-                stubs.append((ax, ay, ex, ey))
                 loc = Loc(comp.ref, info, pin, ax, ay, ex, ey, ox, oy, comp.unit)
                 locations[f"{comp.ref}:{pin.number}"] = loc
+                pin_locations.append((f"{comp.ref}:{pin.number}", loc))
                 if pin.name and pin.name not in ("", "~"):
                     locations[f"{comp.ref}:{pin.name}"] = loc
                 points.append((ax, ay))
+            pin_points.extend(points)
             if points:
                 xs = [p[0] for p in points]
                 ys = [p[1] for p in points]
@@ -192,23 +198,28 @@ class SchematicEmitter:
                 obstacles.append(rect)
 
         pin_net = {token: net for net in ir.nets for token in net.pins}
+        self._separate_pin_stubs(pin_locations, pin_net)
+        self._check_pin_coordinates(pin_locations, pin_net)
+        for _token, loc in pin_locations:
+            body.append(self._wire(loc.ax, loc.ay, loc.ex, loc.ey))
         power_only: set[tuple[str, int]] = set()
         for comp in ir.components:
             info = self._symbol(used, comp.lib_id)
             tokens = [
                 f"{comp.ref}:{pin.number}" for pin in info.pins_of(comp.unit) if not pin.hidden
             ]
+            connected_nets = {pin_net[token].name for token in tokens if token in pin_net}
             if tokens and all(
                 token in pin_net
                 and self._is_power_net(pin_net[token].name, pin_net[token].cls)
                 for token in tokens
-            ):
+            ) and len(tokens) > 1 and len(connected_nets) == 1:
                 power_only.add((comp.ref, comp.unit))
 
         router = Router(obstacles)
-        for (sx1, sy1, sx2, sy2) in stubs:
-            router.mark(sx1, sy1, sx2, sy2)
-        taken: list[tuple[float, float]] = list(points)
+        for _token, loc in pin_locations:
+            router.mark(loc.ax, loc.ay, loc.ex, loc.ey)
+        taken: list[tuple[float, float]] = list(pin_points)
         flagged: set[str] = set()
         stats = {"wires": 0, "junctions": 0, "labels": 0}
 
@@ -225,6 +236,7 @@ class SchematicEmitter:
             if self._is_power_net(net.name, net.cls):
                 lib_id = self._power_lib(net.name)
                 if lib_id:
+                    router.begin_net()
                     ground = lib_id.split(":")[-1] in GROUND_LIB
                     anchor_point = None
                     bus_locs = [loc for loc in resolved if (loc.ref, loc.unit) in power_only]
@@ -249,33 +261,7 @@ class SchematicEmitter:
                         if (loc.ref, loc.unit) in power_only:
                             continue
                         rail = self._symbol(used, lib_id)
-                        natural = (loc.oy > 0.5) if ground else (loc.oy < -0.5)
-                        if abs(loc.ox) <= 0.5 and natural:
-                            bx, by = loc.ex, loc.ey
-                            rx, ry = loc.ex + loc.ox * 7.62, loc.ey + loc.oy * 7.62
-                        else:
-                            # Lead out sideways, then turn into the natural rail
-                            # direction so the symbol and its text stay upright.
-                            bx = loc.ex + (loc.ox * 2.54 if abs(loc.ox) > 0.5 else 5.08)
-                            by = loc.ey
-                            rx = bx
-                            ry = by + (7.62 if ground else -7.62)
-                        # Rails must not land on top of another symbol's pin: that
-                        # would short two nets together in KiCad.
-                        for _ in range(8):
-                            clash = any(
-                                abs(rx - tx) < 5.08 and abs(ry - ty) < 5.08 for tx, ty in taken
-                            )
-                            if not clash:
-                                break
-                            ry += 2.54 if ground else -2.54
-                        if (bx, by) == (loc.ex, loc.ey):
-                            body.append(self._wire(loc.ex, loc.ey, rx, ry))
-                            stats["wires"] += 1
-                        else:
-                            body.append(self._wire(loc.ex, loc.ey, bx, by))
-                            body.append(self._wire(bx, by, rx, ry))
-                            stats["wires"] += 2
+                        rx, ry = loc.ex, loc.ey
                         body.append(
                             self._instance(
                                 rail,
@@ -297,18 +283,13 @@ class SchematicEmitter:
                         flagged.add(net.name)
                         rx, ry, loc, ground = anchor_point
                         flag = self._symbol(used, PWR_FLAG)
-                        fx, fy = rx + (-2.54 if ground else 2.54), ry
-                        taken.append((fx, fy))
-                        router.mark(fx, fy, fx, fy)
-                        body.append(self._wire(rx, ry, fx, fy))
-                        stats["wires"] += 1
                         body.append(
                             self._instance(
                                 flag,
                                 "#FLG%02d" % (counter["#FLG"] + 1),
                                 "PWR_FLAG",
-                                fx,
-                                fy,
+                                rx,
+                                ry,
                                 0,
                                 root_uuid,
                                 hide_reference=True,
@@ -323,10 +304,7 @@ class SchematicEmitter:
             paths = self._route_net(router, resolved)
             if paths is None:
                 for loc in resolved:
-                    dx, dy = self._label_offset(loc)
-                    lx, ly = loc.ex + dx, loc.ey + dy
-                    body.append(self._wire(loc.ex, loc.ey, lx, ly))
-                    body.append(self._label(net.name, lx, ly, dx, 0.0))
+                    body.append(self._label(net.name, loc.ex, loc.ey, loc.ox, loc.oy))
                     stats["labels"] += 1
                 continue
             for path in paths:
@@ -373,6 +351,101 @@ class SchematicEmitter:
             junctions=stats["junctions"],
             labels=stats["labels"],
         )
+
+    @staticmethod
+    def _separate_pin_stubs(pin_locations: list[tuple[str, Loc]], pin_net: dict) -> None:
+        def net_key(token: str) -> str:
+            net = pin_net.get(token)
+            return net.name if net is not None else f"unconnected:{token}"
+
+        def intersects(a: Loc, b: Loc, end: tuple[float, float]) -> bool:
+            ax1, ay1, ax2, ay2 = a.ax, a.ay, a.ex, a.ey
+            bx1, by1, bx2, by2 = b.ax, b.ay, end[0], end[1]
+            eps = 0.001
+            a_horizontal = abs(ay1 - ay2) <= eps
+            b_horizontal = abs(by1 - by2) <= eps
+            if a_horizontal and b_horizontal:
+                return abs(ay1 - by1) <= eps and max(
+                    min(ax1, ax2), min(bx1, bx2)
+                ) <= min(max(ax1, ax2), max(bx1, bx2)) + eps
+            if not a_horizontal and not b_horizontal:
+                return abs(ax1 - bx1) <= eps and max(
+                    min(ay1, ay2), min(by1, by2)
+                ) <= min(max(ay1, ay2), max(by1, by2)) + eps
+            if a_horizontal:
+                return (
+                    min(ax1, ax2) - eps <= bx1 <= max(ax1, ax2) + eps
+                    and min(by1, by2) - eps <= ay1 <= max(by1, by2) + eps
+                )
+            return (
+                min(bx1, bx2) - eps <= ax1 <= max(bx1, bx2) + eps
+                and min(ay1, ay2) - eps <= by1 <= max(ay1, ay2) + eps
+            )
+
+        def find_conflict() -> tuple[int, int] | None:
+            for i, (token, first) in enumerate(pin_locations):
+                for j in range(i + 1, len(pin_locations)):
+                    other_token, second = pin_locations[j]
+                    if net_key(token) != net_key(other_token) and intersects(
+                        first, second, (second.ex, second.ey)
+                    ):
+                        return i, j
+            return None
+
+        for _ in range(len(pin_locations) ** 2):
+            conflict = find_conflict()
+            if conflict is None:
+                return
+
+            choices = []
+            for index in conflict:
+                token, loc = pin_locations[index]
+                base_length = math.hypot(loc.ex - loc.ax, loc.ey - loc.ay)
+                for step in range(-4, 9):
+                    length = base_length + step * 1.27
+                    if length < 2.54:
+                        continue
+                    end = (loc.ax + loc.ox * length, loc.ay + loc.oy * length)
+                    old_end = (loc.ex, loc.ey)
+                    loc.ex, loc.ey = end
+                    has_conflict = any(
+                        net_key(token) != net_key(other_token)
+                        and intersects(loc, other, (other.ex, other.ey))
+                        for other_token, other in pin_locations
+                        if other is not loc
+                    )
+                    loc.ex, loc.ey = old_end
+                    if not has_conflict:
+                        choices.append((abs(length - base_length), token, index, end))
+            if not choices:
+                first, second = (pin_locations[index] for index in conflict)
+                raise EmitError(
+                    f"pin stubs from different nets intersect: "
+                    f"{first[0]} ({net_key(first[0])}) and "
+                    f"{second[0]} ({net_key(second[0])})"
+                )
+
+            _delta, _token, index, end = min(choices)
+            pin_locations[index][1].ex, pin_locations[index][1].ey = end
+
+        raise EmitError("could not separate pin stubs from different nets")
+
+    @staticmethod
+    def _check_pin_coordinates(pin_locations: list[tuple[str, Loc]], pin_net: dict) -> None:
+        occupied: dict[tuple[float, float], tuple[str, str]] = {}
+        for token, loc in pin_locations:
+            net = pin_net.get(token)
+            connection = net.name if net is not None else f"unconnected:{token}"
+            for point in ((loc.ax, loc.ay), (loc.ex, loc.ey)):
+                coordinate = (round(point[0], 3), round(point[1], 3))
+                previous = occupied.get(coordinate)
+                if previous is not None and previous[1] != connection:
+                    raise EmitError(
+                        f"pins from different nets share schematic coordinate "
+                        f"{coordinate}: {previous[0]} ({previous[1]}) and "
+                        f"{token} ({connection})"
+                    )
+                occupied[coordinate] = (token, connection)
 
     # ------------------------------------------------------------------ frames
     BLOCK_LABELS = {
@@ -891,12 +964,6 @@ class SchematicEmitter:
             ty = ey + oy * 5.08
             body.append(self._wire(ex, ey, ex, ty))
             body.append(self._global_label(text, ex, ty, 1.0, 0.0))
-
-    def _label_offset(self, loc) -> tuple[float, float]:
-        """Label leads leave the stub sideways so they cannot sit on a power lead."""
-        if abs(loc.ox) < 0.5:
-            return (2.54 if loc.ex < 260 else -2.54), 0.0
-        return 0.0, (2.54 if loc.ey < 150 else -2.54)
 
     def _label(self, text: str, x: float, y: float, ox: float, oy: float) -> list:
         # Horizontal text stays readable in the rasterised preview; vertical

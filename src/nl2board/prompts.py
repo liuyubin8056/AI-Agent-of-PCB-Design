@@ -32,12 +32,20 @@ CONCEPTS: dict[str, list[str]] = {
     "开关": ["SW"],
     "晶振": ["Crystal"],
     "晶体": ["Crystal"],
+    "方波": ["NE555", "Timer"],
+    "振荡": ["NE555", "Timer"],
+    "发生器": ["NE555", "Timer"],
+    "频率": ["NE555", "R_Potentiometer"],
+    "占空比": ["NE555", "R_Potentiometer"],
+    "幅值": ["R_Potentiometer"],
+    "可调": ["R_Potentiometer"],
+    "电位器": ["R_Potentiometer"],
     "稳压": ["Regulator_Linear", "AMS1117"],
     "电源": ["Regulator_Linear", "Connector"],
-    "连接器": ["Conn_01x02", "Conn_01x03", "Conn_01x04", "Conn_01x06"],
+    "连接器": ["Conn_01x02", "Conn_01x03", "Conn_01x04", "Conn_01x06", "Connector"],
     "接口": ["Conn_01x02", "Conn_01x03", "Conn_01x04"],
     "端子": ["Conn_01x02", "Conn_01x03"],
-    "排针": ["Conn_01x02", "Conn_01x03", "Conn_01x04"],
+    "排针": ["Conn_01x02", "Conn_01x03", "Conn_01x04", "Connector"],
     "输入": ["Conn_01x02", "Conn_01x03"],
     "输出": ["Conn_01x02", "Conn_01x03"],
     "供电": ["Conn_01x02", "Regulator_Linear"],
@@ -55,8 +63,6 @@ CONCEPTS: dict[str, list[str]] = {
     "电感": ["L"],
     "蜂鸣器": ["Buzzer"],
     "传感器": ["Sensor"],
-    "排针": ["Connector"],
-    "连接器": ["Connector"],
     "电池": ["Battery"],
     "喇叭": ["Speaker"],
     "门电路": ["74HC", "74LS", "74xx"],
@@ -166,8 +172,20 @@ def build_catalog(libs: SymbolLibrary, prompt: str, limit: int = 26) -> str:
     return "\n".join(lines)
 
 
-def blocks_text(limit: int = 6) -> str:
-    blocks = load_blocks()[:limit]
+def blocks_text(limit: int = 6, prompt: str | None = None) -> str:
+    blocks = load_blocks()
+    if prompt is not None:
+        query = prompt.casefold()
+        blocks = [
+            block
+            for block in blocks
+            if any(
+                str(keyword).casefold() in query
+                for keyword in block.get("keywords", [])
+                if keyword
+            )
+        ]
+    blocks = blocks[:limit]
     lines = []
     for block in blocks:
         comps = ", ".join(f"{c['ref']}={c['lib_id']}({c.get('value','')})" for c in block["components"])
@@ -218,7 +236,11 @@ Hard rules:
    branches that the request did not ask for (for example a second LED with its
    own resistor when the user asked for one blinking LED). If the plan already
    implements a function, do not implement it again with spare parts.
-14. Output JSON only, no markdown, no comments.
+14. Do not invent numeric performance ranges or claim controls are independent
+    unless the user asked for them and the topology supports them. State
+    assumptions honestly; a bipolar NE555 output is not rail-to-rail, so do not
+    claim a 0-to-VCC output without a suitable buffer.
+15. Output JSON only, no markdown, no comments.
 
 IR JSON shape:
 {"spec": {"title": str, "board_type": str, "supply": str,

@@ -427,10 +427,7 @@ def emit_elk(
                     paths.append(path)
         if not paths:
             for loc in resolved:
-                dx, dy = emitter._label_offset(loc)
-                lx, ly = loc.ex + dx, loc.ey + dy
-                body.append(emitter._wire(loc.ex, loc.ey, lx, ly))
-                body.append(emitter._label(net.name, lx, ly, dx, 0.0))
+                body.append(emitter._label(net.name, loc.ex, loc.ey, loc.ox, loc.oy))
                 stats["labels"] += 1
             continue
         for path in paths:

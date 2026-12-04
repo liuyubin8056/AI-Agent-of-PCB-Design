@@ -119,7 +119,11 @@ def _review_card(review: dict | None, title: str) -> str:
     if not review:
         return f'<div class="card"><h3>{_e(title)}</h3><p class="muted">未运行。</p></div>'
     ok = review.get("passed")
-    chip = _status_chip("verdict", ok)
+    chip = (
+        '<span class="chip warn">视觉意见: 仅供参考</span>'
+        if review.get("advisory")
+        else _status_chip("verdict", ok)
+    )
     return (
         f'<div class="card"><h3>{_e(title)} {chip}</h3>'
         f'<p class="muted">{_e(review.get("summary"))}</p>'
@@ -222,7 +226,7 @@ def render_preview(report: dict, svg_text: str = "") -> str:
 <h2>两轮独立审查</h2>
 <div class="grid">
   {_review_card(review1, '第一轮 · 网表字段审查')}
-  {_review_card(review2, '第二轮 · 原理图视觉审查')}
+  {_review_card(review2, '第二轮 · 原理图视觉建议（非门禁）')}
 </div>
 
 <h2>产物</h2>

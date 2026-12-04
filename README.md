@@ -4,10 +4,10 @@
 >
 > | 项 | 值 |
 > | --- | --- |
-> | 交接状态 | 可演示：LED / NE555 端到端通过；**有 1 个已知阻塞**（加法器密集拓扑网表短路，见 §6.1） |
+> | 交接状态 | 方波发生器已完成真实 LLM 全流程：计划通过、ERC 0、网表 0 mismatch；`status=warning` 仅有视觉/规格告警，详见 §2.2 |
 > | 最后更新 | 2026-12-04 |
-> | 分支 / 最新提交 | `dev`；上一版代码提交 `f5f7d8f`，最新一次为本交接文档提交（共 20 个提交，见 `git log`；`main` 从未读写） |
-> | 验证基线 | `PYTHONPATH=src python -m unittest discover -s tests` → **22 tests OK** |
+> | 分支 / 最新提交 | `dev`；HEAD `65ace90`（交接文档提交），共 **20 个提交**；当前工作树另有未提交修改；`main` 未读写 |
+> | 验证基线 | `PYTHONPATH=src python -m unittest discover -s tests -v` → **44 tests OK** |
 > | 运行环境 | Windows 11 · Python 3.13.7 · KiCad 10.0.7（`F:\KiCard`）· Node 22.19 |
 
 ---
@@ -40,7 +40,12 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 
 ### 0.4 接手后第一件事
 
-先修 §6.1 的加法器短路（有完整复现命令与已排查结论），再推进 §7 的进阶任务。**不要在没跑通回归的情况下改布局/布线**——这两块是全局耦合的，很容易「修好一处、弄坏三处」。
+固定 IR 回归现为 44 项全绿；真实方波 LLM 流程也已完成，计划通过、ERC 0、网表 0 mismatch。当前 `status=warning` 保留视觉排版建议及输出负载/旋钮耦合提示；推进 §7 前先阅读 §2.2 的排错时间线和 §6 的风险。
+
+若 8765 端口仍由之前启动的 Python 服务占用，代码修改不会热加载。更新后在仓库根目录执行
+`start.bat -Reload -NoBrowser`（或 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Reload -NoBrowser`），
+再从网页验证；不要误把旧服务生成的结果当作新代码的验证。启动后先访问 `GET /api/health`，
+确认 `features.events=true` 才是含「智能体轨迹」的新版本。
 
 ### 0.5 文档地图（需求 → 章节）
 
@@ -94,7 +99,7 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 
 | 项 | 分值 | 要求 | 现有素材 | 待补 |
 | --- | --- | --- | --- | --- |
-| 基础功能 | 40 | 五步走通，输入需求能产出可用原理图 | 见 §1.2；LED/555 可复现 | 加法器阻塞（§6.1） |
+| 基础功能 | 40 | 五步走通，输入需求能产出可用原理图 | 见 §1.2；LED/555 可复现，历史加法器 IR 回归通过 | 完整 LLM 端到端仍需复验 |
 | 进阶挑战 | 20 | 任选完成并验证 | 见 §1.3 | PCB / DRC / 仿真 |
 | 设计报告 | 20 | 需求分析、Agent 架构、Prompt 设计、实验结果、失败案例 | `docs/`、§8 工作历程、§6 失败案例、`experiments/metrics.py` 数据 | 正式报告文件 |
 | 答辩演示 | 10 | 现场 5 分钟讲清「教会 AI 做了什么」 | 网页应用 + 一键启动 + 多轮截图 | PPT |
@@ -135,19 +140,20 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 | 网表回读 | ✅ | 导出网表与输入 IR 逐网比对（V040/V041），候选闸门的一部分 |
 | 独立分析 | ⚠️ | kicad-happy 分析器已接（电源树/去耦/ESD/几何近失），默认只作旁证 |
 | 视觉审查 | ⚠️ | 已明确「不裁决连通性」；仍会产生排版类 warning |
-| 网页应用 | ✅ | 生成 / 实时日志 / 一键打开 `.kicad_sch` / 修改指令 / 历史 |
+| 网页应用 | ✅ | 本地会话 / 上下文与文本引用 / 实时日志 / 修改指令 / 历史 / Prompt trace |
 | PCB 布局布线 | ❌ | 未开始 |
 | PCB DRC 闭环 | ❌ | 未开始 |
 | 多 Agent 三角色 | ⚠️ | 已有四个审查者，但未拆成显式三 Agent |
 | 仿真评测 | ❌ | 未开始 |
 
-### 2.2 最近一次验证（2026-12-01 20:18，KiCad 10 + `--backend mcp`）
+### 2.2 最近一次验证（2026-12-04，KiCad 10）
 
 | 用例 | 引擎/评分 | ERC | 网表回读 | 两轮审查 | `status` | 产物 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 5V LED | classic 单引擎 | 0 | 0 差异 | pass / pass | `pass` | `runs/20261201-201830-…/` |
 | NE555 1Hz | classic 885（elk 1015 / elk-flat 983 / elk-dock 1015 / elk-ports 1015） | 0 | 0 差异 | pass / pass | `pass` | `runs/20261201-201844-…/` |
 | 1 位全加器 | classic（五候选都被闸门判负） | 14 | **8 处 mismatch** | — | **`fail`** | `runs/20261201-201548-…/` |
+| 可调方波发生器 | classic 1018（ELK 候选因 mismatch 淘汰） | 0 | 0 mismatch | pass / warning | `warning` | `runs/20261204-205637-…/` |
 
 复现命令：
 
@@ -157,19 +163,50 @@ PYTHONPATH=src python -m nl2board.cli run "用 NE555 做一个 1Hz 闪烁的 LED
 PYTHONPATH=src python -m nl2board.cli run "用基础门电路电路芯片搭建一个加法器" --backend mcp
 ```
 
-> 上表是**最近一次全量端到端记录（2026-12-01）**。2026-12-04 交接时只复跑了 `unittest`（22 OK）与 `doctor`（全 ok），没有重跑三个用例——LLM 输出带随机性，重跑会改动基线数字；接手者需要新证据时，请按上面的命令自行跑一遍，产物落在新的 `runs/<时间戳>-<提示词>/`。
+> LED / NE555 行是 12-01 的基线记录；方波行是 12-04 的真实 LLM 全流程。该次计划与网表审查通过，ERC 为 0、网表回读为 0 mismatch；总状态为 warning，因为视觉审查有 4 条排版建议，网表审查也提示输出未缓冲、频率与占空比存在耦合。最新确定性回归为 44 tests OK；网页生成/打开/修改 API 仍由固定 LED IR 离线验证。
 
-### 2.3 当前唯一的阻塞
+#### 2026-12-04 方波请求排错时间线
 
-加法器（12~18 元件、多单元 74 系列芯片 + 两个连接器）在**密集摆放**下发射器会产出短路网表（`V041` 出现同时含 GND 与多个信号的巨型网）。五个布局候选全部被网表闸门判负，因此 `status=fail`。两次复现分别有 8 处与 9 处 mismatch、ERC 14~16 条。详见 §6.1。
+| run | 现象 | 根因与处理 |
+| --- | --- | --- |
+| `20261204-191844`、`200327`、`201334` | planner JSON 解码失败（不同 run 报错位置不同） | 响应以 `finish_reason=length` 截断；LLM 客户端现对空/非空截断响应递增 `max_tokens` 重试（最多 64,000），planner 对结构无效的 JSON 再附解析错误重试。截断响应不缓存。 |
+| `20261204-202006` | planner 通过，但发射网表有 3 处电源短路 mismatch | 固定电源支线可能跨过异网支线。普通电源 pin 改为在 pin-stub 端点直接放电源符号/PWR_FLAG，避免额外几何支线；同一电源网的 power-only bus 仍单独处理。 |
+| `20261204-204238` | 不再有 JSON 错误，但只生成 4 个被动件，计划评审失败，结果不能实现振荡/调节 | 中文需求词未映射到 KiCad `Timer:NE555P` / `Device:R_Potentiometer`，提示词目录因此漏掉可用元件；补齐检索映射。计划生成/评审失败现在会停止后续绘图，不会再把不完整前端当作可交付原理图。 |
+| `20261204-204804` | 计划和网表审查通过，发射器报 `R3:1` 与 `J2:2` 在 `(63.5, 101.6)` 冲突 | 这是连接器 pin-stub 终点与另一 pin 的坐标重叠，可通过调整 stub 解决；旧流程在 stub 分离前先拒绝。现先分离不同网络的 stub，再做硬冲突检查。 |
+| `20261204-205637` | 完整流程结束并生成原理图 | 15 个元件、11 个网络；计划通过，Classic 候选胜出，ERC 0 error、网表 0 mismatch、几何分析 0 issue。最终状态为 `warning`，限制见下方。 |
+
+复跑命令（PowerShell，`--fresh` 禁用 LLM 缓存）：
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和占空比的电路发生器' --fresh
+```
+
+完整产物目录：`runs/20261204-205637-做一个产生方波-可调节幅值-频率和占空比的电路发生器/`，其中 `schematic.kicad_sch`、`preview.html`、`prompt_trace.jsonl`、`01_plan.json`、`01_plan_review.json`、`03_review_netlist.json`、`06_review_visual.json`、`07_netlist_check.json` 和 `erc.json` 可用于复核。该次调用 9 次 LLM 请求，耗时约 457 秒。
+
+#### 本轮代码变更索引
+
+| 文件 | 变更 | 对应验证 |
+| --- | --- | --- |
+| `src/nl2board/llm.py` | 检查 `finish_reason=length`；空/非空截断都按预算翻倍重试（上限 64,000），不缓存截断结果；保留 prompt/usage/截断状态 trace | `tests/test_llm.py` 连续截断后完整响应回归 |
+| `src/nl2board/planner.py`、`pipeline.py` | planner JSON 错误附反馈重试；计划评审响应严格校验；计划生成失败或两轮评审未通过时停止，不再继续画图 | `tests/test_planner.py` 覆盖 JSON 重试、评审不可用和无效 payload fail-closed |
+| `src/nl2board/prompts.py` | 方波、振荡、频率、占空比、幅值等中文词检索 555/电位器符号；提示模型不得无依据声称 0–VCC 或旋钮完全独立 | `tests/test_prompts.py` 检查实际目录包含 `Timer:NE555P`、`Device:R_Potentiometer` |
+| `src/nl2board/emitter.py`、`router.py` | 先分离不同网络的 stub 再做硬坐标检查；普通电源符号/PWR_FLAG 直接锚定在 pin-stub 端点；栅格扩到页边距，右/下界保持不变 | `tests/test_emitter.py` 增加 stub 终点碰 pin 回归；真实方波 emitter 网表 0 mismatch / ERC 0 |
+| `tests/` | 保留 LED、NE555、历史加法器、多单元及连接器确定性 IR；覆盖 LLM 截断、提示词检索、计划门禁和 pin-stub 碰撞 | `PYTHONPATH=src python -m unittest discover -s tests -v` → 44 tests OK |
+
+**warning 的含义及剩余限制**：这是已生成的可调 NE555 方波电路，不是 JSON/发射失败。CLI 对 `warning` 状态返回退出码 1；本次确定性检查仍全部通过。网表审查提醒：输出没有缓冲，低阻负载会使幅值下垂；频率与占空比的调节互相影响；二极管压降会令极限频率/占空比偏离估算。不能把当前设计宣传为保证 `0–5V` 或频率/占空比完全独立。视觉审查另有 4 条排版建议：定时线跨功能框、+5V 符号靠近定时线、NE555 引脚名拥挤、网络标签重复。需要输出带载/严格 0–5V 或独立调节时，应先加入合适缓冲/重新设计定时网络，再以仿真和实测验收；当前尚未做 SPICE 仿真。
+
+### 2.3 已解决的 P0 阻塞
+
+LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；多单元 74 系列和多针连接器也覆盖在网表回读测试中。12-04 方波真实生成已通过计划评审、网表回读和 ERC；视觉审查现为建议，不会覆盖确定性失败。当前尚未用真实 LLM 验证网页端的完整交互流程；根因与回归细节见 §6.1。
 
 ### 2.4 代码与测试规模
 
 | 指标 | 数值 |
 | --- | --- |
-| Python 源码 | `src/nl2board/` 27 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
-| 单元测试 | 4 个测试文件（sexpr / validate / emitter / pcbcalc）、**22 个用例**，全绿（2026-12-04 复核） |
-| 提交 | 19 个（`299c598` → `f5f7d8f`），全部在 `dev` |
+| Python 源码 | `src/nl2board/` 28 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
+| 单元测试 | 10 个测试文件、**44 个用例**，全绿；含 LED / NE555 / 多单元加法器固定 IR、stub 碰撞、ERC/网表、网页 API |
+| 提交 | **20 个**（截至 `65ace90`，全部在 `dev`） |
 | 运行产物 | `runs/` 下累计 100+ 次运行，可逐次回溯 |
 
 ---
@@ -178,8 +215,15 @@ PYTHONPATH=src python -m nl2board.cli run "用基础门电路电路芯片搭建�
 
 ### 3.1 一键启动（推荐）
 
-- Windows：双击 `start.bat`
-- 命令行：`powershell -ExecutionPolicy Bypass -File start.ps1`
+- Windows：双击 `start.bat`（或用 `start.bat -Reload` 传参）
+- PowerShell 命令行：`powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Reload`
+
+> **执行策略报错**：若直接运行 `.\start.ps1` 提示「未对文件进行数字签名 / UnauthorizedAccess」，
+> 说明本机 `ExecutionPolicy` 限制脚本。不要改全局策略，改用 `start.bat`（内部已带
+> `-ExecutionPolicy Bypass`），或显式：
+> `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Reload`
+
+
 - macOS / Linux / Git-Bash：`./start.sh`
 
 脚本依次：找 Python → 检查 `.env`（缺失则复制模板并打开记事本）→ 跑 `doctor` → 挑空闲端口（默认 8765，占用则 +1）→ 启动后端并打开浏览器。
@@ -205,7 +249,9 @@ PYTHONPATH=src python -m nl2board.cli run "5V 电源供电，用限流电阻点�
 PYTHONPATH=src python -m nl2board.cli web --port 8765
 ```
 
-页面左侧是历史设计，右侧可输入自然语言、看实时日志、在结果卡里点「打开原理图」直接拉起 KiCad，底部输入框可下达修改指令（如「把限流电阻改成 1kΩ」）。
+页面左侧可新建、切换和删除会话，并查看历史运行；会话可保存上下文、引用本地文本/源码/KiCad 文件。右侧可输入自然语言、看实时日志、查看本轮真实 Prompt/模型响应/知识来源，在结果卡里打开原理图，底部输入框可下达修改指令。
+
+会话和引用内容保存在本机 `runs/sessions/`，不会提交到模型以外的第三方存储；运行时会随提示词发送给 `.env` 配置的 LLM。单个引用文件最多 50,000 字符，每会话最多 8 个文件。Prompt trace 保存在对应运行目录的 `prompt_trace.jsonl`；视觉请求仅记录图片类型与长度，不保存 base64 图片。
 
 `PYTHONPATH=src` 是为了免安装运行；也可以 `python -m pip install -e .` 后直接用 `nl2board` 命令。
 
@@ -260,12 +306,12 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 
 | `status` | 含义 | 退出码 |
 | --- | --- | --- |
-| `pass` | 确定性检查 + 两轮审查全部通过 | 0 |
-| `warning` | 确定性检查通过，但存在 warning / suggestion | 1 |
+| `pass` | 确定性检查与阻塞式网表审查通过；视觉审查无建议 | 0 |
+| `warning` | 确定性检查通过，但视觉审查提出建议或存在非阻塞 warning | 1 |
 | `incomplete` | 审查未执行、渲染失败、工具缺失 | 2 |
-| `fail` | 确定性检查（校验/ERC/网表回读）失败 | 3 |
+| `fail` | 确定性检查（校验/ERC/网表回读）或阻塞式网表审查失败 | 3 |
 
-`incomplete` 绝不折算成 pass；**候选闸门**保证「网表 mismatch 的图即使几何评分再低也不会被选中」。
+`incomplete` 绝不折算成 pass；**候选闸门**保证「网表 mismatch 的图即使几何评分再低也不会被选中」。视觉审查只作建议，不参与通过判定；确定性检查失败始终是 `fail`。
 
 ### 4.4 布局引擎（多候选取优）
 
@@ -290,6 +336,7 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | `src/nl2board/schema.py` | Spec / Plan / IR / Design 契约 | `Design.from_dict()` |
 | `src/nl2board/validate.py` | V0xx 确定性校验 | `validate()` |
 | `src/nl2board/llm.py` | LLM 客户端、缓存、重试、usage 日志 | `LLMClient.chat()` |
+| `src/nl2board/session_store.py` | 本地会话、消息、上下文与文本引用持久化 | `SessionStore` |
 | `src/nl2board/layout.py` | 手写布局（块带/簇内聚/电源分区/旋转） | `Placer.place()` |
 | `src/nl2board/router.py` | 1.27mm 栅格 A* | `Router.route()` |
 | `src/nl2board/emitter.py` | 写 `.kicad_sch`（符号、导线、电源、功能框） | `SchematicEmitter.emit()` |
@@ -318,8 +365,8 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | 5 | 第二次运行布局漂移 | 迭代 set/dict 受字符串哈希随机化影响 | 所有迭代改 `sorted()` | uuid 剥离后文件哈希一致 |
 | 6 | 多单元 74 芯片解析出 22 个引脚 | 每个 unit 子符号重复定义公共引脚 | 按 `(unit, number)` 去重；IR 增加 `unit` | 74LS08 引脚表 14 个 |
 | 7 | `74HC86 extends 74LS86` 加载失败 | 继承展开后保留父符号名 | 按 `_<unit>_<style>` 尾段重命名子符号 | ERC 通过 |
-| 8 | `LLMError: empty completion` | reasoning 把 `max_tokens` 吃光 | 默认 16000，截断时空内容翻倍重试（≤64000） | 修复轮次恢复 |
-| 9 | 电源轨短路（ERC 5 errors） | 电源符号压在其他引脚上、信号线穿电源脚 | 电源网先布；rail 坐标避让 + `router.mark`；电源脚进障碍 | ERC 0 |
+| 8 | planner 返回截断 JSON（`finish_reason=length`） | 长计划超过单次 token 预算 | 对空/非空截断响应递增 token 预算重试（最多 64,000），截断响应不缓存；planner 无效 JSON 回传纠错 | 方波计划解析通过 |
+| 9 | 电源轨短路（ERC / 网表 mismatch） | 固定电源支线可与异网导线相交；页边 pin stub 可能落在路由网格外 | 普通电源符号与 PWR_FLAG 直接接 pin-stub 端点；A* 网格覆盖页边距且保持原右/下边界；power-only bus 保持同网约束 | 方波网表 0 mismatch、ERC 0 |
 | 10 | 555 多画第二条 LED 支路 | 提示词没有「功能只实现一次」 | 设计规则 13 + 计划评审 P105 | 13 件 → 10 件 |
 | 11 | 视觉审查误判「C2 接错电源」 | 视觉模型越权裁决连通性 | 提示词明确连通性归网表回读；error 需 evidence | fail → pass |
 | 12 | 功能块无法区分 | 只有自由布局 | `_block_bands` + `_frames`（蓝框 + 中文标题）；A3 自适应 | 555 三框、LED 两框 |
@@ -328,31 +375,22 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | 15 | 连接器竖排、文字压引脚 | 被当纯电源件旋转 90° | 停靠到信号伙伴附近并强制 0°；文字上下居中 | 图面可读 |
 | 16 | 候选布局「修复轮次」丢选项 | 重发射时按默认参数 | `_ENGINE_OPTIONS` 按引擎名取选项 | 复现稳定 |
 | 17 | 短路的图拿到最低几何分 | 评分不含电气合法性 | 候选闸门：网表 mismatch +10000 并淘汰 | 加法器被判 fail（诚实） |
+| 18 | 中文方波需求收到的符号目录缺少 555 / 电位器 | 概念检索只覆盖显式“555/定时器”等词 | 补齐方波、频率、占空比、幅值等词到 KiCad 符号族的映射 | 固定检索测试包含 `Timer:NE555P` 与 `Device:R_Potentiometer` |
+| 19 | 可修复的 pin-stub 端点交叠被提前当硬冲突 | 分离 stub 前就检查了可移动的 stub 终点 | 先分离不同网络的 stub，再检查坐标；绝对 pin 冲突仍明确失败 | 真实方波 emitter 网表 0 mismatch |
+| 20 | 计划评审失败或返回无效 JSON 后仍可能进入绘图 | 计划评审曾是 advisory；空/无效响应存在 pass-shaped fallback | 评审 JSON schema 严格校验；修正并复审一次后仍未通过则以 `PipelineError` 停止 | 无效评审回归测试；`20261204-204238` 的不完整设计不再可被继续发射 |
 
 ---
 
 ## 6. 遗留问题与风险（按优先级）
 
-### 6.1 P0 — 加法器（密集多单元 + 多连接器）网表短路 ⛔
+### 6.1 P0 — 加法器（密集多单元 + 多连接器）网表短路 ✅ 已修复
 
-- **现象**：同一句提示词重新生成时，五个布局候选全部出现 `V040/V041`（两次复现分别为 8 处与 9 处 mismatch；早期一次 13 处），ERC 14~16 条；`status=fail`。
-- **复现**：
-  ```bash
-  PYTHONPATH=src python -m nl2board.cli run "用基础门电路电路芯片搭建一个加法器" --backend mcp
-  # 观察：layout engine=classic（五候选被闸门判负），09_report.json verify 8 处 error
-  ```
-- **证据**：`runs/20261201-201548-…/07_netlist_check.json`、`05_erc_diagnostics.json`；典型症状是出现一个同时含 `GND` 与多个信号的巨型网。
-- **已排查**：
-  - 不是网表回读误报（ERC 同向）；
-  - 不是电源符号重复（`_strip_power_symbols` 生效）；
-  - 与布局无关（五个引擎都失败）；
-  - 与「多单元 `unit` 混用」相关（U1/U2/U3 的电源单元与信号单元同时存在）。
-- **当前假设**：发射器在「同一 ref 的多个 unit 紧邻 + 连接器引脚扇出」时，stub 端点落在同一坐标，导致两条不同网在端点处被 KiCad 判为同一网（视觉上像共用引脚）。
-- **下一步（建议顺序）**：
-  1. 在 `emitter` 里为每个 pin stub 端点加断言：同一坐标不得被两个不同网使用（发射期即报错，而不是等网表）；
-  2. 对多 unit 元件，按 unit 分组布局（同 ref 的 unit 间距 ≥ 2 格），避免电源单元的 VCC/GND 与信号单元引脚同坐标；
-  3. 修复后把「加法器」加入回归脚本，作为 P0 验收。
-- **验收标准**：`verify` 0 error、ERC 0 error、`status=pass`（允许排版 warning）。
+- **历史现象**：曾产生同时含 GND 与多个信号的巨型网，五个布局候选被网表闸门判负；记录见 `runs/20261201-201548-…/07_netlist_check.json` 与 `erc.json`。
+- **根因**：J1 的 GND 引脚 stub 与 R1:A 的 pin stub 几何相交；A* 允许从已占用端点起步。电源引线未全部纳入 router 障碍，且跨不同电源网的连接器/去耦单元会被误选为共用 power bus。
+- **修复**：发射前自动调整不同网络相交的 pin stub；逐段标记电源引线；仅当单元多个引脚属于同一电源网时才汇入 power bus；路由失败时将标签直接挂在 pin stub 端点，避免额外短引线碰撞。
+- **回归**：历史 IR 固化在 `tests/fixtures/adder_pre_emitter_fix.json`；另有 `tests/fixtures/ne555_1hz.json`、LED、双 unit 与多针连接器夹具。KiCad CLI 导出的网表均与 IR 逐网比对，历史加法器为 0 mismatch、ERC 0 error（非错误级 warning 保留在结果中）。网表回读会忽略 IR 未连接 pin 导出的孤立单 pin 网，但保留 IR 明确声明的单 pin 电源网检查。
+- **确定性门禁**：校验、ERC 或网表回读任一失败均保持 `status=fail`；视觉审查的建议和调用失败只降级为 warning，不会把确定性失败改成通过。
+- **边界**：尚未重新调用 LLM 复跑加法器自然语言端到端；应在不改变提示词的前提下另行验证流水线最终状态。
 
 ### 6.2 P1 — 串联链仍是 L 形（美观）
 
@@ -368,9 +406,9 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 
 ### 6.4 P3 — 视觉审查的定位
 
-- 现状：已禁止它裁决连通性，但排版类 error 仍会阻塞（`status=fail`）。
-- 下一步：把视觉审查降级为**建议器**（只产 warning），`status` 只由确定性检查决定；报告里保留视觉意见。
-- 验收：同一张图不会因审美偏好 pass/fail 抖动。
+- 现状：视觉审查已标注为建议器；视觉 findings 和视觉调用失败降级为 warning，不阻塞通过。
+- 门禁：确定性校验、ERC、网表回读仍决定电气失败；阻塞式网表审查失败仍为 fail。
+- 验收：状态回归确认视觉建议不能覆盖确定性失败，视觉建议单独出现时状态为 warning。
 
 ### 6.5 P4 — ELK 依赖 Node
 
@@ -395,10 +433,10 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 
 | 任务 | 对应需求 | 验收 |
 | --- | --- | --- |
-| 修 §6.1 加法器短路 | 基础五步 | 加法器 `status=pass`，回归脚本三例全绿 |
-| 建立回归脚本 `scripts/regress.sh` | 过程/报告 | 一条命令跑 LED/555/加法器 + 单测，输出 pass/fail 表 |
+| LED / NE555 / 多单元加法器固定 IR 回归 | 基础五步 | 已完成：网表逐网比对；NE555 与历史加法器 ERC 无错误；44 项测试全绿 |
+| 固定 IR 回归入口 | 过程/报告 | 已有：`PYTHONPATH=src python -m unittest discover -s tests -v`；不调用 LLM，覆盖 LED / NE555 / 加法器 / 多单元 / 连接器 |
 | 补 CLI 修改入口 `run --seed runs/<id>/02_design.json --instruction "..."` | 基础五步⑤ | 与网页 `/api/modify` 等价，便于录屏与回归 |
-| 视觉审查降级为建议 | 报告/答辩 | `status` 只由确定性检查决定 |
+| 视觉审查降级为建议 | 报告/答辩 | 已完成：视觉只发 warning；确定性失败仍明确 fail |
 
 ### 7.2 阶段 B：进阶补齐（3–5 天）
 
@@ -413,17 +451,17 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 
 | 交付物 | 内容 | 验收 |
 | --- | --- | --- |
-| 设计报告 | 需求分析、架构、Prompt 设计、实验数据（评分/ERC/网表）、失败案例（§6） | 20 页左右，图表来自 `experiments/` 真实输出 |
+| 设计报告 | 需求分析、架构、Prompt 设计、实验数据（评分/ERC/网表）、失败案例（§6） | `docs/项目设计报告.md`（阶段版，明确未完成项） |
 | 演示视频 3–5 分钟 | 输入一句话 → 网页生成 → 打开 KiCad → 修改指令 | 全程真实录屏，不剪辑关键步骤 |
-| 答辩 PPT | 问题、方案、数据、失败、下一步 | 5 分钟能讲完 |
+| 答辩 PPT | 问题、方案、数据、失败、下一步 | `docs/答辩PPT.pptx`；按 `docs/答辩演示流程.md` 演练 |
 | README 定稿 | 本文 + 截图 + 复现命令 | 助教 5 分钟跑通 |
 
 ### 7.4 建议的验收顺序
 
-1. 单测 + 三例回归全绿；
-2. 网页端从零生成一次并打开 `.kicad_sch`；
-3. 录制视频（避免临场翻车）；
-4. 报告与 PPT（数据全部从 `runs/` 与 `experiments/` 取）。
+1. 单测 + 固定 IR 回归全绿；
+2. CLI 真实 LLM 方波生成已完成；仍需在网页端从零生成并打开 `.kicad_sch`、再提交修改指令（当前 HTTP/API 流程已用固定 IR 离线验证）；
+3. 录制视频（隐藏密钥，避免临场翻车）；
+4. 报告与 PPT 使用经验证的 `runs/` 与测试数据；PCB 布局和 DRC 闭环仍标注为未完成。
 
 ---
 
@@ -446,7 +484,8 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | 12-01 | ELK 布局探针 + 度量 + 候选取优接入流水线 | LED elk 82、555 classic 787、加法器 elk-flat 1300 | `b2c80ca`…`0a1e447` |
 | 12-01 | 连接器停靠候选 + 审查器连通性归位 + 折弯代价 24 | 555 交叉 6→3；审查误报消除 | `ca5b308`、`23c2b48`、`4cc8d66` |
 | 12-01 | 折弯度量修正 + ≤4 元件走 classic + 端口 FIXED_ORDER + 候选闸门 | 22 单测；加法器暴露短路（闸门判 fail） | `362f6dc`…`f5f7d8f` |
-| 12-04 | **README 重写为交接文档**（需求对照/进度/遗留/规划） | 本文自检：22 单测 + 三例状态与产物核对 | 本文提交 |
+| 12-04 | **README 重写为交接文档**（需求对照/进度/遗留/规划） | 交接文档提交；此前基线 22 单测 |
+| 12-04 | 固定 IR 回归、方波全流程验证、网页交付 smoke、视觉审查降级为建议 | 44 tests OK；方波计划通过、ERC 0、网表 0 mismatch；网页 API 使用固定 LED IR 离线通过 | 工作树未提交 |
 
 ### 8.2 关键决策与教训（答辩可直接用）
 
@@ -481,11 +520,13 @@ nl2board/
 ├─ src/nl2board/             # 28 个模块（见 §4.5）
 │  ├─ knowledge/blocks.json  # 积木库（LED、去耦、复位、晶振、LDO、MCU 最小系统）
 │  └─ web/index.html         # 单页应用
-├─ tests/                    # 22 个单元测试
+├─ tests/                    # 44 个单元测试；fixtures/ 保存固定设计 IR
 ├─ experiments/              # 布局/度量/调参实验脚本（薄壳）
 ├─ examples/                 # 手写 IR 示例（led_5v.json）
-├─ docs/                     # 外部仓库评估、证据材料
+├─ docs/                     # 设计报告、答辩 PPT、真实演示流程、外部评估
+├─ scripts/build_defense_ppt.py # 从 UTF-8 源码重建答辩 PPT（需 python-pptx）
 ├─ tools/                    # 未入库：KiCAD-MCP-Server、elk（按需安装）
+├─ runs/sessions/            # 本机会话、上下文与引用文件（gitignore）
 └─ runs/<run_id>/            # 每次运行的完整产物（gitignore）
 ```
 
@@ -509,8 +550,11 @@ runs/<run_id>/
 ├─ 08_analyzer*.json           # kicad-happy 分析
 ├─ 09_report.json              # 汇总（含 layout 引擎与各候选分数）
 ├─ llm_calls.jsonl             # 每次调用与 token 用量
+├─ prompt_trace.jsonl          # 分阶段实际请求/响应（图片只记元数据）
 └─ manifest.json
 ```
+
+Prompt trace 会显示 planner、designer、reviewer、repair 等阶段各自收到的系统/用户消息、模型参数、token 用量和响应。当前可复用的提示词知识是 `knowledge/blocks.json`；仓库分析器是本地确定性脚本，不是发送给模型的 Agent Skill。会话消息预留 `agent_role` 字段，后续可在不改存储形状的情况下加入多 Agent 角色输出。
 
 ---
 
