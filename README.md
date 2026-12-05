@@ -386,8 +386,17 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 ## 4.7 PCB 阶段在页面里的工作流（2026-12-05）
 
 - 生成区新增「同时生成 PCB」勾选（默认开），请求体带 `pcb: true`；后端 `pipeline.Options.pcb` 控制是否在 `[4c/6]` 执行 PCB 阶段。
-- 原理图完成 → 封装映射（KiCad 库真实封装）→ 逐行布局 → 0.5mm 网格 A* 双层布线 → `kicad-cli pcb drc` → `pcb/pcb.png`、`pcb/pcb3d.png`、`pcb/pcb.kicad_pcb`。
+- 原理图完成 → 封装映射（KiCad 库真实封装）→ 逐行布局 → 0.5mm 网格 A* 双层布线 → `kicad-cli pcb drc`；成品 `pcb.kicad_pcb`、`pcb.png`、`pcb3d.png` 直接落在 run 目录（与 `schematic.kicad_sch` 同级），中间文件在 `pcb/` 子目录。
 - 结果卡与 `preview.html` 都有「PCB 阶段」区块：封装数 / 网数 / 走线数 / DRC 违规 / 未连通，附 3D 与布线预览图、`.kicad_pcb` 下载与 DRC 明细。
+
+## 4.8 PCB 产物放在 run 目录根（2026-12-05）
+
+之前 PCB 只存在于 `pcb/` 子目录、网页上只能「下载」，用户拿到 run 目录时看不到板子。现在：
+
+- `pipeline` 在 PCB 阶段结束后把成品复制到 run 根：`pcb.kicad_pcb`、`pcb.png`、`pcb3d.png`，与 `schematic.kicad_sch`、`schematic.png` 同级；
+- `10_pcb.json` 记录 `board_workspace` 指向这份工作区副本；
+- 网页结果卡新增「打开 .kicad_pcb」按钮（`/api/open` 直接交给 KiCad），`preview.html` 的下载链接也指向根目录副本；
+- `pcb/` 保留全部中间产物（`pcb_plan.json`、`pcb_drc.json`、日志），便于排查。
 
 ## 5. 已解决的问题（症状 → 根因 → 修法）
 
@@ -585,7 +594,8 @@ runs/<run_id>/
 ├─ schematic.elk.kicad_sch / .elk-flat. / .elk-dock. / .elk-ports.
 ├─ schematic.pdf / .png / svg/
 ├─ netlist.net / bom.csv
-├─ pcb/pcb.kicad_pcb         # PCB（--pcb 时）；同目录有 pcb_drc.json / pcb.png / pcb3d.png
+├─ pcb.kicad_pcb             # PCB（--pcb 时），与原理图同级，可直接双击打开；中间文件在 pcb/
+├─ pcb.png / pcb3d.png       # PCB 布线图与 3D 预览（与 schematic.png 同级）
 ├─ 10_pcb.json                # PCB 阶段摘要（封装数/走线/DRC）
 ├─ 00_symbol_catalog.txt       # 本次检索到的符号与权威引脚表
 ├─ 01_plan.json / 01_plan_review.json

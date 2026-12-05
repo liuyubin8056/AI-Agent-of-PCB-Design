@@ -683,7 +683,9 @@ function renderPcb(report) {
       '<figure><img src="' + base + 'pcb3d.png" alt="PCB 3D 预览" loading="lazy" /></figure>' +
       '<figure><img src="' + base + 'pcb.png" alt="PCB 布线预览" loading="lazy" /></figure>' +
     '</div>' +
-    '<div class="actions"><a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
+    '<div class="actions">' +
+      '<button class="ghost" data-open-pcb="' + escapeHtml(report.run_id) + '">打开 .kicad_pcb</button>' +
+      '<a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
       '<a href="' + base + 'pcb_drc.json" target="_blank">DRC 明细</a></div>' +
   '</div>';
 }
@@ -741,6 +743,14 @@ function renderResult(report) {
         '<details class="block"><summary>网络连接</summary><table class="kv">' + netRows + '</table></details>' +
       '</div>' +
     '</div>' + renderPcb(report);
+
+  const openPcbButton = $("resultCard").querySelector("[data-open-pcb]");
+  if (openPcbButton) {
+    openPcbButton.onclick = async () => {
+      const result = await api("/api/open", { run_id: report.run_id, artifact: "pcb.kicad_pcb" });
+      toast(result.ok ? "已交给系统打开 PCB" : "无法打开：" + (result.error || "未知错误"));
+    };
+  }
 
   const openButton = $("resultCard").querySelector("[data-open-sch]");
   if (openButton) {

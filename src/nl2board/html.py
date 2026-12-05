@@ -168,7 +168,7 @@ def _pcb_section(pcb: dict | None) -> str:
     <span class="chip">走线 {stats.get('tracks', 0)}</span>
     <span class="chip {'err' if bad else 'ok'}">DRC 违规 {drc.get('violations', 0)}</span>
     <span class="chip {'err' if bad else 'ok'}">未连通 {drc.get('unconnected', 0)}</span>
-    <a href="pcb/pcb.kicad_pcb">下载 .kicad_pcb</a>
+    <a href="pcb.kicad_pcb">下载 .kicad_pcb（与本原理图同一目录）</a>
   </div>
   <div class="grid" style="margin-top:10px">
     <div><img src="pcb/pcb3d.png" alt="PCB 3D" style="width:100%;border-radius:8px"></div>

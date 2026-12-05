@@ -897,6 +897,17 @@ def run(prompt: str, options: Options | None = None) -> dict:
             pcb_dir = store.path("pcb")
             pcb_dir.mkdir(parents=True, exist_ok=True)
             pcb_result = build_pcb(design, libs, pcb_dir)
+            # Keep the finished board next to the schematic so the run folder
+            # can be opened directly from KiCad without hunting inside pcb/.
+            board_file = Path(str(pcb_result.get("board") or ""))
+            if board_file.is_file():
+                target = store.path("pcb.kicad_pcb")
+                shutil.copyfile(board_file, target)
+                pcb_result["board_workspace"] = str(target)
+            for key, name in (("preview", "pcb.png"), ("preview3d", "pcb3d.png")):
+                src = Path(str(pcb_result.get(key) or ""))
+                if src.is_file():
+                    shutil.copyfile(src, store.path(name))
             store.save_json("10_pcb.json", pcb_result)
             drc = pcb_result.get("drc") or {}
             _log(
