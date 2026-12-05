@@ -662,3 +662,10 @@ PYTHONPATH=src python experiments/metrics.py <schematic.kicad_sch>   # 单图几
 - **由 AI 生成的产物**：本仓库大部分 Python 代码、提示词、README 与报告草稿由 AI 编程助手（DeepSeek Harness）在人工指令下生成；电路设计的「正确性」由 `kicad-cli` ERC、网表回读与单元测试验证，不由模型自证。
 - **人工负责的部分**：需求裁剪、验收标准、每次改动是否合入的判断、以及所有「为什么这样做」的决策（见 §8.2）。
 - **未使用**：未拷贝往届仓库（`old/`、`pcb-agent/` 全程未读）；外部仓库仅参考思路并在此注明。
+
+
+## 排错
+
+**`EmitError: pin stubs from different nets intersect`**：同一符号上两个引脚正对（如
+`Device:R_Potentiometer_Dual` 的 3/4 脚，间距只有 5.08mm），两根等长引线会重叠。发射器现在
+会先把对向引脚改成垂直短引线，再退化为「两脚同时缩短」的组合搜索；仍失败才报错。

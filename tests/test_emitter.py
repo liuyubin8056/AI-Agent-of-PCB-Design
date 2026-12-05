@@ -63,6 +63,21 @@ MULTI_UNIT = {
         ],
     },
 }
+DUAL_POT = {
+    "spec": {"title": "Dual potentiometer facing pins", "supply": "5V"},
+    "ir": {
+        "components": [
+            {"ref": "RV1", "lib_id": "Device:R_Potentiometer_Dual", "value": "10k"},
+            {"ref": "R1", "lib_id": "Device:R", "value": "1k"},
+            {"ref": "R2", "lib_id": "Device:R", "value": "1k"},
+        ],
+        "nets": [
+            {"name": "OSC_VIN", "pins": ["RV1:2", "RV1:3", "R1:1"], "class": "signal"},
+            {"name": "SQ_OUT", "pins": ["RV1:4", "R2:1"], "class": "signal"},
+            {"name": "GND", "pins": ["R1:2", "R2:2"], "class": "power"},
+        ],
+    },
+}
 SHARED_POWER_CONNECTORS = {
     "spec": {"title": "Shared power connector placement", "supply": "5V"},
     "ir": {
@@ -330,6 +345,20 @@ class EmitterTests(unittest.TestCase):
         net = KicadTools(cli).export_netlist(out, self.tmp / "ne555.net")
         self.assertEqual(check_netlist(design.ir, self.libs, net), [])
         self.assertEqual(KicadTools(cli).erc(out, self.tmp / "ne555_erc.json"), [])
+
+    def test_dual_potentiometer_facing_pins_do_not_raise(self) -> None:
+        """Pin 3 and pin 4 of R_Potentiometer_Dual point at each other.
+
+        Both stubs would otherwise overlap on the same segment, which used to
+        raise ``EmitError`` before the emitter learned to route facing pins
+        sideways.
+        """
+        design = Design.from_dict(DUAL_POT)
+        out = self.tmp / "dual_pot.kicad_sch"
+        SchematicEmitter(self.libs).emit(design.spec, design.ir, out)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("OSC_VIN", text)
+        self.assertIn("SQ_OUT", text)
 
 
 if __name__ == "__main__":

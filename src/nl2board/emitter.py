@@ -358,28 +358,39 @@ class SchematicEmitter:
             net = pin_net.get(token)
             return net.name if net is not None else f"unconnected:{token}"
 
-        def intersects(a: Loc, b: Loc, end: tuple[float, float]) -> bool:
-            ax1, ay1, ax2, ay2 = a.ax, a.ay, a.ex, a.ey
-            bx1, by1, bx2, by2 = b.ax, b.ay, end[0], end[1]
-            eps = 0.001
-            a_horizontal = abs(ay1 - ay2) <= eps
-            b_horizontal = abs(by1 - by2) <= eps
-            if a_horizontal and b_horizontal:
-                return abs(ay1 - by1) <= eps and max(
-                    min(ax1, ax2), min(bx1, bx2)
-                ) <= min(max(ax1, ax2), max(bx1, bx2)) + eps
-            if not a_horizontal and not b_horizontal:
-                return abs(ax1 - bx1) <= eps and max(
-                    min(ay1, ay2), min(by1, by2)
-                ) <= min(max(ay1, ay2), max(by1, by2)) + eps
-            if a_horizontal:
-                return (
-                    min(ax1, ax2) - eps <= bx1 <= max(ax1, ax2) + eps
-                    and min(by1, by2) - eps <= ay1 <= max(by1, by2) + eps
-                )
+        eps = 0.001
+
+        def _orient(p, q, r) -> float:
+            return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+        def _on_segment(p, q, r) -> bool:
             return (
-                min(bx1, bx2) - eps <= ax1 <= max(bx1, bx2) + eps
-                and min(ay1, ay2) - eps <= by1 <= max(ay1, ay2) + eps
+                min(p[0], r[0]) - eps <= q[0] <= max(p[0], r[0]) + eps
+                and min(p[1], r[1]) - eps <= q[1] <= max(p[1], r[1]) + eps
+            )
+
+        def _segments_cross(p1, p2, p3, p4) -> bool:
+            d1 = _orient(p3, p4, p1)
+            d2 = _orient(p3, p4, p2)
+            d3 = _orient(p1, p2, p3)
+            d4 = _orient(p1, p2, p4)
+            if ((d1 > eps and d2 < -eps) or (d1 < -eps and d2 > eps)) and (
+                (d3 > eps and d4 < -eps) or (d3 < -eps and d4 > eps)
+            ):
+                return True
+            if abs(d1) <= eps and _on_segment(p3, p1, p4):
+                return True
+            if abs(d2) <= eps and _on_segment(p3, p2, p4):
+                return True
+            if abs(d3) <= eps and _on_segment(p1, p3, p2):
+                return True
+            if abs(d4) <= eps and _on_segment(p1, p4, p2):
+                return True
+            return False
+
+        def intersects(a: Loc, b: Loc, end: tuple[float, float]) -> bool:
+            return _segments_cross(
+                (a.ax, a.ay), (a.ex, a.ey), (b.ax, b.ay), end
             )
 
         def find_conflict() -> tuple[int, int] | None:
@@ -418,11 +429,72 @@ class SchematicEmitter:
                     if not has_conflict:
                         choices.append((abs(length - base_length), token, index, end))
             if not choices:
-                first, second = (pin_locations[index] for index in conflict)
+                # Facing pins (e.g. the two ends of a dual potentiometer) need
+                # asymmetric short stubs: any single move is still inside the
+                # other stub, so shrink both at once.
+                a_index, b_index = conflict
+                a_token, a_loc = pin_locations[a_index]
+                b_token, b_loc = pin_locations[b_index]
+                fixed = False
+
+                # Preferred: leave the symbol sideways instead of along the
+                # pin axis, so the stub never re-enters the body.
+                centres = [loc.ax for _, loc in pin_locations]
+                cx = sum(centres) / len(centres)
+                for index, loc in ((a_index, a_loc), (b_index, b_loc)):
+                    px, py = -loc.oy, loc.ox
+                    if (loc.ax + px - cx) ** 2 < (loc.ax - px - cx) ** 2:
+                        px, py = -px, -py
+                    loc.ex, loc.ey = loc.ax + px * 2.54, loc.ay + py * 2.54
+                if not any(
+                    net_key(token) != net_key(other_token)
+                    and _segments_cross(
+                        (loc.ax, loc.ay),
+                        (loc.ex, loc.ey),
+                        (other_loc.ax, other_loc.ay),
+                        (other_loc.ex, other_loc.ey),
+                    )
+                    for index, (token, loc) in enumerate(pin_locations)
+                    for other_index, (other_token, other_loc) in enumerate(pin_locations)
+                    if other_index > index
+                ):
+                    fixed = True
+                for length_a in (1.27, 2.54, 3.81, 5.08, 6.35):
+                    for length_b in (1.27, 2.54, 3.81, 5.08, 6.35):
+                        a_loc.ex = a_loc.ax + a_loc.ox * length_a
+                        a_loc.ey = a_loc.ay + a_loc.oy * length_a
+                        b_loc.ex = b_loc.ax + b_loc.ox * length_b
+                        b_loc.ey = b_loc.ay + b_loc.oy * length_b
+                        ok = True
+                        for index, (token, loc) in enumerate(pin_locations):
+                            for other_index, (other_token, other_loc) in enumerate(
+                                pin_locations
+                            ):
+                                if other_index <= index:
+                                    continue
+                                if net_key(token) == net_key(other_token):
+                                    continue
+                                if _segments_cross(
+                                    (loc.ax, loc.ay),
+                                    (loc.ex, loc.ey),
+                                    (other_loc.ax, other_loc.ay),
+                                    (other_loc.ex, other_loc.ey),
+                                ):
+                                    ok = False
+                                    break
+                            if not ok:
+                                break
+                        if ok:
+                            fixed = True
+                            break
+                    if fixed:
+                        break
+                if fixed:
+                    continue
                 raise EmitError(
                     f"pin stubs from different nets intersect: "
-                    f"{first[0]} ({net_key(first[0])}) and "
-                    f"{second[0]} ({net_key(second[0])})"
+                    f"{a_token} ({net_key(a_token)}) and "
+                    f"{b_token} ({net_key(b_token)})"
                 )
 
             _delta, _token, index, end = min(choices)
