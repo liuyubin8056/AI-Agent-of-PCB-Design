@@ -8,6 +8,9 @@ the folder around.
 from __future__ import annotations
 
 import html
+
+from .diagnostics_i18n import describe as describe_problem
+from .diagnostics_i18n import summarize as summarize_problems
 import json
 from pathlib import Path
 
@@ -72,14 +75,17 @@ def _issues(items: list[dict], *, source: str) -> str:
     for item in items:
         severity = item.get("severity", "warning")
         cls = "issue" if severity == "error" else "issue warn"
-        code = item.get("code") or source
-        target = item.get("target") or ""
-        message = item.get("message") or ""
-        hint = item.get("hint") or item.get("fix") or ""
+        descs = summarize_problems([item], limit=1)
+        desc = descs[0] if descs else describe_problem(item)
+        raw = desc["raw"] or item.get("message") or ""
+        target = desc["target"] or ""
         parts.append(
-            f'<div class="{cls}"><span class="mono">{_e(code)}</span> '
-            f'<strong>{_e(target)}</strong> — {_e(message)}'
-            + (f'<div class="meta">建议: {_e(hint)}</div>' if hint else "")
+            f'<div class="{cls}"><span class="mono">{_e(desc["code"])}</span> '
+            f'<strong>{_e(desc["title"])}</strong>'
+            + (f' <span class="muted">{_e(target)}</span>' if target else "")
+            + f'<div>{_e(desc["detail"])}</div>'
+            + (f'<div class="meta">建议: {_e(desc["fix"])}</div>')
+            + (f'<div class="meta">原文: {_e(raw)}</div>' if raw and raw != desc["detail"] else "")
             + "</div>"
         )
     return "".join(parts)
@@ -140,6 +146,32 @@ def _layout_note(layout: dict) -> str:
     return f" · 布局引擎 {_e(layout.get('engine'))}" + (f"（{_e(detail)}）" if detail else "")
 
 
+def _problem_card(report: dict) -> str:
+    items = report.get("problem_summary")
+    if not items:
+        pool = (
+            list(report.get("diagnostics") or [])
+            + list(report.get("erc") or [])
+            + list(report.get("geom") or [])
+            + list(report.get("verify") or [])
+        )
+        items = summarize_problems(pool, limit=8)
+    if not items:
+        return '<div class="card"><p class="ok-note">未发现需要处理的问题。</p></div>'
+    rows = []
+    for item in items:
+        cls = "issue" if item.get("severity") == "error" else "issue warn"
+        rows.append(
+            f'<div class="{cls}"><span class="mono">{_e(item.get("severity_zh"))}</span> '
+            f'<strong>{_e(item.get("title"))}</strong>'
+            + (f' <span class="muted">{_e(item.get("target"))}</span>' if item.get("target") else "")
+            + f'<div>{_e(item.get("detail"))}</div>'
+            + (f'<div class="meta">建议: {_e(item.get("fix"))}</div>')
+            + "</div>"
+        )
+    return '<div class="card">' + "".join(rows) + "</div>"
+
+
 def render_preview(report: dict, svg_text: str = "") -> str:
     spec = report.get("spec", {})
     ir = report.get("ir", {})
@@ -196,6 +228,9 @@ def render_preview(report: dict, svg_text: str = "") -> str:
   <span class="chip">LLM 调用 {stats.get('llm_calls', 0)}</span>
   <span class="chip">耗时 {stats.get('elapsed_s', 0)}s</span>
 </div>
+
+<h2>问题摘要</h2>
+{_problem_card(report)}
 
 <h2>原理图</h2>
 <div class="sch">{svg_text or '<p class="muted" style="padding:20px">尚无渲染图</p>'}</div>

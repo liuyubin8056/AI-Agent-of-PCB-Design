@@ -7,7 +7,7 @@
 > | 交接状态 | 方波发生器已完成真实 LLM 全流程：计划通过、ERC 0、网表 0 mismatch；`status=warning` 仅有视觉/规格告警，详见 §2.2 |
 > | 最后更新 | 2026-12-04 |
 > | 分支 / 最新提交 | `dev`；HEAD `65ace90`（交接文档提交），共 **20 个提交**；当前工作树另有未提交修改；`main` 未读写 |
-> | 验证基线 | `PYTHONPATH=src python -m unittest discover -s tests -v` → **44 tests OK** |
+> | 验证基线 | `PYTHONPATH=src python -m unittest discover -s tests -v` → **62 tests OK** |
 > | 运行环境 | Windows 11 · Python 3.13.7 · KiCad 10.0.7（`F:\KiCard`）· Node 22.19 |
 
 ---
@@ -40,7 +40,7 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 
 ### 0.4 接手后第一件事
 
-固定 IR 回归现为 44 项全绿；真实方波 LLM 流程也已完成，计划通过、ERC 0、网表 0 mismatch。当前 `status=warning` 保留视觉排版建议及输出负载/旋钮耦合提示；推进 §7 前先阅读 §2.2 的排错时间线和 §6 的风险。
+固定 IR 回归现为 62 项全绿；真实方波 LLM 流程也已完成，计划通过、ERC 0、网表 0 mismatch。当前 `status=warning` 保留视觉排版建议及输出负载/旋钮耦合提示；推进 §7 前先阅读 §2.2 的排错时间线和 §6 的风险。
 
 若 8765 端口仍由之前启动的 Python 服务占用，代码修改不会热加载。更新后在仓库根目录执行
 `start.bat -Reload -NoBrowser`（或 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Reload -NoBrowser`），
@@ -210,7 +210,7 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 | `src/nl2board/planner.py`、`pipeline.py` | planner JSON 错误附反馈重试；计划评审响应严格校验；计划生成失败或两轮评审未通过时停止，不再继续画图 | `tests/test_planner.py` 覆盖 JSON 重试、评审不可用和无效 payload fail-closed |
 | `src/nl2board/prompts.py` | 方波、振荡、频率、占空比、幅值等中文词检索 555/电位器符号；提示模型不得无依据声称 0–VCC 或旋钮完全独立 | `tests/test_prompts.py` 检查实际目录包含 `Timer:NE555P`、`Device:R_Potentiometer` |
 | `src/nl2board/emitter.py`、`router.py` | 先分离不同网络的 stub 再做硬坐标检查；普通电源符号/PWR_FLAG 直接锚定在 pin-stub 端点；栅格扩到页边距，右/下界保持不变 | `tests/test_emitter.py` 增加 stub 终点碰 pin 回归；真实方波 emitter 网表 0 mismatch / ERC 0 |
-| `tests/` | 保留 LED、NE555、历史加法器、多单元及连接器确定性 IR；覆盖 LLM 截断、提示词检索、计划门禁和 pin-stub 碰撞 | `PYTHONPATH=src python -m unittest discover -s tests -v` → 44 tests OK |
+| `tests/` | 保留 LED、NE555、历史加法器、多单元及连接器确定性 IR；覆盖 LLM 截断、提示词检索、计划门禁和 pin-stub 碰撞 | `PYTHONPATH=src python -m unittest discover -s tests -v` → 62 tests OK |
 
 **warning 的含义及剩余限制**：这是已生成的可调 NE555 方波电路，不是 JSON/发射失败。CLI 对 `warning` 状态返回退出码 1；本次确定性检查仍全部通过。网表审查提醒：输出没有缓冲，低阻负载会使幅值下垂；频率与占空比的调节互相影响；二极管压降会令极限频率/占空比偏离估算。不能把当前设计宣传为保证 `0–5V` 或频率/占空比完全独立。视觉审查另有 4 条排版建议：定时线跨功能框、+5V 符号靠近定时线、NE555 引脚名拥挤、网络标签重复。需要输出带载/严格 0–5V 或独立调节时，应先加入合适缓冲/重新设计定时网络，再以仿真和实测验收；当前尚未做 SPICE 仿真。
 
@@ -484,6 +484,14 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 ---
 
 ## 8. 工作历程（可追溯）
+
+### 8.0 2026-12-05 布局自适应 / 几何门禁 / 中文问题摘要（第 11 轮）
+
+- **布局优先，纸张最后**：`Placer` 改为「多列功能带 + 内容包围盒选纸」：先在 A4 上按 `row_limit=62mm` 排块，超宽换行、超高换列；只有内容确实放不下才依次升 A3/A2（`PAPER_SIZES`）。23 元件信号发生器从「A2 + 内容宽 538mm」变为 **A3（420×297）+ 6 个功能框，全部元件在框内**，空间利用率约 55–58%。
+- **几何审查门禁**：新增 `src/nl2board/geom_audit.py`（G101 越界/压标题栏、G102 元件重叠、G103 文字重叠、G104 标签堆叠、G105 导线穿体、G106 标签过多）。发射后立即审查；有 error 时先换布局引擎重画比较；仍失败则把几何问题喂给模型重新生成（最多 `max_repairs` 轮），最终仍有 error → `status=fail` 且不发布为通过。
+- **审查结果中文化**：新增 `src/nl2board/diagnostics_i18n.py`（V/G/AN/ERC 全量中文标题、说明、建议；`DS-001`/`SS-001`/`LC-007` 视为噪声不进入摘要）。`preview.html` 与网页端新增「问题摘要」卡（按严重程度排序），两轮审查卡显示中文标题与建议，保留英文原文折叠。
+- 修复：`_block_bands` 首版只更新 `col_width` 不推进 `cursor_x`，导致所有功能块叠在同一坐标并触发 stub 相交；`pin_net` 增加「引脚名 → 引脚号」别名，修复 `+5V` 网络被拆成两个。
+- 验证：`62 tests OK`；LED/NE555/加法器几何审查 0 error、ERC 0；23 元件设计 A3、0 越界、仅 1 条 G106 提醒。
 
 ### 8.1 里程碑与提交对照
 

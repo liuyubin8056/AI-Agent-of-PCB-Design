@@ -19,6 +19,9 @@ from dataclasses import dataclass
 from .kicadlib import LibraryError, Pin, SymbolLibrary
 from .schema import IR
 
+PAPER_SIZES = {"A4": (297.0, 210.0), "A3": (420.0, 297.0),
+               "A2": (594.0, 420.0), "A1": (841.0, 594.0)}
+
 POWER_LIB = {
     "GND": "power:GND",
     "+5V": "power:+5V",
@@ -79,6 +82,8 @@ class Placer:
         self.ir = ir
         self.libs = libs
         self.bands: list[tuple[str, float, float, float, float]] = []
+        self.page = "A4"
+        self.page_size = PAPER_SIZES["A4"]
         self._forced_rot: dict[str, int] = {}
         self._info: dict[str, object] = {}
         self._token_key: dict[str, str] | None = None
@@ -281,11 +286,13 @@ class Placer:
         return [by_ref[r] for r in chain if r in by_ref]
 
     def _block_bands(self, comps, compact: bool = False):
-        """Lay parts out in one horizontal band per functional block.
+        """Pack functional blocks into columns, then frames each block.
 
-        Drawing a frame around each block (like a hand-drawn sheet) is only
-        readable if the parts of a block actually sit together, so placement
-        drives the frame instead of the other way round.
+        Paper is a consequence of the drawing, never an assumption: blocks are
+        packed tightly first, and only if the result still cannot fit A4 do we
+        move up the paper ladder (A4 -> A3 -> A2 -> A1).  Large designs pack
+        into several columns instead of falling back to free placement, which
+        is what used to push parts outside the frame.
         """
         if len(comps) < 2:
             return None
@@ -294,7 +301,6 @@ class Placer:
             name = (comp.block or "misc").strip() or "misc"
             groups.setdefault(name, []).append(comp)
 
-        # Order blocks by how strongly they connect to the first block.
         first = (comps[0].block or "misc").strip() or "misc"
         weight: dict[str, int] = {name: 0 for name in groups}
         block_of = {c.ref: ((c.block or "misc").strip() or "misc") for c in comps}
@@ -303,86 +309,171 @@ class Placer:
             for name in names:
                 if name != first:
                     weight[name] += 1
-        order = [first] + sorted((n for n in groups if n != first), key=lambda n: (-weight[n], n))
+        order = [first] + sorted(
+            (n for n in groups if n != first), key=lambda n: (-weight[n], n)
+        )
 
-        left, right = 25.4, 265.43
-        if compact:
-            title_h, pad, gap_x, gap_y = 16.51, 3.81, 10.16, 5.08
-        else:
-            title_h, pad, gap_x, gap_y = 19.05, 5.08, 12.7, 8.89
-        place: dict[str, tuple[float, float]] = {}
-        rects: list[tuple[str, float, float, float, float]] = []
-        y = 25.4
+        # Tight defaults: the old 19mm title + 5mm padding wasted ~30% of the
+        # sheet before a single part was drawn.
+        title_h, pad, gap_x, gap_y = 13.97, 3.81, 8.89, 5.08
+        row_limit = 62.0           # keeps a block narrow enough for A3 columns
+        col_gap = 7.62             # between block columns
+        block_gap = 5.08           # between blocks inside one column
+        col_height = 162.0         # usable A4 height below the border
+
+        # One row list per block, wrapped at row_limit.
+        block_rows: list[tuple[str, list[list]]] = []
         for name in order:
             members = sorted(groups[name], key=lambda c: (c.ref, c.unit))
-            chain = self._series_chain(members) if _VERTICAL_CHAINS else None
-            if chain is not None and self._place_chain(chain, members, name, y, left, pad, title_h, gap_y, place, rects):
-                y = rects[-1][4] + gap_y
-                continue
-
             rows: list[list] = []
             row: list = []
-            x = left + pad
-            limit = right - pad
+            x = pad
             for comp in members:
-                info = self._symbol(comp.lib_id)
-                w = h = 12.7
-                if info is not None:
-                    pins = info.pins_of(comp.unit)
-                    if pins:
-                        xs = [p.x for p in pins]
-                        ys = [p.y for p in pins]
-                        w = max(max(xs) - min(xs), 5.08) + 2 * 7.62
-                        h = max(max(ys) - min(ys), 5.08) + 2 * 7.62
-                w, h = round(w, 2), round(h, 2)
-                if x + w > limit and row:
+                w, h = self._item_size(comp)
+                if x + w > row_limit and row:
                     rows.append(row)
                     row = []
-                    x = left + pad
+                    x = pad
                 row.append((comp, x, w, h))
                 x += w + gap_x
             if row:
                 rows.append(row)
+            block_rows.append((name, rows))
 
-            band_h = title_h + pad
-            row_y = y + band_h
-            bx1, bx2 = right, left
-            for r in rows:
-                rh = max(item[3] for item in r)
-                for comp, cx, w, h in r:
-                    place[comp.key] = (
-                        round((cx + w / 2) / 1.27) * 1.27,
-                        round((row_y + rh / 2) / 1.27) * 1.27,
-                    )
-                    bx1 = min(bx1, cx)
-                    bx2 = max(bx2, cx + w)
-                row_y += rh + gap_y
-            band_h = row_y - y + pad - gap_y + 10.16
-            frame_x1 = max(left, bx1 - pad)
-            frame_x2 = min(right, bx2 + pad)
-            if frame_x2 - frame_x1 < 50.8:
-                frame_x2 = frame_x1 + 50.8
-            rects.append((name, frame_x1, y, frame_x2, y + band_h))
-            y += band_h + 6.35
+        # Try the smallest sheet first and only grow when the packed drawing
+        # genuinely does not fit.  Within a sheet, columns wrap into rows so
+        # the page is filled before a bigger one is considered.
+        chosen = None
+        for name in ("A4", "A3", "A2", "A1"):
+            pw, ph = PAPER_SIZES[name]
+            packed = self._pack_blocks(block_rows, name)
+            if packed is not None:
+                chosen = (name, packed)
+                break
+        if chosen is None:
+            pcx = 297.0
+            chosen = ("A4", (self._pack_blocks(block_rows, "A4", force=True)))
 
-        if y > 190.0 and not compact:
-            # Retry once with a tighter band: A4 has ~190mm of usable height.
-            return self._block_bands(comps, compact=True)
-        if y > 260.0:
-            return None
-        # Centre the block column(s) on the sheet so the drawing does not hug
-        # the left edge (A4 is 297mm wide, A3 is 420mm).
-        paper_w = 420.0 if y > 190.0 else 297.0
+        paper, (place, rects) = chosen
+        width = max(r[3] for r in rects) - min(r[1] for r in rects)
+        if width < 60.0:
+            width = 60.0
+        self.page = paper
+        paper_w, paper_h = PAPER_SIZES[paper]
         min_x = min(r[1] for r in rects)
-        max_x = max(r[3] for r in rects)
-        shift = (paper_w - (max_x - min_x)) / 2.0 - min_x
-        shift = round(shift / 1.27) * 1.27
-        if shift:
-            place = {key: (round(x + shift, 2), yy) for key, (x, yy) in place.items()}
-            rects = [(n, x1 + shift, y1, x2 + shift, y2) for n, x1, y1, x2, y2 in rects]
+        shift_x = round(((paper_w - width) / 2.0 - min_x) / 1.27) * 1.27
+        if shift_x:
+            place = {key: (round(x + shift_x, 2), y) for key, (x, y) in place.items()}
+            rects = [
+                (n, x1 + shift_x, y1, x2 + shift_x, y2)
+                for n, x1, y1, x2, y2 in rects
+            ]
+        self.page = paper
+        self.page_size = (paper_w, paper_h)
         return place, rects
 
+    # Geometry for the column packer: tight enough to use the sheet, loose
+    # enough that frames and value strings do not touch.
+    TITLE_H = 13.97
+    PAD = 3.81
+    GAP_X = 15.24
+    GAP_Y = 10.16
+    COL_GAP = 10.16
+    BLOCK_GAP = 10.16
+
+    def _pack_blocks(self, block_rows, paper: str, force: bool = False):
+        """Flow blocks left-to-right, wrap columns, and return placements.
+
+        Returns ``(place, rects)`` when the drawing fits the sheet, else None.
+        """
+        paper_w, paper_h = PAPER_SIZES[paper]
+        x0, y0 = 12.7, 20.32
+        usable_w = paper_w - 2 * 12.7
+        usable_h = paper_h - 38.0 if not force else 900.0
+        place: dict[str, tuple[float, float]] = {}
+        rects: list[tuple[str, float, float, float, float]] = []
+        cursor_x, cursor_y = x0, y0
+        row_bottom = y0
+
+        def block_size(rows: list[list]) -> tuple[float, float]:
+            width = max((i[1] + i[2] for row in rows for i in row), default=40.0)
+            height = self.TITLE_H + self.PAD + sum(
+                max(i[3] for i in row) + self.GAP_Y for row in rows
+            )
+            return width + 2 * self.PAD, height + 5.08
+
+        def draw(name: str, rows: list[list]) -> None:
+            nonlocal cursor_x, cursor_y, row_bottom
+            width, height = block_size(rows)
+            fx1, fy1 = cursor_x, cursor_y
+            row_y = fy1 + self.TITLE_H + self.PAD
+            for row in rows:
+                rh = max(i[3] for i in row)
+                for comp, ix, iw, ih in row:
+                    place[comp.key] = (
+                        round((fx1 + self.PAD + ix + iw / 2) / 1.27) * 1.27,
+                        round((row_y + rh / 2) / 1.27) * 1.27,
+                    )
+                row_y += rh + self.GAP_Y
+            rects.append((name, fx1, fy1, fx1 + width, fy1 + height))
+            cursor_x = fx1 + width + self.COL_GAP
+            row_bottom = max(row_bottom, fy1 + height + self.BLOCK_GAP)
+            cursor_y = fy1
+
+        for name, rows in block_rows:
+            pending = list(rows)
+            part = 1
+            while pending:
+                take: list[list] = []
+                used = 0.0
+                while pending:
+                    rh = max(i[3] for i in pending[0]) + self.GAP_Y
+                    if take and used + rh + self.TITLE_H + self.PAD + 5.08 > usable_h:
+                        break
+                    take.append(pending.pop(0))
+                    used += rh
+                need_w, need_h = block_size(take)
+                if cursor_x + need_w > x0 + usable_w:
+                    cursor_x = x0
+                    cursor_y = row_bottom + self.BLOCK_GAP
+                    row_bottom = cursor_y
+                if cursor_y + need_h > y0 + usable_h:
+                    return None if not force else (place, rects)
+                label = name if part == 1 else f"{name}（续{part}）"
+                draw(label, take)
+                part += 1
+                if cursor_y > y0 + usable_h - 10.0:
+                    cursor_x = x0
+                    cursor_y = row_bottom + self.BLOCK_GAP
+                    row_bottom = cursor_y
+
+        if not force:
+            max_x = max(r[3] for r in rects)
+            max_y = max(r[4] for r in rects)
+            if max_x > paper_w - 10.0 or max_y > paper_h - 8.0:
+                return None
+        return place, rects
+
+    def _item_size(self, comp) -> tuple[float, float]:
+        info = self._symbol(comp.lib_id)
+        w = h = 10.16
+        if info is not None:
+            pins = info.pins_of(comp.unit)
+            if pins:
+                w = max(max(p.x for p in pins) - min(p.x for p in pins), 2.54) + 2 * 6.35
+                # Vertical room must also clear a power stub + its symbol.
+                h = max(max(p.y for p in pins) - min(p.y for p in pins), 2.54) + 2 * 12.7
+        return round(w, 2), round(h, 2)
+
     @staticmethod
+    def _choose_paper(width: float, height: float) -> str:
+        """Smallest sheet that holds the drawing (content rules the paper)."""
+        for name, (w, h) in PAPER_SIZES.items():
+            if width + 2 * 12.7 <= w and height + 2 * 18.0 <= h:
+                return name
+
+        return "A1"
+
     def _is_decoupling_block(name: str) -> bool:
         text = name.lower()
         return any(word in text for word in ("power", "decoup", "电源", "去耦", "supply"))

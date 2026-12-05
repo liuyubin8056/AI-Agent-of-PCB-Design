@@ -150,6 +150,8 @@
   .issue.error { border-color: var(--fail); }
   .issue.warning { border-color: var(--warn); }
   .issue .fix { color: var(--muted); }
+  .problem-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0 14px; }
+  .problem-head { font-weight: 600; margin-bottom: 6px; }
 
   .trace-item { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 6px; }
   .trace-item.stage { border-color: #2f6f96; }
@@ -633,8 +635,24 @@ function renderIssues(issues) {
   if (!issues || !issues.length) return '<div class="hint">无问题</div>';
   return issues.map((issue) =>
     '<div class="issue ' + escapeHtml(issue.severity || "warning") + '">' +
-      '<div>[' + escapeHtml(issue.code || "") + "] " + escapeHtml(issue.message || "") + "</div>" +
-      (issue.fix ? '<div class="fix">建议：' + escapeHtml(issue.fix) + "</div>" : "") +
+      '<div><span class="mono">' + escapeHtml(issue.code || "") + '</span> ' +
+        escapeHtml(issue.title_zh || issue.message || "") +
+        (issue.target ? ' <span class="muted">' + escapeHtml(issue.target) + '</span>' : "") + "</div>" +
+      (issue.detail_zh ? '<div>' + escapeHtml(issue.detail_zh) + "</div>" : "") +
+      ((issue.fix_zh || issue.fix) ? '<div class="fix">建议：' + escapeHtml(issue.fix_zh || issue.fix) + "</div>" : "") +
+    "</div>").join("");
+}
+
+function renderProblems(report) {
+  const items = report.problem_summary || [];
+  if (!items.length) return '<div class="hint">未发现需要处理的问题。</div>';
+  return items.map((item) =>
+    '<div class="issue ' + escapeHtml(item.severity || "warning") + '">' +
+      '<div><span class="mono">' + escapeHtml(item.severity_zh || "") + '</span> ' +
+        escapeHtml(item.title || "") +
+        (item.target ? ' <span class="muted">' + escapeHtml(item.target) + '</span>' : "") + "</div>" +
+      (item.detail ? '<div>' + escapeHtml(item.detail) + "</div>" : "") +
+      (item.fix ? '<div class="fix">建议：' + escapeHtml(item.fix) + "</div>" : "") +
     "</div>").join("");
 }
 
@@ -669,6 +687,7 @@ function renderResult(report) {
       '<span class="chip ' + (((report.erc || []).some((d) => d.severity === "error")) ? "bad" : "ok") + '">ERC ' + (report.erc || []).length + " 违规</span>" +
       '<span class="chip ' + ((report.diagnostics || []).some((d) => d.severity === "error") ? "bad" : "ok") + '">确定性校验 ' + (report.diagnostics || []).length + " 条</span>" +
     '</div>' +
+    '<div class="problem-card"><div class="problem-head">问题摘要 <span class="muted">按严重程度排序，错误会阻止发布</span></div>' + renderProblems(report) + '</div>' +
     '<div class="result-body">' +
       '<figure><img src="' + base + 'schematic.png" alt="原理图预览" loading="lazy" /></figure>' +
       '<div>' +

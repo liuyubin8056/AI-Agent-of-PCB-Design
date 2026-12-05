@@ -15,6 +15,8 @@ from .config import RUNS_DIR, find_kicad_cli, find_kicad_libs, llm_config
 from .elk_emit import emit_elk
 from .emitter import SchematicEmitter
 from .geom_metrics import metrics as geom_metrics, score as geom_score, series_alignment
+from .geom_audit import audit_schematic
+from .diagnostics_i18n import localize_review, summarize as summarize_problems
 from .kicadlib import SymbolLibrary
 from .llm import LLMClient, LLMConfig, LLMError
 from .prompts import (
@@ -79,6 +81,9 @@ class Options:
     backend: str = "auto"
     #: Also build a PCB (footprints + placement + routing + DRC).
     pcb: bool = False
+    #: Re-ask the model when the drawing has geometry errors (out of page,
+    #: overlapping symbols, stacked labels) instead of silently publishing it.
+    regenerate_on_geom: bool = True
     #: Run the vendored kicad-happy analyzer for a second, deterministic opinion.
     analyzer: bool = True
     #: Promote the analyzer's high-value rules (short / single-pin / passive
@@ -696,6 +701,41 @@ def run(prompt: str, options: Options | None = None) -> dict:
                 ],
             },
         )
+        round_geom = audit_schematic(schematic, design.ir, libs)
+        round_errors = [d for d in round_geom if d.is_error]
+        if round_errors and options.regenerate_on_geom and attempt < options.max_repairs:
+            _log(
+                f"      geometry errors={len(round_errors)}; regenerating "
+                f"({attempt + 1}/{options.max_repairs})"
+            )
+            _event(
+                "tool",
+                "几何审查拦截",
+                tool="geom-audit",
+                summary=f"{len(round_errors)} 个几何错误，重新生成",
+                violations=[d.message for d in round_errors[:6]],
+            )
+            payload = _repair(
+                client,
+                catalog,
+                design.to_dict(),
+                [d.to_dict() for d in round_errors],
+                stage="geom_repair",
+            )
+            if payload is not None:
+                store.save_json(f"04_repair_geom{attempt}.json", payload)
+                try:
+                    design = _design_from_payload(payload)
+                except SchemaError as exc:
+                    _log(f"      geom repair invalid: {exc}")
+                else:
+                    diagnostics = validate(design, libs)
+                    store.save_json(
+                        f"04_repair_geom{attempt}_diagnostics.json",
+                        [d.to_dict() for d in diagnostics],
+                    )
+                    if not errors_of(diagnostics):
+                        continue
         erc_items = tools.erc(schematic, store.path("erc.json"))
         erc_diags = erc_to_diagnostics(erc_items)
         store.save_json("05_erc_diagnostics.json", [d.to_dict() for d in erc_diags])
@@ -731,6 +771,43 @@ def run(prompt: str, options: Options | None = None) -> dict:
 
     erc_diags = erc_to_diagnostics(erc_items)
     erc_errors = [d for d in erc_diags if d.is_error]
+
+    _log("[3b/6] 几何审查（越界 / 重叠 / 标签堆叠）")
+    _event("stage", "几何审查", step=3, total=6)
+    geom_diags = audit_schematic(schematic, design.ir, libs)
+    geom_errors = [d for d in geom_diags if d.is_error]
+
+    if geom_errors:
+        _log(f"      几何问题 {len(geom_errors)} 个，尝试换布局引擎重画")
+        alternative = "elk-flat" if layout_info["engine"] != "elk-flat" else "classic"
+        try:
+            alt_emit = _emit_with(design, libs, emitter, alternative, schematic)
+            alt_diags = audit_schematic(schematic, design.ir, libs)
+            alt_errors = [d for d in alt_diags if d.is_error]
+            if len(alt_errors) < len(geom_errors):
+                _log(
+                    f"      {alternative}: {len(alt_errors)} 个几何问题（原 {len(geom_errors)}），采用"
+                )
+                emit_result = alt_emit
+                chosen_engine = alternative
+                layout_info["engine"] = alternative
+                geom_diags, geom_errors = alt_diags, alt_errors
+            else:
+                _log(f"      {alternative}: {len(alt_errors)} 个几何问题，回退原图")
+                emit_result = _emit_with(
+                    design, libs, emitter, layout_info["engine"], schematic
+                )
+        except Exception as exc:  # noqa: BLE001 - diagnostics must never kill a run
+            _log(f"      换引擎失败：{exc}")
+
+    store.save_json("05b_geom_diagnostics.json", [d.to_dict() for d in geom_diags])
+    _event(
+        "tool",
+        "几何审查",
+        tool="geom-audit",
+        summary=f"{len(geom_diags)} 个问题 / {len(geom_errors)} 个错误",
+        violations=[d.message for d in geom_diags[:8]],
+    )
 
     _log("[4/6] 导出 PDF / SVG / 网表 / BOM")
     _event("stage", "导出图纸与网表", step=4, total=6)
@@ -866,7 +943,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
     validation_errors = errors_of(diagnostics)
     verify_errors = [d for d in verify_diags if d.is_error]
     analyzer_errors = [d for d in analyzer_diags if d.is_error]
-    deterministic_failed = bool(validation_errors or erc_errors or verify_errors)
+    deterministic_failed = bool(validation_errors or erc_errors or verify_errors or geom_errors)
     gated_analyzer = bool(options.strict_analyzer and analyzer_errors)
     status = _final_status(
         deterministic_failed=deterministic_failed,
@@ -901,11 +978,20 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "analyzer_diagnostics": [d.to_dict() for d in analyzer_diags],
         "pcb": pcb_result,
         "erc": [d.to_dict() for d in erc_diags],
+        "geom": [d.to_dict() for d in geom_diags],
+        "problem_summary": summarize_problems(
+            list(validation_errors)
+            + list(erc_errors)
+            + list(verify_errors)
+            + list(geom_diags)
+            + list(analyzer_diags),
+            limit=8,
+        ),
         "plan": plan.to_dict() if plan else None,
         "plan_review": plan_review.to_dict() if plan_review else None,
         "reviews_enabled": options.review,
-        "review1": review1.to_dict() if review1 else None,
-        "review2": review2.to_dict() if review2 else None,
+        "review1": localize_review(review1.to_dict()) if review1 else None,
+        "review2": localize_review(review2.to_dict()) if review2 else None,
         "layout": layout_info,
         "emit": {
             "symbols": emit_result.symbols if emit_result else [],

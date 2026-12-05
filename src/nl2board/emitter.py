@@ -198,9 +198,26 @@ class SchematicEmitter:
                 obstacles.append(rect)
 
         pin_net = {token: net for net in ir.nets for token in net.pins}
-        self._separate_pin_stubs(pin_locations, pin_net)
-        self._check_pin_coordinates(pin_locations, pin_net)
-        for _token, loc in pin_locations:
+        # IR may reference pins by symbol name ("U1:VCC"); alias the number so
+        # every later lookup (stub separation, power detection, no-connect)
+        # sees the same net for both spellings.
+        for comp in ir.components:
+            info = self._symbol(used, comp.lib_id)
+            for pin in info.pins_of(comp.unit):
+                by_name = f"{comp.ref}:{pin.name}"
+                if by_name in pin_net:
+                    pin_net.setdefault(f"{comp.ref}:{pin.number}", pin_net[by_name])
+
+        def _is_connected(loc) -> bool:
+            return (
+                f"{loc.ref}:{loc.pin.number}" in pin_net
+                or f"{loc.ref}:{loc.pin.name}" in pin_net
+            )
+
+        drawn = [(token, loc) for token, loc in pin_locations if _is_connected(loc)]
+        self._separate_pin_stubs(drawn, pin_net)
+        self._check_pin_coordinates(drawn, pin_net)
+        for _token, loc in drawn:
             body.append(self._wire(loc.ax, loc.ay, loc.ex, loc.ey))
         power_only: set[tuple[str, int]] = set()
         for comp in ir.components:
@@ -559,6 +576,9 @@ class SchematicEmitter:
 
     @staticmethod
     def _paper(placer) -> str:
+        page = getattr(placer, "page", None)
+        if page in ("A4", "A3", "A2", "A1"):
+            return page
         bands = getattr(placer, "bands", None) or []
         if bands and max(band[4] for band in bands) > 190.0:
             return "A3"
