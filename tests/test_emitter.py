@@ -181,6 +181,49 @@ ADDER = {
 }
 
 
+class UnconnectedPinsTest(unittest.TestCase):
+    """A design whose nets are still empty must not crash the emitter."""
+
+    def test_design_without_nets_still_emits(self) -> None:
+        design = Design.from_dict(
+            {
+                "spec": {"title": "unconnected", "board_type": "misc", "supply": "5V"},
+                "ir": {
+                    "components": [
+                        {"ref": "J1", "lib_id": "Connector_Generic:Conn_01x02",
+                         "value": "Conn_01x02"},
+                        {"ref": "C1", "lib_id": "Device:C", "value": "10uF"},
+                        {"ref": "C2", "lib_id": "Device:C", "value": "100nF"},
+                    ],
+                    "nets": [],
+                },
+            }
+        )
+        libs = SymbolLibrary(find_kicad_libs())
+        emitter = SchematicEmitter(libs)
+        out = Path(__file__).resolve().parent / ".tmp" / ("nonets-" + uuid.uuid4().hex)
+        out.mkdir(parents=True, exist_ok=True)
+        result = emitter.emit(design.spec, design.ir, out / "board.kicad_sch")
+        text = result.path.read_text(encoding="utf-8")
+        self.assertIn('"Device:C"', text)
+        self.assertEqual(sorted(result.unconnected), ["C1:1", "C1:2", "C2:1", "C2:2", "J1:1", "J1:2"])
+
+
+class ExtendedSymbolTest(unittest.TestCase):
+    """``extends`` children must be renamed to the child symbol (KiCad rejects otherwise)."""
+
+    def test_embedded_child_matches_child_symbol_name(self) -> None:
+        libs = SymbolLibrary(find_kicad_libs())
+        try:
+            node = libs.embed("Regulator_Linear:AMS1117-3.3")
+        except Exception as exc:  # library variant may not exist
+            self.skipTest(f"symbol unavailable: {exc}")
+        children = [str(c[1]) for c in node if isinstance(c, list) and c[0] == "symbol"]
+        self.assertTrue(children)
+        for name in children:
+            self.assertTrue(name.startswith("AMS1117-3.3_"), name)
+
+
 class EmitterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

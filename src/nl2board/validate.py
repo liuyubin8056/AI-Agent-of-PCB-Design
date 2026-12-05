@@ -131,6 +131,18 @@ def validate(design: Design, libs: SymbolLibrary) -> list[Diagnostic]:
             )
         )
 
+    if ir.components and not ir.nets:
+        out.append(
+            Diagnostic(
+                "V019",
+                "error",
+                "design",
+                "design contains no nets",
+                "connect every pin: name the net for its pins, e.g. "
+                '{"name": "LED_A", "pins": ["R1:2", "D1:A"]}',
+            )
+        )
+
     known_refs = set(refs)
     for comp in ir.components:
         if not comp.lib_id:

@@ -57,6 +57,14 @@ class ValidateTests(unittest.TestCase):
         design = Design.from_dict(LED)
         self.assertEqual(errors_of(validate(design, self.libs)), [])
 
+    def test_design_without_nets_is_an_error(self) -> None:
+        if not self.libs:
+            self.skipTest("KiCad symbol library not available")
+        data = Design.from_dict(LED).to_dict()
+        data["ir"]["nets"] = []
+        codes = {d.code for d in validate(Design.from_dict(data), self.libs) if d.is_error}
+        self.assertIn("V019", codes)
+
     def test_duplicate_reference_is_caught(self) -> None:
         if not self.libs:
             self.skipTest("KiCad symbol library not available")

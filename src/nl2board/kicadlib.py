@@ -297,7 +297,7 @@ def _to_v8(node: list, lib_id: str) -> list:
         elif tag == "property":
             out.append(_property_v8(child))
         elif tag == "symbol":
-            out.append(_subunit_v8(child))
+            out.append(_subunit_v8(child, lib_id))
         elif tag == "pin":
             out.append(_pin_v8(child))
         elif tag in ("extends",):
@@ -340,8 +340,17 @@ def _property_v8(node: list) -> list:
     return new
 
 
-def _subunit_v8(node: list) -> list:
-    out: list = [Sym("symbol"), node[1]]
+def _subunit_v8(node: list, lib_id: str | None = None) -> list:
+    name = node[1]
+    if lib_id:
+        # KiCad rejects a symbol whose children are still named after an
+        # ``extends`` parent (e.g. AMS1117-5.0_0_1 inside AMS1117-3.3), so the
+        # child name is rebuilt from the unit/style tail and the current symbol.
+        base = lib_id.split(":", 1)[-1]
+        tail = str(name).rsplit("_", 2)
+        if len(tail) == 3 and tail[1].isdigit() and tail[2].isdigit():
+            name = sexpr.Str(f"{base}_{tail[1]}_{tail[2]}")
+    out: list = [Sym("symbol"), name]
     for child in node[2:]:
         if _is(child, "pin"):
             out.append(_pin_v8(child))

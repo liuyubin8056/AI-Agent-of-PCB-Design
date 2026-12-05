@@ -382,6 +382,13 @@ class SchematicEmitter:
 
     @staticmethod
     def _separate_pin_stubs(pin_locations: list[tuple[str, Loc]], pin_net: dict) -> None:
+        # Pins without a net only get a no-connect cross; they cannot short
+        # anything, so keeping them in the search makes every unconnected pin
+        # look like its own net and no arrangement can ever satisfy it.
+        pin_locations = [item for item in pin_locations if item[0] in pin_net]
+        if len(pin_locations) < 2:
+            return
+
         def net_key(token: str) -> str:
             net = pin_net.get(token)
             return net.name if net is not None else f"unconnected:{token}"
