@@ -83,3 +83,44 @@ class I18nTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GateTest(unittest.TestCase):
+    def test_geometry_error_fails_the_run(self) -> None:
+        from nl2board.pipeline import _final_status
+
+        status = _final_status(
+            deterministic_failed=True,
+            gated_analyzer=False,
+            reviews_enabled=True,
+            review1=None,
+            review2=None,
+        )
+        self.assertEqual(status, "fail")
+
+    def test_preview_renders_chinese_problem_summary(self) -> None:
+        from nl2board.diagnostics_i18n import summarize
+        from nl2board.html import render_preview
+
+        report = {
+            "run_id": "t",
+            "prompt": "p",
+            "mode": "free",
+            "model": "m",
+            "spec": {},
+            "ir": {"components": [], "nets": []},
+            "diagnostics": [],
+            "erc": [],
+            "geom": [
+                {"code": "G101", "severity": "error", "target": "U1", "message": "out"},
+            ],
+            "problem_summary": summarize(
+                [{"code": "G101", "severity": "error", "target": "U1", "message": "out"}]
+            ),
+            "stats": {},
+            "artifacts": {},
+            "status": "fail",
+        }
+        html = render_preview(report, svg_text="<svg></svg>")
+        self.assertIn("问题摘要", html)
+        self.assertIn("元件超出边框", html)
