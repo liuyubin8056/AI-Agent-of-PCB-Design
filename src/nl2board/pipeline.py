@@ -984,7 +984,17 @@ def run(prompt: str, options: Options | None = None) -> dict:
             + list(erc_errors)
             + list(verify_errors)
             + list(geom_diags)
-            + list(analyzer_diags),
+            + list(analyzer_diags)
+            + [
+                {**issue, "severity": "warning", "source": name}
+                for name, review in (("review1", review1), ("review2", review2))
+                if review
+                for issue in review.to_dict().get("issues", [])
+            ]
+            + [
+                {**item, "severity": "warning", "source": "pcb"}
+                for item in (pcb_result or {}).get("drc", {}).get("items", [])[:4]
+            ],
             limit=8,
         ),
         "plan": plan.to_dict() if plan else None,
