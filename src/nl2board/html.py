@@ -146,6 +146,40 @@ def _layout_note(layout: dict) -> str:
     return f" · 布局引擎 {_e(layout.get('engine'))}" + (f"（{_e(detail)}）" if detail else "")
 
 
+def _pcb_section(pcb: dict | None) -> str:
+    if not pcb or not pcb.get("built"):
+        return ""
+    drc = pcb.get("drc") or {}
+    stats = pcb.get("stats") or {}
+    bad = (drc.get("errors") or 0) > 0
+    rows = "".join(
+        f'<div class="issue">'
+        f'<span class="mono">{_e(str(item.get("severity", "warning")))}</span> '
+        f'<strong>{_e(str(item.get("type", "DRC")))}</strong> '
+        f'{_e(str(item.get("description", "")))}'
+        f"</div>"
+        for item in (drc.get("items") or [])[:12]
+    )
+    return f"""<h2>PCB 阶段</h2>
+<div class="card">
+  <div class="row">
+    <span class="chip">封装 {pcb.get('footprints', 0)}</span>
+    <span class="chip">网络 {pcb.get('nets', 0)}</span>
+    <span class="chip">走线 {stats.get('tracks', 0)}</span>
+    <span class="chip {'err' if bad else 'ok'}">DRC 违规 {drc.get('violations', 0)}</span>
+    <span class="chip {'err' if bad else 'ok'}">未连通 {drc.get('unconnected', 0)}</span>
+    <a href="pcb/pcb.kicad_pcb">下载 .kicad_pcb</a>
+  </div>
+  <div class="grid" style="margin-top:10px">
+    <div><img src="pcb/pcb3d.png" alt="PCB 3D" style="width:100%;border-radius:8px"></div>
+    <div><img src="pcb/pcb.png" alt="PCB 布线" style="width:100%;border-radius:8px"></div>
+  </div>
+  {rows}
+</div>
+
+"""
+
+
 def _problem_card(report: dict) -> str:
     items = report.get("problem_summary")
     if not items:
@@ -234,6 +268,8 @@ def render_preview(report: dict, svg_text: str = "") -> str:
 
 <h2>原理图</h2>
 <div class="sch">{svg_text or '<p class="muted" style="padding:20px">尚无渲染图</p>'}</div>
+
+{_pcb_section(report.get('pcb'))}
 
 <h2>设计规格</h2>
 <div class="grid">

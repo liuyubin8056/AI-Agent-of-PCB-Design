@@ -291,6 +291,15 @@ def build_pcb(
             result["preview"] = str(png)
         except Exception as exc:  # pragma: no cover
             result["preview_error"] = str(exc)
+    png3d = workdir / "pcb3d.png"
+    _run(
+        [cli, "pcb", "render", "--width", "1400", "--height", "900",
+         "-o", png3d, board_path],
+        workdir / "pcb_render.log",
+    )
+    if png3d.exists():
+        result["preview3d"] = str(png3d)
+
     return result
 
 

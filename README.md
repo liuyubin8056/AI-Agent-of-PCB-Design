@@ -175,7 +175,7 @@ PYTHONPATH=src python -m nl2board.cli run "用基础门电路电路芯片搭建�
 | `20261204-204804` | 计划和网表审查通过，发射器报 `R3:1` 与 `J2:2` 在 `(63.5, 101.6)` 冲突 | 这是连接器 pin-stub 终点与另一 pin 的坐标重叠，可通过调整 stub 解决；旧流程在 stub 分离前先拒绝。现先分离不同网络的 stub，再做硬冲突检查。 |
 | `20261204-205637` | 完整流程结束并生成原理图 | 15 个元件、11 个网络；计划通过，Classic 候选胜出，ERC 0 error、网表 0 mismatch、几何分析 0 issue。最终状态为 `warning`，限制见下方。 |
 
-### 2.3 PCB 阶段基线（2026-12-05）
+### 2.3 PCB 阶段基线（2026-12-05，已验证页面展示）
 
 | 用例 | 封装/网 | 走线 | DRC violations | error | unconnected | 3D 预览 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -371,6 +371,23 @@ PYTHONPATH=src python -m nl2board.cli web --port 8765
 | `src/nl2board/runstore.py` + `src/nl2board/html.py` | 运行目录与报告渲染 | `RunStore`、`render_preview()` |
 
 ---
+
+## 4.6 跨块通道分配（2026-12-05）
+
+跨功能块的网不再绕到图顶，而是走**列间竖直 lane**：
+
+1. `_channel_xs()` 取相邻功能框之间的空隙中点（宽 ≥5.08mm，对齐 1.27mm 栅格）；
+2. 每个跨块网按 `水平 → 列间竖直 → 水平` 生成候选，按「绕行长度 + 交叉数×40」选最优 lane；
+3. 同一 lane 上记录占用区间（2.54mm 内视为同一 lane、重叠需间隔 ≥2mm）；
+4. 网排序改为「电源 → 跨块 → 块内」，让 lane 先占位，块内短线后避让。
+
+555 实测：线长 923→724mm（−22%）、网络标签仍为 0、ERC 0。
+
+## 4.7 PCB 阶段在页面里的工作流（2026-12-05）
+
+- 生成区新增「同时生成 PCB」勾选（默认开），请求体带 `pcb: true`；后端 `pipeline.Options.pcb` 控制是否在 `[4c/6]` 执行 PCB 阶段。
+- 原理图完成 → 封装映射（KiCad 库真实封装）→ 逐行布局 → 0.5mm 网格 A* 双层布线 → `kicad-cli pcb drc` → `pcb/pcb.png`、`pcb/pcb3d.png`、`pcb/pcb.kicad_pcb`。
+- 结果卡与 `preview.html` 都有「PCB 阶段」区块：封装数 / 网数 / 走线数 / DRC 违规 / 未连通，附 3D 与布线预览图、`.kicad_pcb` 下载与 DRC 明细。
 
 ## 5. 已解决的问题（症状 → 根因 → 修法）
 

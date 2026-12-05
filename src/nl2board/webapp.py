@@ -37,6 +37,7 @@ def _new_job(
     parent_run: str | None,
     instruction: str | None,
     session_id: str | None = None,
+    pcb: bool = True,
 ) -> str:
     session_context = ""
     reference_files: list[dict] = []
@@ -75,6 +76,7 @@ def _new_job(
             "parent_run": parent_run,
             "instruction": instruction,
             "session_id": session_id,
+            "pcb": pcb,
             "log": [],
             "events": [],
             "report": None,
@@ -83,7 +85,7 @@ def _new_job(
         }
     thread = threading.Thread(
         target=_run_job,
-        args=(job_id, prompt, parent_run, instruction, session_id, session_context, reference_files),
+        args=(job_id, prompt, parent_run, instruction, session_id, session_context, reference_files, pcb),
         daemon=True,
     )
     thread.start()
@@ -119,6 +121,7 @@ def _run_job(
     session_id: str | None,
     session_context: str,
     reference_files: list[dict],
+    pcb: bool = True,
 ) -> None:
     with _JOBS_LOCK:
         job = _JOBS[job_id]
@@ -135,6 +138,7 @@ def _run_job(
                 session_id=session_id,
                 session_context=session_context,
                 reference_files=reference_files,
+                pcb=bool(pcb),
             )
             if parent_run:
                 seed = _load_seed(parent_run)
@@ -495,7 +499,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(400, {"error": "prompt is empty"})
                     return
                 try:
-                    job_id = _new_job(prompt, None, None, session_id)
+                    job_id = _new_job(
+                        prompt, None, None, session_id, pcb=bool(body.get("pcb", True))
+                    )
                 except SessionError as exc:
                     code = 404 if "not found" in str(exc) else 400
                     self._json(code, {"error": str(exc)})
@@ -507,7 +513,9 @@ class Handler(BaseHTTPRequestHandler):
             if not prompt:
                 self._json(400, {"error": "prompt is empty"})
                 return
-            job_id = _new_job(prompt, None, None)
+            job_id = _new_job(
+                prompt, None, None, pcb=bool(body.get("pcb", True))
+            )
             self._json(200, {"job_id": job_id})
             return
         if path == "/api/modify":
@@ -530,7 +538,13 @@ class Handler(BaseHTTPRequestHandler):
                 + instruction
             )
             try:
-                job_id = _new_job(prompt, run_id, instruction, session_id)
+                job_id = _new_job(
+                    prompt,
+                    run_id,
+                    instruction,
+                    session_id,
+                    pcb=bool(body.get("pcb", True)),
+                )
             except SessionError as exc:
                 code = 404 if "not found" in str(exc) else 400
                 self._json(code, {"error": str(exc)})

@@ -152,6 +152,10 @@
   .issue .fix { color: var(--muted); }
   .problem-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0 14px; }
   .problem-head { font-weight: 600; margin-bottom: 6px; }
+  .pcb-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 14px 0; }
+  .pcb-images { display: flex; gap: 10px; flex-wrap: wrap; }
+  .pcb-images figure { flex: 1 1 320px; margin: 0; }
+  .pcb-images img { width: 100%; border-radius: 8px; background: #0b0f14; }
 
   .trace-item { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 6px; }
   .trace-item.stage { border-color: #2f6f96; }
@@ -268,6 +272,9 @@
       <textarea id="prompt" placeholder="例如：用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%"></textarea>
       <div class="row">
         <button class="primary" id="generate">生成电路</button>
+        <label class="hint" style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="pcbToggle" checked /> 同时生成 PCB（封装 / 布局 / 布线 / DRC）
+        </label>
         <span class="hint" id="runHint">Ctrl + Enter 快速生成</span>
       </div>
       <div class="row">
@@ -656,6 +663,31 @@ function renderProblems(report) {
     "</div>").join("");
 }
 
+function renderPcb(report) {
+  const pcb = report.pcb;
+  if (!pcb || !pcb.built) return "";
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/pcb/";
+  const drc = pcb.drc || {};
+  const stats = pcb.stats || {};
+  const bad = (drc.errors || 0) > 0;
+  return '<div class="pcb-card">' +
+    '<div class="problem-head">PCB 阶段 <span class="muted">封装 / 布局 / 布线 / DRC</span></div>' +
+    '<div class="chips">' +
+      '<span class="chip">封装 ' + (pcb.footprints || 0) + '</span>' +
+      '<span class="chip">网 ' + (pcb.nets || 0) + '</span>' +
+      '<span class="chip">走线 ' + (stats.tracks || 0) + '</span>' +
+      '<span class="chip ' + (bad ? "bad" : "ok") + '">DRC 违规 ' + (drc.violations || 0) + '</span>' +
+      '<span class="chip ' + (bad ? "bad" : "ok") + '">未连 ' + (drc.unconnected || 0) + '</span>' +
+    '</div>' +
+    '<div class="pcb-images">' +
+      '<figure><img src="' + base + 'pcb3d.png" alt="PCB 3D 预览" loading="lazy" /></figure>' +
+      '<figure><img src="' + base + 'pcb.png" alt="PCB 布线预览" loading="lazy" /></figure>' +
+    '</div>' +
+    '<div class="actions"><a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
+      '<a href="' + base + 'pcb_drc.json" target="_blank">DRC 明细</a></div>' +
+  '</div>';
+}
+
 function renderResult(report) {
   const base = "/run/" + encodeURIComponent(report.run_id) + "/";
   const ir = report.ir || {};
@@ -708,7 +740,7 @@ function renderResult(report) {
         '<details class="block"><summary>元件清单</summary><table class="kv">' + componentRows + '</table></details>' +
         '<details class="block"><summary>网络连接</summary><table class="kv">' + netRows + '</table></details>' +
       '</div>' +
-    '</div>';
+    '</div>' + renderPcb(report);
 
   const openButton = $("resultCard").querySelector("[data-open-sch]");
   if (openButton) {
@@ -803,7 +835,7 @@ async function startRun() {
   $("progressCard").hidden = false;
   $("progressText").textContent = "排队中…";
   setBusy(true);
-  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", { prompt });
+  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", { prompt, pcb: $("pcbToggle").checked });
   if (created.error || !created.job_id) {
     setBusy(false);
     state.running = false;
@@ -824,6 +856,7 @@ async function startModify() {
   $("progressText").textContent = "应用修改…";
   setBusy(true);
   const created = await api("/api/modify", {
+    pcb: $("pcbToggle").checked,
     run_id: state.run.run_id,
     instruction: instruction,
     session_id: state.session ? state.session.id : null,

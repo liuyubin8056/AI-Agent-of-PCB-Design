@@ -126,6 +126,8 @@ class SchematicEmitter:
         self._bands = []
         placements = placer.place()
         self._bands = list(getattr(placer, "bands", []) or [])
+        self._lane_used: dict[float, list[tuple[float, float, float]]] = {}
+        self._wire_segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
         counter = {"#PWR": 0, "#FLG": 0}
         locations: dict[str, Loc] = {}
         pin_locations: list[tuple[str, Loc]] = []
@@ -240,9 +242,18 @@ class SchematicEmitter:
         flagged: set[str] = set()
         stats = {"wires": 0, "junctions": 0, "labels": 0}
 
-        ordered_nets = sorted(
-            ir.nets, key=lambda n: 0 if self._is_power_net(n.name, n.cls) else 1
-        )
+        def _net_rank(net) -> int:
+            if self._is_power_net(net.name, net.cls):
+                return 0
+            bands = {
+                self._band_of((locations[t].ex, locations[t].ey))
+                for t in net.pins
+                if t in locations
+            }
+            bands.discard(None)
+            return 1 if len(bands) > 1 else 2
+
+        ordered_nets = sorted(ir.nets, key=_net_rank)
         for net in ordered_nets:
             resolved = [locations[t] for t in net.pins if t in locations]
             if not resolved:
@@ -661,6 +672,117 @@ class SchematicEmitter:
         channels.append(ordered[-1][4] + 7.62)
         return channels
 
+    def _band_of(self, point: tuple[float, float]) -> str | None:
+        for name, x1, y1, x2, y2 in self._bands:
+            if x1 - 5.0 <= point[0] <= x2 + 5.0 and y1 - 5.0 <= point[1] <= y2 + 5.0:
+                return name
+        return None
+
+    def _channel_xs(self) -> list[float]:
+        """Vertical lanes in the gaps between side-by-side functional blocks."""
+        bands = getattr(self, "_bands", [])
+        if not bands:
+            return []
+        spans = sorted((b[1], b[3]) for b in bands)
+        lanes: list[float] = []
+        for (_, right), (left, _) in zip(spans, spans[1:]):
+            if left - right >= 5.08:
+                lanes.append(round((left + right) / 2.0 / 1.27) * 1.27)
+        if not lanes:
+            for base in (bands[0][1] - 7.62, bands[-1][3] + 7.62):
+                lanes.append(round(base / 1.27) * 1.27)
+        return sorted(set(lanes))
+
+    def _lane_clear(self, x: float, y1: float, y2: float) -> bool:
+        lo, hi = sorted((y1, y2))
+        for used_x, items in self._lane_used.items():
+            if abs(used_x - x) >= 2.54:
+                continue
+            for ulo, uhi in items:
+                if lo < uhi + 2.0 and ulo < hi + 2.0:
+                    return False
+        return True
+
+    def _use_lane(self, x: float, y1: float, y2: float) -> None:
+        self._lane_used.setdefault(x, []).append(tuple(sorted((y1, y2))))
+
+    def _channel_route(self, a, b):
+        """Allocate a vertical lane between functional columns (H-V-H)."""
+        if not self._bands:
+            return None
+        (ax, ay), (bx, by) = a, b
+        best = None
+        for base in self._channel_xs():
+            for offset in (0.0, 2.54, -2.54, 5.08, -5.08):
+                lane_x = base + offset
+                if lane_x < 15.0 or lane_x > 405.0:
+                    continue
+                if not self._lane_clear(lane_x, ay, by):
+                    continue
+                path = [(ax, ay), (lane_x, ay), (lane_x, by), (bx, by)]
+                if not self._path_clear(path):
+                    continue
+                cross = self._path_crossings(path)
+                cost = (
+                    abs(ax - lane_x)
+                    + abs(bx - lane_x)
+                    + abs(ay - by)
+                    + abs(offset) * 3.0
+                    + cross * 40.0
+                )
+                if best is None or cost < best[0]:
+                    best = (cost, lane_x, path)
+            if best:
+                break
+        if best is None:
+            return None
+        _cost, lane_x, path = best
+        self._use_lane(lane_x, ay, by)
+        router = getattr(self, "_router", None)
+        if router is not None:
+            router.mark(lane_x, min(ay, by), lane_x, max(ay, by))
+        return path
+
+    def _path_crossings(self, path) -> int:
+        count = 0
+        for (ax, ay), (bx, by) in zip(path, path[1:]):
+            horizontal = abs(ay - by) < 1e-6
+            for (cx, cy), (dx, dy) in self._wire_segments:
+                other_h = abs(cy - dy) < 1e-6
+                if horizontal == other_h:
+                    continue
+                if horizontal:
+                    hx1, hx2, hy = sorted((ax, bx)) + [ay]
+                    vx = cx
+                    vy1, vy2 = sorted((cy, dy))
+                    if hx1 < vx < hx2 and vy1 < hy < vy2:
+                        count += 1
+                else:
+                    vy1, vy2, vx = sorted((ay, by)) + [ax]
+                    hy = cy
+                    hx1, hx2 = sorted((cx, dx))
+                    if vy1 < hy < vy2 and hx1 < vx < hx2:
+                        count += 1
+        return count
+
+    def _remember(self, paths) -> None:
+        for path in paths:
+            self._wire_segments.extend(zip(path, path[1:]))
+
+    def _path_clear(self, path) -> bool:
+        for (px1, py1), (px2, py2) in zip(path, path[1:]):
+            lo_x, hi_x = sorted((px1, px2))
+            lo_y, hi_y = sorted((py1, py2))
+            for rect in self._bodies:
+                if (
+                    rect.x1 - 1.27 < hi_x
+                    and lo_x < rect.x2 + 1.27
+                    and rect.y1 - 1.27 < hi_y
+                    and lo_y < rect.y2 + 1.27
+                ):
+                    return False
+        return True
+
     def _detour_path(self, a, b):
         """Route between functional blocks through the free channel between them."""
         (ax, ay), (bx, by) = a, b
@@ -683,17 +805,30 @@ class SchematicEmitter:
         return best[1] if best else None
 
     def _route_net(self, router: Router, resolved: list[Loc]) -> list[list[tuple[float, float]]] | None:
+        self._router = router
         points = [(loc.ex, loc.ey) for loc in resolved]
         router.begin_net()
         if len(points) == 1:
             return None
         if len(points) == 2:
-            path = router.route(points[0], points[1])
+            band_a = self._band_of(points[0])
+            band_b = self._band_of(points[1])
+            path = None
+            cross_block = bool(band_a and band_b and band_a != band_b)
+            if cross_block:
+                path = self._channel_route(points[0], points[1])
+                if path is None:
+                    path = self._detour_path(points[0], points[1])
+            if path is None:
+                path = router.route(points[0], points[1])
             if path is None:
                 path = self._detour_path(points[0], points[1])
             if path is None:
                 path = self._l_path(points[0], points[1], self._obstacles)
-            return [path] if path else None
+            if path:
+                self._remember([path])
+                return [path]
+            return None
 
         # Star routing around a trunk point: the pin nearest the centroid is the
         # anchor and every other pin is routed to it.
@@ -708,6 +843,7 @@ class SchematicEmitter:
             if path is None:
                 return None
             paths.append(path)
+        self._remember(paths)
         return paths
 
     @staticmethod
