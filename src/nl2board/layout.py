@@ -663,7 +663,7 @@ class Placer:
 
     # -------------------------------------------------------------------- place
     def place(self) -> dict[str, Placement]:
-        comps = list(self.ir.components)
+        comps = self._intent_order(list(self.ir.components))
         if not comps:
             return {}
         signal = self._signal_nets()
@@ -696,7 +696,7 @@ class Placer:
                 )
                 for c in comps
             }
-            return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
+            return self._finish(place, rotations)
 
         place[hub.key] = (centre_x, centre_y)
 
@@ -749,7 +749,7 @@ class Placer:
             for c in comps:
                 if c.ref.upper().startswith("J"):
                     rotations[c.key] = 0
-            return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
+            return self._finish(place, rotations)
 
         small = len(comps) <= 3
         min_gap = 30.48 if small else 38.1
@@ -877,6 +877,151 @@ class Placer:
             rotations[comp.key] = self._forced_rot.get(
                 comp.key, 0 if comp.ref.upper().startswith("J") else self._best_rotation(comp, place, signal)
             )
+        return self._finish(place, rotations)
+
+    # --------------------------------------------------------- intent helpers
+    def _intent_order(self, comps):
+        """Sort components so blocks follow the model's declared order."""
+        intent = self.ir.layout
+        if not intent.blocks:
+            return comps
+        ranks = {b.name: (b.order or 999, i) for i, b in enumerate(intent.blocks)}
+
+        def rank(comp):
+            name = comp.block or ""
+            return ranks.get(name, (999, 999))
+
+        return sorted(comps, key=lambda c: (rank(c), c.key))
+
+    def _ref_keys(self, ref: str) -> list[str]:
+        return [c.key for c in self.ir.components if c.ref == ref]
+
+    def _union_bbox(self, keys, place):
+        boxes = []
+        for c in self.ir.components:
+            if c.key in keys:
+                box = self._bbox(c, place)
+                if box:
+                    boxes.append(box)
+        if not boxes:
+            return None
+        return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+    def _blocked(self, key: str, spot, place, rotations) -> bool:
+        """Rough overlap test against every other placed symbol."""
+        comp = next((c for c in self.ir.components if c.key == key), None)
+        if comp is None:
+            return False
+        test = dict(place)
+        test[key] = spot
+        box = self._bbox(comp, test)
+        if not box:
+            return False
+        if not (10.0 <= box[0] and box[2] <= 287.0 and 10.0 <= box[1] and box[3] <= 200.0):
+            return True
+        for other in self.ir.components:
+            if other.key == key or other.key not in place:
+                continue
+            ob = self._bbox(other, place)
+            if not ob:
+                continue
+            if box[0] < ob[2] + 2.0 and box[2] + 2.0 > ob[0] and box[1] < ob[3] + 2.0 and box[3] + 2.0 > ob[1]:
+                return True
+        return False
+
+    def _finish(self, place, rotations):
+        """Apply route-B layout hints after the deterministic placement.
+
+        Hints are soft unless they are inherently positional (edge/fixed).
+        Every dropped or unsatisfied hint becomes a warning, never a failed run.
+        """
+        intent = self.ir.layout
+        rotations = dict(rotations)
+
+        for c in intent.constraints:
+            kind = type(c).__name__
+            if kind == "FixedHint":
+                keys = self._ref_keys(c.ref)
+                if not keys:
+                    intent.warnings.append(f"fixed {c.ref}: unknown component")
+                    continue
+                for key in keys:
+                    place[key] = (c.x, c.y)
+                    rotations[key] = c.rot
+            elif kind == "EdgeHint":
+                keys = self._ref_keys(c.ref)
+                if not keys:
+                    intent.warnings.append(f"edge {c.ref}: unknown component")
+                    continue
+                box = self._union_bbox(keys, place)
+                if box is None:
+                    continue
+                dx = dy = 0.0
+                if c.side == "left":
+                    dx = 18.0 - box[0]
+                elif c.side == "right":
+                    dx = 279.0 - box[2]
+                elif c.side == "top":
+                    dy = 18.0 - box[1]
+                elif c.side == "bottom":
+                    dy = 192.0 - box[3]
+                moved = True
+                for key in keys:
+                    x, y = place[key]
+                    if self._blocked(key, (x + dx, y + dy), place, rotations):
+                        moved = False
+                        break
+                if moved:
+                    for key in keys:
+                        x, y = place[key]
+                        place[key] = (x + dx, y + dy)
+                else:
+                    intent.warnings.append(f"edge {c.ref}: no room at {c.side}, kept in place")
+            elif kind == "KeepoutHint":
+                box = (c.x, c.y, c.x + c.w, c.y + c.h)
+                for comp in self.ir.components:
+                    b = self._bbox(comp, place)
+                    if not b or not (b[0] < box[2] and b[2] > box[0] and b[1] < box[3] and b[3] > box[1]):
+                        continue
+                    moved = False
+                    for dy in (c.h + 6.0, -(c.h + 6.0)):
+                        for dx in (0.0, c.w + 6.0, -(c.w + 6.0)):
+                            x, y = place[comp.key]
+                            cand = (x + dx, y + dy)
+                            if not self._blocked(comp.key, cand, place, rotations):
+                                place[comp.key] = cand
+                                moved = True
+                                break
+                        if moved:
+                            break
+                    if not moved:
+                        intent.warnings.append(
+                            f"keepout: no room for {comp.ref}; kept in place")
+            elif kind == "NearHint":
+                a_keys, b_keys = self._ref_keys(c.a), self._ref_keys(c.b)
+                if not a_keys or not b_keys:
+                    intent.warnings.append(f"near {c.a}/{c.b}: unknown component")
+                    continue
+                ax = sum(place[k][0] for k in a_keys) / len(a_keys)
+                ay = sum(place[k][1] for k in a_keys) / len(a_keys)
+                bx = sum(place[k][0] for k in b_keys) / len(b_keys)
+                by = sum(place[k][1] for k in b_keys) / len(b_keys)
+                if ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 <= c.max_mm:
+                    continue
+                moved = False
+                for dx, dy in ((c.max_mm * 0.75, 0.0), (-c.max_mm * 0.75, 0.0),
+                               (0.0, c.max_mm * 0.75), (0.0, -c.max_mm * 0.75)):
+                    cand = (ax + dx, ay + dy)
+                    if all(not self._blocked(k, cand, place, rotations) for k in b_keys):
+                        for k in b_keys:
+                            place[k] = cand
+                        moved = True
+                        break
+                if not moved:
+                    intent.warnings.append(
+                        f"near {c.a}/{c.b}: could not reach {c.max_mm}mm without overlap")
+
         return {key: Placement(*pos, rotations.get(key, 0)) for key, pos in place.items()}
 
     def _cluster_order(self, comps) -> list[str]:

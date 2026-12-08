@@ -1043,6 +1043,19 @@ def _pcb_section(report: dict) -> str:
         )
         coverage_html = '<div class="row" style="margin-top:12px">' + chips + "</div>"
 
+    intent_failures = [str(item) for item in _arr(gate.get("intent_failures")) if item]
+    intent_html = ""
+    if intent_failures:
+        intent_html = (
+            '<div class="card" style="margin-top:14px">'
+            '<h3 style="margin:0 0 8px">布局/布线意图未满足</h3>'
+            '<p class="sub">模型给出的约束无法在保持 DRC 合法的前提下全部满足；'
+            '下面这些条目已回退到代码默认布局，不影响其余结果。</p>'
+            '<ul class="strengths">'
+            + "".join("<li>" + _e(item) + "</li>" for item in intent_failures)
+            + "</ul></div>"
+        )
+
     score_text = "—" if score is None else _e(_num(score, "", 0))
     return (
         "<h2>PCB 深度审查</h2>"
@@ -1058,6 +1071,7 @@ def _pcb_section(report: dict) -> str:
         "</div>"
         '<div class="metric-grid">' + "".join(metric_cells) + "</div>"
         + coverage_html
+        + intent_html
         + _audit_nets_table(audit.get("nets"))
         + _findings_html(audit.get("findings"))
         + strengths_html

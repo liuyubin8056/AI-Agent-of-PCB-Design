@@ -1468,6 +1468,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "visual_notes": visual_notes,
         "visual_reviews": visual_reviews,
         "visual_adoptions": visual_adoptions,
+        "intent_failures": list((pcb_result or {}).get("intent_failures") or []),
     }
     pcb_audit_diags: list[dict] = []
     if pcb_audit:
@@ -1506,6 +1507,8 @@ def run(prompt: str, options: Options | None = None) -> dict:
             "drc_errors": pcb_drc.get("errors"),
             "unconnected": pcb_drc.get("unconnected"),
             "footprints": (pcb_result or {}).get("footprints"),
+            "intent": design.ir.layout.to_dict(),
+            "intent_failures": gate["intent_failures"],
             "audit_verdict": ((pcb_audit or {}).get("summary") or {}).get("verdict")
             or (pcb_audit or {}).get("verdict"),
         },

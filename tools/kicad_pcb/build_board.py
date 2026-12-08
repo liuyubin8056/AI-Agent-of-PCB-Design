@@ -275,6 +275,13 @@ class Board:
             str(name): float(width)
             for name, width in (plan.get("power_widths") or {}).items()
         }
+        self.layout = plan.get("layout") or {}
+        self.net_hints = {
+            str(h.get("name")): h
+            for h in (self.layout.get("nets") or {}).values()
+            if isinstance(h, dict) and h.get("name")
+        }
+        self.intent_failures: list[str] = []
         # Fine-pitch parts (USB-C at 0.5 mm, QFN at 0.5 mm) have a 0.25 mm
         # mask web; the stock 0.25 mm minimum web reports every adjacent pad
         # pair as a solder-mask bridge even though the part is manufacturable.
@@ -397,6 +404,13 @@ class Board:
         groups = self.plan.get("groups") or [
             {"name": "main", "refs": list(self.footprints)}
         ]
+        order = {
+            str(b.get("name")): int(b.get("order") or 0)
+            for b in (self.layout.get("blocks") or [])
+            if isinstance(b, dict) and b.get("name")
+        }
+        if order:
+            groups = sorted(groups, key=lambda g: order.get(str(g.get("name")), 999))
         cursor_y = self.origin[1]
         max_x = self.origin[0]
         max_y = self.origin[1]
@@ -445,12 +459,152 @@ class Board:
                 left2, top2, right2, bottom2 = self._bbox(fp)
                 max_y = max(max_y, bottom2)
             cursor_y = row_max_y + gap_y
-        self.content = (
-            self.origin[0] - margin,
-            self.origin[1] - margin,
-            max_x + margin,
-            max_y + margin,
-        )
+        self._apply_placement_intent()
+        self._collect_pads()
+        xs, ys, xe, ye = [], [], [], []
+        for fp in self.footprints.values():
+            left, top, right, bottom = self._bbox(fp)
+            xs.append(left)
+            ys.append(top)
+            xe.append(right)
+            ye.append(bottom)
+        if xs:
+            self.content = (min(xs) - margin, min(ys) - margin,
+                            max(xe) + margin, max(ye) + margin)
+        else:
+            self.content = (
+                self.origin[0] - margin,
+                self.origin[1] - margin,
+                max_x + margin,
+                max_y + margin,
+            )
+
+    def _snapshot_positions(self) -> dict:
+        return {
+            ref: (fp.GetPosition().x, fp.GetPosition().y, fp.GetOrientationDegrees())
+            for ref, fp in self.footprints.items()
+        }
+
+    def _restore_positions(self, snap: dict) -> None:
+        for ref, (x, y, rot) in snap.items():
+            fp = self.footprints.get(ref)
+            if fp is not None:
+                fp.SetPosition(pcbnew.VECTOR2I(x, y))
+                fp.SetOrientationDegrees(rot)
+
+    def _overlap_pairs(self) -> int:
+        boxes = [(ref, self._bbox(fp)) for ref, fp in self.footprints.items()]
+        count = 0
+        for i, (ra, a) in enumerate(boxes):
+            for rb, b in boxes[i + 1:]:
+                if a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]:
+                    count += 1
+        return count
+
+    def _apply_placement_intent(self) -> None:
+        """Apply route-B placement intent after the deterministic row layout.
+
+        Every hint is advisory: a move that creates a new courtyard overlap is
+        rolled back and recorded, so a bad hint can never make the board worse.
+        """
+        for c in self.layout.get("constraints") or []:
+            if not isinstance(c, dict):
+                continue
+            kind = str(c.get("type", "")).lower()
+            before = self._snapshot_positions()
+            bad_before = self._overlap_pairs()
+            if kind == "fixed":
+                fp = self.footprints.get(str(c.get("ref")))
+                if fp is None:
+                    self.intent_failures.append(f"fixed {c.get('ref')}: unknown component")
+                    continue
+                fp.SetPosition(pcbnew.VECTOR2I(_mm(float(c.get("x", 0))), _mm(float(c.get("y", 0)))))
+                fp.SetOrientationDegrees(int(c.get("rot", 0) or 0))
+            elif kind == "edge":
+                ref = str(c.get("ref"))
+                fp = self.footprints.get(ref)
+                if fp is None:
+                    self.intent_failures.append(f"edge {ref}: unknown component")
+                    continue
+                # Moving a routed connector after placement changes every pad
+                # escape and can short a neighbouring net.  Keep the hint for
+                # the schematic sheet; on the PCB it is opt-in only.
+                if not os.environ.get("NL2BOARD_ALLOW_PCB_EDGE"):
+                    self.intent_failures.append(
+                        f"edge {ref}: skipped on PCB (set NL2BOARD_ALLOW_PCB_EDGE=1 to force)")
+                    continue
+                side = str(c.get("side", "left"))
+                left, top, right, bottom = self._bbox(fp)
+                x, y = _to_mm(fp.GetPosition().x), _to_mm(fp.GetPosition().y)
+                boxes = self._all_bboxes()
+                if side == "left":
+                    x += max(0.0, 8.0 - left)
+                elif side == "right":
+                    target = (max((b[2] for b in boxes), default=right) + 8.0)
+                    x += target - right
+                elif side == "top":
+                    y += max(0.0, 8.0 - top)
+                elif side == "bottom":
+                    target = (max((b[3] for b in boxes), default=bottom) + 8.0)
+                    y += target - bottom
+                fp.SetPosition(pcbnew.VECTOR2I(_mm(x), _mm(y)))
+            elif kind == "keepout":
+                box = (float(c.get("x", 0)), float(c.get("y", 0)),
+                       float(c.get("x", 0)) + float(c.get("w", 0)),
+                       float(c.get("y", 0)) + float(c.get("h", 0)))
+                for ref, fp in self.footprints.items():
+                    b = self._bbox(fp)
+                    if not (b[0] < box[2] and b[2] > box[0] and b[1] < box[3] and b[3] > box[1]):
+                        continue
+                    moved = False
+                    for dy in (box[3] - box[1] + 4.0, -(box[3] - box[1] + 4.0)):
+                        for dx in (0.0, box[2] - box[0] + 4.0, -(box[2] - box[0] + 4.0)):
+                            nx, ny = b[0] + dx, b[1] + dy
+                            if nx < 2.0 or ny < 2.0:
+                                continue
+                            pos = fp.GetPosition()
+                            fp.SetPosition(pcbnew.VECTOR2I(pos.x + _mm(dx), pos.y + _mm(dy)))
+                            moved = True
+                            break
+                        if moved:
+                            break
+                    if not moved:
+                        self.intent_failures.append(f"keepout: no room for {ref}")
+            elif kind == "near":
+                a = self.footprints.get(str(c.get("a")))
+                b = self.footprints.get(str(c.get("b")))
+                if a is None or b is None:
+                    self.intent_failures.append(f"near {c.get('a')}/{c.get('b')}: unknown component")
+                    continue
+                max_mm = float(c.get("max_mm", 10.0))
+                ax, ay = _to_mm(a.GetPosition().x), _to_mm(a.GetPosition().y)
+                bx, by = _to_mm(b.GetPosition().x), _to_mm(b.GetPosition().y)
+                if ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 <= max_mm:
+                    continue
+                fp = b
+                moved = False
+                for dx, dy in ((max_mm * 0.75, 0.0), (-max_mm * 0.75, 0.0),
+                               (0.0, max_mm * 0.75), (0.0, -max_mm * 0.75)):
+                    nx, ny = ax + dx, ay + dy
+                    if nx < 4.0 or ny < 4.0:
+                        continue
+                    pos = fp.GetPosition()
+                    fp.SetPosition(pcbnew.VECTOR2I(_mm(nx), _mm(ny)))
+                    moved = True
+                    break
+                if not moved:
+                    self.intent_failures.append(
+                        f"near {c.get('a')}/{c.get('b')}: no room within {max_mm}mm")
+            else:
+                self.intent_failures.append(f"{kind}: unsupported constraint")
+            if self._overlap_pairs() > bad_before:
+                self._restore_positions(before)
+                self.intent_failures.append(f"{kind}: reverted (would overlap a neighbour)")
+
+    def _all_bboxes(self):
+        if not self.footprints:
+            return []
+        return [self._bbox(fp) for fp in self.footprints.values()]
 
     def _nudge_config_parts(self) -> None:
         """Pull two-pin config parts next to the IC pins they set.
@@ -757,6 +911,16 @@ class Board:
         x1, y1, x2, y2 = self.content
         grid = GridRouter((x1 - 1.0, y1 - 1.0, x2 + 1.0, y2 + 1.0))
         self.grid_router = grid
+        for c in self.layout.get("constraints") or []:
+            if isinstance(c, dict) and str(c.get("type", "")).lower() == "keepout":
+                try:
+                    grid.block_box(
+                        (float(c["x"]), float(c["y"]),
+                         float(c["x"]) + float(c["w"]), float(c["y"]) + float(c["h"])),
+                        (0, 1),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    pass
         # Pads keep every track at (clearance + half of the widest track) away.
         expand = self.CLR + 0.15
         for pad in self.pads:
@@ -1186,6 +1350,11 @@ class Board:
         )
         if end_hint and not start_hint:
             combos = ((0, 1), (1, 1), (0, 0), (1, 0))
+        hint_layer = str(self.net_hints.get(name, {}).get("layer", ""))
+        if hint_layer == "B.Cu":
+            combos = tuple(sorted(combos, key=lambda ab: 0 if 1 in ab else 1))
+        elif hint_layer == "F.Cu":
+            combos = tuple(sorted(combos, key=lambda ab: 0 if 0 in ab else 1))
         for sl, el in combos:
             found = grid.find(ga, gb, sl, el)
             if found:
@@ -1280,7 +1449,12 @@ class Board:
                 for index, name in enumerate(override.split(","))
                 if name.strip()
             }
-        nets.sort(key=lambda e: (priority.get(e["name"], 1), -len(self._pad_points(e["name"]))))
+        first = {
+            name for name, hint in self.net_hints.items() if hint.get("route_first")
+        }
+        nets.sort(key=lambda e: (0 if e["name"] in first else 1,
+                                 priority.get(e["name"], 1),
+                                 -len(self._pad_points(e["name"]))))
         for net_entry in nets:
             name = net_entry["name"]
             points = self._pad_points(name)
@@ -1456,7 +1630,8 @@ class Board:
     def _width(self, net: str) -> float:
         """Copper width: signal 0.15mm, power capped at 0.4mm (4/4mil class)."""
         budget = self.widths.get(net, 0.0)
-        width = budget if budget > 0 else 0.15
+        hint = float(self.net_hints.get(net, {}).get("width_mm", 0.0) or 0.0)
+        width = max(budget, hint) if (budget > 0 or hint > 0) else 0.15
         return max(0.15, min(0.4, width))
 
     def _add_track(
@@ -1539,6 +1714,7 @@ def main(argv: list[str]) -> int:
     stats["ground_vias"] = ground_vias
     stats["stitched_ends"] = stitched
     stats["zones"] = len(board.board.Zones())
+    stats["intent_failures"] = board.intent_failures
     print(json.dumps(stats))
     return 0
 

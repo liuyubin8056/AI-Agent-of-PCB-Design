@@ -536,6 +536,12 @@ Rules:
 - The repaired design must validate again: every component has a known lib_id,
   every net pin exists, power nets are driven, and every non-power net has at
   least two pins.
+- LAYOUT INTENT (optional): you may include ir.layout to guide the deterministic
+  placer/router. Allowed blocks: {"name","order","side"}; constraints:
+  near/edge/keepout/fixed; nets: {"route_first","layer":"F.Cu|B.Cu","width_mm"}.
+  Never output component x/y coordinates or wire paths. Use at most 12 entries,
+  reference only existing refdes/nets, and keep fixed coordinates inside the
+  board. If a layout hint conflicts with an issue, fix the hint or drop it.
 - Output JSON only, no markdown fence.
 """
 

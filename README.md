@@ -260,11 +260,60 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 
 #### 测试与已知环境限制
 
-- `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **113 passed**。
-- 6 failed + 2 errors 均为 `PermissionError: [WinError 5] ...\Temp\dsh-...\api-run-1`（DSH 沙箱不允许写 TMP），不是代码回归；需要完整跑时用 `danger-full-access` 或把 `TMP/TEMP` 指到工作区。
+- `python -m pytest tests -q --basetemp=.pytest-tmp` → **129 passed**（2026-12-08 路线 B 之后；danger-full-access 下运行）。
 - PCB 未布通是当前唯一实质遗留：0.5mm pitch QFN/USB-C 在 2 层板上无逃逸通道，需 4 层、via-in-pad 或人工补线；当前按门禁隐藏板图，不冒充可投产。
 
-### 2.3 已解决的 P0 阻塞
+### 2.3.2 2026-12-08 路线 B：模型给“布局/布线意图”，代码负责几何
+
+大模型不擅长直接给出可靠的坐标与走线路径；让它写 `x/y` 和线段，结果是大量重叠、短路和无法收敛的返工。路线 B 把职责切开：
+
+- **模型只写意图**：功能块顺序、器件靠近/靠边/禁布区/固定位置、哪些网络先布/走哪层/多宽。
+- **代码负责合法性**：编译成硬约束/软代价，由确定性的 placer、Router、DRC 兜底；非法 hint 只记 warning，不让整次运行失败。
+
+`ir.layout` 示例（所有字段可选）：
+
+```json
+{
+  "flow": "left-to-right",
+  "blocks": [
+    {"name": "USB 输入", "order": 1},
+    {"name": "充电管理", "order": 2}
+  ],
+  "constraints": [
+    {"type": "edge", "ref": "J1", "side": "left"},
+    {"type": "near", "a": "C2", "b": "U1", "max_mm": 8},
+    {"type": "keepout", "x": 70, "y": 10, "w": 20, "h": 15},
+    {"type": "fixed", "ref": "R1", "x": 60, "y": 60, "rot": 90}
+  ],
+  "nets": {
+    "VBUS": {"route_first": true, "layer": "F.Cu", "width_mm": 0.4},
+    "+3V3": {"route_first": true, "layer": "B.Cu"}
+  }
+}
+```
+
+| 意图 | 执行位置 | 行为 |
+| --- | --- | --- |
+| `blocks.order` | `layout.Placer._intent_order` / `Board.place` | 按块重排元件组，不改变电气连接 |
+| `fixed` | 原理图 `_finish` / PCB `_apply_placement_intent` | 直接落位；PCB 上与已有器件重叠则整条回退并记 `intent_failures` |
+| `edge` | 原理图 `_finish` / PCB 可选 | 原理图把块移到页边；PCB 默认**跳过**（移动已布线连接器会改变所有焊盘逃逸，实测会短路），需 `NL2BOARD_ALLOW_PCB_EDGE=1` 强制 |
+| `near` | 两处 `_finish` / `_apply_placement_intent` | 超距时把对方移到附近；会重叠则回退并记录 |
+| `keepout` | 原理图 `_finish` / PCB `_build_grid` | 放置时挪开；PCB 布线栅格直接封锁该矩形 |
+| `nets.route_first` | `Board.route` | 提前布该网络，避免被大网堵死 |
+| `nets.layer` | `Board._route_leg` | 优先尝试指定层组合，不硬禁止换层 |
+| `nets.width_mm` | `Board._width` | 与 IPC 电流预算取 max，再夹到 0.15–0.4mm |
+
+**反馈闭环**：`intent_failures` 会出现在 `pcb_result`、`report["gate"]`、`pipeline_info["pcb"]` 和网页“布局/布线意图未满足”卡片中；repair prompt 允许模型改 `layout`，但不允许改坐标/走线。下一轮可据此换一种 hint，而不是盲目重画。
+
+**验证**：
+
+- 新增 `tests/test_layout_intent.py`（9 用例：解析、roundtrip、非法项 warning、fixed 坐标、near 距离、block order、非数字 rot、未知端点）。
+- LED 集成：`fixed R1=(60,60)` + `near D1≤12mm`，KiCad Python 实际构建成功，0 unrouted，`intent_failures=[]`。
+- BQ24295 seed + 4 块顺序 + 2 条 near + 2 条 edge + VBUS/+3V3 优先：18 封装、19 段成功布线、0 unrouted；两条 near 因会重叠被回退、edge 在 PCB 默认跳过，2 处细间距未通仍是 2 层工艺限制，与意图机制无关。
+
+**边界**：意图是“建议 + 可回退”，不是“模型对几何负责”；PCB 的 edge 因布线安全默认关闭。要让 0.5mm pitch QFN 的电源脚真正布通，仍需 4 层、via-in-pad 或人工补线，不能靠 prompt 解决。
+
+### 2.3.3 已解决的 P0 阻塞
 
 LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；多单元 74 系列和多针连接器也覆盖在网表回读测试中。12-04 方波真实生成已通过计划评审、网表回读和 ERC；视觉审查现为建议，不会覆盖确定性失败。当前尚未用真实 LLM 验证网页端的完整交互流程；根因与回归细节见 §6.1。
 
@@ -273,8 +322,8 @@ LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；�
 | 指标 | 数值 |
 | --- | --- |
 | Python 源码 | `src/nl2board/` 35 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
-| 单元测试 | 17 个测试文件、**121 个用例**（collected）；本地 **113 passed**，其余 8 个为沙箱 TMP 权限限制 |
-| 提交 | **33 个**（截至本次 2026-12-08 提交，全部在 `dev`） |
+| 单元测试 | 18 个测试文件、**129 个用例**（collected）；本地 **129 passed** |
+| 提交 | **34 个**（截至 2026-12-08 路线 B 提交，全部在 `dev`） |
 | 运行产物 | `runs/` 下累计 100+ 次运行，可逐次回溯 |
 
 ---

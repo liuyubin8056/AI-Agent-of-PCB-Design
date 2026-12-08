@@ -44,6 +44,17 @@ class FootprintChoiceTest(unittest.TestCase):
         self.assertIsNone(footprint_for(_comp("PWR", "power:GND"), []))
 
 
+class LayoutPlanTest(unittest.TestCase):
+    def test_make_plan_carries_layout_intent(self):
+        data = dict(LED)
+        data["ir"] = dict(LED["ir"])
+        data["ir"]["layout"] = {
+            "nets": {"LED_A": {"route_first": True, "layer": "B.Cu"}},
+        }
+        plan, _ = make_plan(Design.from_dict(data), _libs())
+        self.assertEqual(plan["layout"]["nets"]["LED_A"]["layer"], "B.Cu")
+
+
 class NetPadsTest(unittest.TestCase):
     def test_pin_names_become_numbers(self):
         design = Design.from_dict(LED)

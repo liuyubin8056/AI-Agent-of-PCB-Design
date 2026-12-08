@@ -209,6 +209,9 @@ def make_plan(design: Design, libs: SymbolLibrary) -> tuple[dict, list[str]]:
         "groups": groups,
         "power_widths": power_widths(design),
     }
+    layout = design.ir.layout.to_dict()
+    if layout:
+        plan["layout"] = layout
     return plan, skipped
 
 
@@ -361,6 +364,7 @@ def build_pcb(
         )
     except Exception:
         result["stats"] = {}
+    result["intent_failures"] = list(result["stats"].get("intent_failures") or [])
 
     _write_project_rules(board_path)
     drc_json = workdir / "pcb_drc.json"
