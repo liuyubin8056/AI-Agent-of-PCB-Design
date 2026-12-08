@@ -7,7 +7,7 @@
 > | 交接状态 | 原理图返工门禁已收紧：确定性错误/视觉 error 未清零时不导出、不画 PCB；PCB 增加独立审计+专家评审，未通过时隐藏板图。最新 BQ24295 run 原理图 0 错误，PCB 仍有 2 个网络未布通，详见 §2.3.1 |
 > | 最后更新 | 2026-12-08 |
 > | 分支 / 最新提交 | `dev`；`65ace90` 之后有 2026-12-08 工作树变更；`main` 未读写 |
-> | 验证基线 | `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **113 passed**；另有 6 failed + 2 errors 均为沙箱 `TMP` 权限问题（见 §2.3.1） |
+> | 验证基线 | `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **133 passed**（danger-full-access 下运行） |
 > | 运行环境 | Windows 11 · Python 3.13.7 · KiCad 10.0.7（`F:\KiCard`）· Node 22.19 |
 
 ---
@@ -260,8 +260,23 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 
 #### 测试与已知环境限制
 
-- `python -m pytest tests -q --basetemp=.pytest-tmp` → **129 passed**（2026-12-08 路线 B 之后；danger-full-access 下运行）。
+- `python -m pytest tests -q --basetemp=.pytest-tmp` → **133 passed**（2026-12-08 路线 B 之后；danger-full-access 下运行）。
 - PCB 未布通是当前唯一实质遗留：0.5mm pitch QFN/USB-C 在 2 层板上无逃逸通道，需 4 层、via-in-pad 或人工补线；当前按门禁隐藏板图，不冒充可投产。
+
+### 2.3.3 2026-12-08 修复：修改任务因模型 JSON 信封/多余花括号而整次失败
+
+**现象**：网页“修改任务”在 BQ25895 请求上直接报 `PipelineError: model kept returning empty/invalid JSON`；4 次调用里 1 次 `finish_reason=length`，另外两次设计修复返回的 JSON 分别以 `}},"blocks_used":...}` 结尾、或以 `{"type":"json_object","spec":...}` 开头。
+
+**根因**：模型输出的是完整设计，但（a）复制当前 design 时多写了一个 `}`，把 `blocks_used` 挤到根对象外；（b）把 API 的 `response_format` 信封误当成业务对象写进内容。旧 `repair_json_text` 用“第一个 `{` 到最后一个 `}`”切片，尾随垃圾一起进入 `json.loads`，三次修复全部被判非法。
+
+**修复**：
+
+- `llm.py` 新增 `_balanced_objects()`：用花括号栈提取完整的顶层对象，忽略根对象后的多余 `}`；按“是否含 spec+ir、长度”优先选择设计对象。
+- `llm.py` 新增 `_unwrap_design()`：识别 `{"type":"json_object","spec":...,"ir":...}` 与 `{"design":{...}}` 信封，剥掉外壳；普通 review/plan JSON 不受影响。
+- `prompts.py` 的 `REPAIR_SYSTEM` / `MODIFY_SYSTEM` 明确要求“设计对象必须在顶层，禁止信封、禁止根对象后再写任何键”。
+- 新增 `tests/test_json_repair.py`（4 例）：多余 `}`+根外 `blocks_used`、`type=json_object` 信封、正常设计、review JSON 不被误改。
+
+**回归验证**：用失败 run `20261208-222734` 的真实 trace 回放，两次畸形修复回复都能解析为 29 个元件、18 个网络、`validate` 0 error 的设计；`apply_change` 第一次修复即返回，不再耗尽重试。全量 `pytest` **133 passed**。
 
 ### 2.3.2 2026-12-08 路线 B：模型给“布局/布线意图”，代码负责几何
 
@@ -313,7 +328,7 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 
 **边界**：意图是“建议 + 可回退”，不是“模型对几何负责”；PCB 的 edge 因布线安全默认关闭。要让 0.5mm pitch QFN 的电源脚真正布通，仍需 4 层、via-in-pad 或人工补线，不能靠 prompt 解决。
 
-### 2.3.3 已解决的 P0 阻塞
+### 2.3.4 已解决的 P0 阻塞
 
 LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；多单元 74 系列和多针连接器也覆盖在网表回读测试中。12-04 方波真实生成已通过计划评审、网表回读和 ERC；视觉审查现为建议，不会覆盖确定性失败。当前尚未用真实 LLM 验证网页端的完整交互流程；根因与回归细节见 §6.1。
 
@@ -322,8 +337,8 @@ LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；�
 | 指标 | 数值 |
 | --- | --- |
 | Python 源码 | `src/nl2board/` 35 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
-| 单元测试 | 18 个测试文件、**129 个用例**（collected）；本地 **129 passed** |
-| 提交 | **34 个**（截至 2026-12-08 路线 B 提交，全部在 `dev`） |
+| 单元测试 | 19 个测试文件、**133 个用例**（collected）；本地 **133 passed** |
+| 提交 | **35 个**（截至 2026-12-08 修复提交，全部在 `dev`） |
 | 运行产物 | `runs/` 下累计 100+ 次运行，可逐次回溯 |
 
 ---

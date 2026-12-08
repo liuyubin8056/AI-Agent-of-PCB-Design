@@ -542,6 +542,11 @@ Rules:
   Never output component x/y coordinates or wire paths. Use at most 12 entries,
   reference only existing refdes/nets, and keep fixed coordinates inside the
   board. If a layout hint conflicts with an issue, fix the hint or drop it.
+- Output the design object itself at the TOP LEVEL. Never wrap it in an
+  envelope such as {"type": "json_object"}, never return a function-call
+  wrapper, and never place blocks_used or any other key outside the root
+  object. The first character must be "{" of the design and the last "}" must
+  close the same object.
 - Output JSON only, no markdown fence.
 """
 
@@ -574,6 +579,9 @@ never a diff, never prose. Preserve everything the request does not ask to
 change: keep refdes, lib_id, values and net names stable. Only add/remove parts
 or rewiriing that the request actually implies, then apply the hard rules again
 (series resistor, decoupling, power classes, real pin names).
+
+Output the design object itself at the TOP LEVEL, with no envelope, no
+{"type": "json_object"} wrapper and no keys after the closing brace.
 """
 
 

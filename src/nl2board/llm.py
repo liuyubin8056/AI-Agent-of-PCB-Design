@@ -476,6 +476,54 @@ def _close_truncated(text: str) -> str:
     return repaired
 
 
+def _balanced_objects(text: str) -> list[str]:
+    """Return every balanced top-level ``{...}`` slice in *text*.
+
+    Models sometimes copy the current design and then append an extra ``}`` or
+    move a key outside the root object.  Slicing from the first ``{`` to the
+    last ``}`` then includes the trailing garbage and fails.  Walking the brace
+    stack recovers the first complete object instead.
+    """
+    found: list[str] = []
+    stack: list[int] = []
+    in_string = False
+    escaped = False
+    for index, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == chr(92):
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            stack.append(index)
+        elif ch == "}" and stack:
+            start = stack.pop()
+            if not stack:
+                found.append(text[start : index + 1])
+    return found
+
+
+def _unwrap_design(value: dict) -> dict:
+    """Strip model envelopes such as ``{"type": "json_object", "spec": ...}``."""
+    if not isinstance(value, dict):
+        return value
+    inner = value.get("design")
+    if isinstance(inner, dict):
+        return inner
+    if isinstance(value.get("spec"), dict) and isinstance(value.get("ir"), dict):
+        return {
+            key: value[key]
+            for key in ("spec", "ir", "blocks_used")
+            if key in value
+        }
+    return value
+
+
 def _try_loads(candidate: str) -> dict | None:
     try:
         value = json.loads(candidate)
@@ -493,9 +541,18 @@ def repair_json_text(text: str) -> dict | None:
         for variant in (candidate, _drop_trailing_commas(candidate)):
             if variant not in variants:
                 variants.append(variant)
-    start, end = base.find("{"), base.rfind("}")
-    if start >= 0 and end > start:
-        sliced = base[start : end + 1]
+    objects = _balanced_objects(base)
+    # Prefer the design-shaped/largest root object over a small stray object in
+    # surrounding prose.  A model that appends an extra brace would otherwise
+    # poison the first-to-last-brace slice.
+    objects.sort(
+        key=lambda item: ('"spec"' in item and '"ir"' in item, len(item)),
+        reverse=True,
+    )
+    slices = list(objects)
+    if "{" in base and "}" in base:
+        slices.append(base[base.find("{") : base.rfind("}") + 1])
+    for sliced in slices:
         for candidate in (sliced, _escape_control_chars(sliced)):
             completed = _close_truncated(candidate)
             for variant in (candidate, completed, _drop_trailing_commas(candidate), _drop_trailing_commas(completed)):
@@ -531,7 +588,7 @@ def parse_json_text(text: str) -> dict:
     """
     value = repair_json_text(text)
     if value is not None:
-        return value
+        return _unwrap_design(value)
     base = _strip_fence(str(text))
     raise LLMError("model returned invalid JSON: " + repr(base[:200]))
 
