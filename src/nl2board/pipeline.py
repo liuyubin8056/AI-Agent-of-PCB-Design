@@ -23,11 +23,12 @@ from .prompts import (
     blocks_text,
     build_catalog,
     design_messages,
+    missing_named_parts,
     modify_messages,
     repair_messages,
 )
 from .render import KicadError, KicadTools, pdf_to_png
-from .planner import Plan, PlanReview, generate_plan, review_plan
+from .planner import Plan, PlanError, PlanReview, generate_plan, review_plan
 from .review import ReviewResult, review_netlist, review_visual
 from .runstore import RunStore, new_run_id
 from .schema import Design, IR, Net, SchemaError
@@ -408,6 +409,19 @@ def generate_design(
             continue
         diagnostics = validate(design, libs)
         bad = errors_of(diagnostics)
+        missing = missing_named_parts(prompt, design.ir.components)
+        if missing and attempt < max_repairs:
+            _log("  missing named part(s): " + ", ".join(missing))
+            issue = {
+                "code": "V034",
+                "severity": "error",
+                "target": "design",
+                "message": "request names " + ", ".join(missing)
+                + " but the design has no such component",
+                "hint": "add the named device from the catalog and wire it to power, ground and its bus",
+            }
+            messages = repair_messages(design.to_dict(), [issue], catalog)
+            continue
         if not bad:
             return design, diagnostics, payload
         _log(f"  attempt {attempt}: {len(bad)} validation error(s)")
@@ -557,10 +571,6 @@ def run(prompt: str, options: Options | None = None) -> dict:
         blocks_hint = blocks_text(prompt=model_prompt) if options.mode == "block" else ""
         try:
             plan = generate_plan(client, model_prompt, catalog, blocks_hint)
-            if plan is None:
-                raise PipelineError(
-                    f"Could not produce a valid build plan; design generation stopped (run {run_id})."
-                )
             plan_review = review_plan(client, model_prompt, plan)
             if any(str(i.get("code")) == "P107" for i in plan_review.issues):
                 _log("      计划评审模型无响应，跳过评审继续生成")
@@ -570,8 +580,13 @@ def run(prompt: str, options: Options | None = None) -> dict:
                     detail="plan reviewer returned no content",
                 )
                 plan_review = _soften_plan_review(plan_review)
+        except PlanError as exc:
+            _event("error", "计划阶段失败", detail=str(exc)[:600])
+            raise PipelineError(
+                f"计划阶段失败：{exc}（run {run_id}）"
+            ) from exc
         except LLMError as exc:
-            _event("error", "计划阶段失败", detail=str(exc))
+            _event("error", "计划阶段失败", detail=str(exc)[:600])
             raise PipelineError(
                 "模型返回的 JSON 无法解析（已自动尝试修复围栏、尾逗号、裸换行与截断）："
                 + str(exc)

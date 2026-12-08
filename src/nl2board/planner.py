@@ -19,6 +19,10 @@ from .llm import LLMClient, LLMError, parse_json_text
 from .schema import SchemaError
 
 
+class PlanError(RuntimeError):
+    """The planner could not produce a usable plan (LLM, transport or schema)."""
+
+
 @dataclass
 class PlanPart:
     ref: str
@@ -170,11 +174,15 @@ human reviewer would approve before layout starts:
    inputs/outputs/power). A board with no connector has nothing driving it.
 4. Write the acceptance checks a reviewer should apply (current limiting,
    decoupling, reset, unused inputs tied off, polarity, connector pinout ...).
-5. Implement every requested function exactly once. Do not add parts whose only
+5. Named devices are mandatory: if the request names a part family (ESP32-S3,
+   STM32, OLED, LM75, DS18B20, SHT31, BME280 ...), the plan MUST contain a part
+   with the matching catalog lib_id. A plan that quietly drops the named IC for
+   connectors and passives is wrong even if it is otherwise buildable.
+6. Implement every requested function exactly once. Do not add parts whose only
    purpose is an unrequested extra indicator, second status LED, spare test
    point or duplicate branch - those are the most common source of floating
    wires. Each block must map to a phrase in the request.
-6. List assumptions and the top risks.
+7. List assumptions and the top risks.
 
 Be specific and compact. Return JSON only:
 {"summary": "...",
@@ -195,6 +203,8 @@ Check, in order:
    power and ground; unconnected logic inputs are called out.
 4. FEASIBILITY: the plan can be drawn with the catalog symbols; flag invented or
    unsuitable parts.
+4b. NAMED PARTS: if the request names a device family, the plan must include it
+   (P106 error when the named IC/mode is missing or replaced by a connector).
 5. NO DUPLICATION: one function is implemented once. Two branches doing the same
    job (e.g. two LED+resistor indicator chains, two identical RC timers) is a P105
    error - the part count grows and the extra branch is often left dangling.
@@ -250,7 +260,7 @@ def generate_plan(
     catalog: str,
     blocks: str,
     attempts: int = 2,
-) -> Plan | None:
+) -> Plan:
     """Ask for a plan, retrying once with the schema error as feedback."""
     messages = plan_messages(prompt, catalog, blocks)
     last_error = ""
@@ -267,7 +277,8 @@ def generate_plan(
                     "Return the corrected JSON plan only.",
                 }
             ]
-    return None
+
+    raise PlanError(last_error or "plan model returned no content")
 
 
 @dataclass

@@ -85,6 +85,22 @@ CONCEPTS: dict[str, list[str]] = {
     "寄存器": ["74HC273", "74HC374"],
     "译码器": ["74HC138"],
     "缓冲器": ["74HC244", "74HC245"],
+    # --- MCU / display / sensor families (named parts must be reachable) ---
+    "esp32": ["MCU_Espressif:ESP32-S3", "RF_Module:ESP32-S3-WROOM-1", "RF_Module:ESP32-S3-MINI-1"],
+    "esp8266": ["RF_Module:ESP8266"],
+    "stm32": ["MCU_ST_STM32"],
+    "arduino": ["MCU_Microchip_ATmega"],
+    "oled": ["Display_Graphic:OLED-128O064D", "Display_Graphic:ER_OLEDM0.91_1x-I2C"],
+    "显示屏": ["OLED-128O064D", "ER_OLEDM0.91"],
+    "液晶": ["LCD"],
+    "温度传感器": ["Sensor_Temperature:LM75B", "Sensor_Temperature:DS18B20", "SHT3", "BME280"],
+    "温度": ["LM75", "DS18B20"],
+    "湿度": ["SHT3", "BME280"],
+    "气压": ["BMP280", "BME280"],
+    "加速度": ["MPU-6050"],
+    "陀螺仪": ["MPU-6050"],
+    "传感器模块": ["Sensor"],
+    "i2c": ["PCF8574", "OLED", "LM75"],
 }
 
 DEFAULT_IDS = [
@@ -103,6 +119,33 @@ DEFAULT_IDS = [
     "power:+3V3",
 ]
 
+# Device families whose absence makes an otherwise-buildable board wrong.
+# (label, prompt triggers, lib_id prefixes that satisfy it)
+NAMED_FAMILIES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("ESP32", ("esp32",), ("MCU_Espressif:ESP32", "RF_Module:ESP32")),
+    ("STM32", ("stm32",), ("MCU_ST_STM32",)),
+    ("OLED", ("oled", "显示屏", "液晶"), ("Display_Graphic:OLED", "Display_Graphic:ER_OLED")),
+    ("温度传感器", ("温度传感器", "lm75", "ds18b20", "sht3", "tmp1"),
+     ("Sensor_Temperature:",)),
+    ("湿度传感器", ("湿度",), ("Sensor_Humidity:",)),
+    ("加速度计", ("加速度", "陀螺仪", "imu"), ("Sensor_Motion:",)),
+)
+
+
+def missing_named_parts(prompt: str, components: list) -> list[str]:
+    """Named device families the request asked for but the design lacks."""
+    folded = prompt.casefold()
+    present = [str(getattr(c, "lib_id", "") or "") for c in components]
+    missing: list[str] = []
+    for label, triggers, prefixes in NAMED_FAMILIES:
+        if not any(t in folded for t in triggers):
+            continue
+        if any(any(lib_id.startswith(p) for p in prefixes) for lib_id in present):
+            continue
+        missing.append(label)
+    return missing
+
+
 BLOCKS_FILE = KNOWLEDGE_DIR / "blocks.json"
 
 
@@ -118,8 +161,9 @@ def load_blocks() -> list[dict]:
 
 def _concepts(prompt: str) -> list[str]:
     words: list[str] = []
+    folded = prompt.casefold()
     for zh, terms in CONCEPTS.items():
-        if zh in prompt:
+        if zh.casefold() in folded:
             words.extend(terms)
     words.extend(w for w in re.findall(r"[A-Za-z][A-Za-z0-9_]{2,}", prompt))
     return words
@@ -152,9 +196,26 @@ def _pin_table(info: SymbolInfo, limit: int = 16) -> str:
     return "; ".join(chunks)
 
 
-def build_catalog(libs: SymbolLibrary, prompt: str, limit: int = 26) -> str:
-    ids: list[str] = list(DEFAULT_IDS)
-    for lib_id in libs.search(_concepts(prompt), limit=40):
+def build_catalog(libs: SymbolLibrary, prompt: str, limit: int = 34) -> str:
+    # Parts the request actually names come first: defaults alone made a
+    # "ESP32 + OLED + temperature sensor" board fall back to bare connectors.
+    concepts = _concepts(prompt)
+    ids: list[str] = []
+    # 1) exact lib_ids named by the request, 2) two closest matches per concept,
+    # 3) the default palette, 4) broader search results.
+    for term in concepts:
+        if ":" in term and term in libs._index and term not in ids:
+            ids.append(term)
+    for term in concepts:
+        if ":" in term:
+            continue
+        for lib_id in libs.search([term], limit=2):
+            if lib_id not in ids:
+                ids.append(lib_id)
+    for lib_id in DEFAULT_IDS:
+        if lib_id not in ids:
+            ids.append(lib_id)
+    for lib_id in libs.search(concepts, limit=40):
         if lib_id not in ids:
             ids.append(lib_id)
     ids = ids[:limit]
@@ -240,7 +301,12 @@ Hard rules:
     unless the user asked for them and the topology supports them. State
     assumptions honestly; a bipolar NE555 output is not rail-to-rail, so do not
     claim a 0-to-VCC output without a suitable buffer.
-15. Output JSON only, no markdown, no comments.
+15. Use the exact device the request names. If the request says ESP32-S3, STM32,
+    OLED, LM75/DS18B20/SHT31/BME280, put that component in the design with the
+    catalog lib_id that matches it. Never replace a named module with a bare
+    connector, and never leave the "brain" of the board as a placeholder: an
+    ESP32 sensor board without the ESP32 module is not a valid answer.
+16. Output JSON only, no markdown, no comments.
 
 IR JSON shape:
 {"spec": {"title": str, "board_type": str, "supply": str,

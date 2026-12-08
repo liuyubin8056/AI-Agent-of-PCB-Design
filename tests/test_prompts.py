@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from nl2board.config import find_kicad_libs  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
+from nl2board.kicadlib import LibraryError, SymbolLibrary  # noqa: E402
 from nl2board.prompts import _concepts, blocks_text, build_catalog  # noqa: E402
 
 
@@ -38,3 +38,45 @@ class PromptRetrievalTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedDeviceCoverageTest(unittest.TestCase):
+    def test_catalog_puts_named_devices_first(self) -> None:
+        libs = SymbolLibrary(find_kicad_libs())
+        try:
+            catalog = build_catalog(
+                libs,
+                "ESP32-S3 传感器扩展板，包含 I2C 温度传感器和 OLED 接口",
+            )
+        except LibraryError as exc:  # pragma: no cover - environment dependent
+            self.skipTest(f"symbol library unavailable: {exc}")
+        for lib_id in (
+            "MCU_Espressif:ESP32-S3",
+            "Display_Graphic:OLED",
+            "Sensor_Temperature:LM75B",
+        ):
+            self.assertIn(lib_id, catalog)
+
+    def test_missing_named_parts_flags_missing_brain(self) -> None:
+        from nl2board.prompts import missing_named_parts
+
+        class Fake:
+            def __init__(self, lib_id: str) -> None:
+                self.lib_id = lib_id
+
+        prompt = "ESP32-S3 板子，带 OLED 和温度传感器"
+        self.assertEqual(
+            missing_named_parts(prompt, [Fake("Connector_Generic:Conn_01x04")]),
+            ["ESP32", "OLED", "温度传感器"],
+        )
+        self.assertEqual(
+            missing_named_parts(
+                prompt,
+                [
+                    Fake("RF_Module:ESP32-S3-WROOM-1"),
+                    Fake("Display_Graphic:ER_OLEDM0.91_1x-I2C"),
+                    Fake("Sensor_Temperature:LM75B"),
+                ],
+            ),
+            [],
+        )
