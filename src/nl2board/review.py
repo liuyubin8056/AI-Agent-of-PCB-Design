@@ -146,26 +146,23 @@ def review_visual(
                 stage="visual_reviewer",
             )
             data = _parse_json(raw)
-            return _as_advisory(_normalise("visual", data, raw))
+            return _normalise("visual", data, raw)  # visual errors gate the PCB
         except Exception as exc:  # truncated / empty answer -> retry
             last_error = exc
-    return _as_advisory(
-        ReviewResult(
-            gate="visual",
-            verdict="fail",
-            summary=f"vision review call failed: {type(last_error).__name__}: {last_error}",
-            issues=[
-                {
-                    "code": "R901",
-                    "severity": "error",
-                    "target": "reviewer",
-                    "message": "visual reviewer could not produce a verdict",
-                    "fix": "check vision support of the configured model",
-                }
-            ],
-        )
+    return ReviewResult(
+        gate="visual",
+        verdict="fail",
+        summary=f"vision review call failed: {type(last_error).__name__}: {last_error}",
+        issues=[
+            {
+                "code": "R901",
+                "severity": "error",
+                "target": "reviewer",
+                "message": "visual reviewer could not produce a verdict",
+                "fix": "check vision support of the configured model",
+            }
+        ],
     )
-
 
 def _parse_json(raw: str) -> dict:
     """Parse the reviewer answer, repairing fences, trailing commas, truncation."""

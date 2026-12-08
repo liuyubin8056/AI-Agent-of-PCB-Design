@@ -1,0 +1,261 @@
+{
+  "spec": {
+    "title": "BQ24075 单节锂电充电板（5V USB 输入 / 电源路径 / 3.3V 输出）",
+    "board_type": "battery_charger_power_path",
+    "supply": "5V USB(Type-C) 输入，单节 Li-ion 电池 3.7V/4.2V",
+    "functions": [
+      "5V USB Type-C 受电输入（CC1/CC2 各 5.1k 下拉申请 5V）",
+      "单节锂离子电池充电，充电电流 500mA（由 ISET 电阻设定）",
+      "Power-Path 电源路径管理：USB 在位时系统由 USB 供电并为电池充电，无电池时系统输出仍可用",
+      "3.3V LDO 输出（AP2112K-3.3，最大 600mA）经连接器供给外部负载"
+    ],
+    "constraints": [
+      "库中没有 BQ24295，选用功能最接近的 Battery_Management:BQ24075RGT 替代：同为 USB 友好、带电源路径管理（OUT 系统输出）的单节 Li-ion 充电器；未按 BQ24295 的 I2C 方式实现。",
+      "因替代器件为硬件设定型，充电电流由 ISET 电阻（1.78k → ≈500mA）设定，而不是 I2C 寄存器；实际值需按数据手册 K_ISET 实测校准。",
+      "输入限流由 ILIM 电阻设定为约 1A（假定 5V/1A 适配器）；EN1=EN2=0 选择 ILIM 电阻设定模式，需按最终器件数据手册核对 EN 编码。",
+      "3.3V 稳压仅在 SYS ≥ 约 3.5V 时成立；电池电压低于该值时 AP2112K 进入跌落区，输出随 SYS 下降（非升压）。",
+      "温度检测用 10k 电阻把 TS 固定在等效 25°C，未实现 NTC 保护；TMR 接 GND 关闭安全定时器。",
+      "未加充电状态指示灯（需求未要求）。"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "U1",
+        "lib_id": "Battery_Management:BQ24075RGT",
+        "value": "BQ24075RGT",
+        "footprint": "",
+        "block": "",
+        "notes": "USB 友好单节 Li-ion 充电器 + Power-Path；IN=VBUS，OUT=SYS，BAT=电池，VSS=GND；~CE 接 GND 使能充电；EN1/EN2 接 GND 选 ILIM 电阻模式；TMR 接 GND 关定时器；SYSOFF 接 GND 保持系统输出",
+        "unit": 1
+      },
+      {
+        "ref": "U2",
+        "lib_id": "Regulator_Linear:AP2112K-3.3",
+        "value": "AP2112K-3.3",
+        "footprint": "",
+        "block": "",
+        "notes": "3.3V/600mA LDO，VIN 取自 SYS（电源路径输出），EN 接 VIN 常开；隐藏的 NC 脚 4 接 GND 以消除未连接隐藏脚告警",
+        "unit": 1
+      },
+      {
+        "ref": "J1",
+        "lib_id": "Connector:USB_C_Receptacle_PowerOnly_24P",
+        "value": "USB_C_PowerOnly",
+        "footprint": "",
+        "block": "",
+        "notes": "5V USB 受电口；A9=VBUS，A12=GND，SH=屏蔽接地",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "Li-Ion Cell",
+        "footprint": "",
+        "block": "",
+        "notes": "单节锂离子电池接口（1=BAT+，2=GND）",
+        "unit": 1
+      },
+      {
+        "ref": "J3",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "3V3 OUT",
+        "footprint": "",
+        "block": "",
+        "notes": "3.3V 外部负载输出（1=+3V3，2=GND）",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "",
+        "notes": "USB-C CC1 下拉，申请 5V/500mA 以上受电",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "",
+        "notes": "USB-C CC2 下拉，申请 5V",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "",
+        "notes": "TS 到 GND，等效 25°C，旁路 NTC 温度保护（简化假设）",
+        "unit": 1
+      },
+      {
+        "ref": "R4",
+        "lib_id": "Device:R",
+        "value": "1.78k",
+        "footprint": "",
+        "block": "",
+        "notes": "ISET 充电电流设定，I_CHG≈K_ISET/R_ISET（K_ISET≈890 A·Ω）≈500mA",
+        "unit": 1
+      },
+      {
+        "ref": "R5",
+        "lib_id": "Device:R",
+        "value": "1.5k",
+        "footprint": "",
+        "block": "",
+        "notes": "ILIM 输入限流设定，≈1550/R_ILIM ≈1A（按 5V/1A 适配器假设，需实测校准）",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "4.7uF",
+        "footprint": "",
+        "block": "",
+        "notes": "VBUS 输入去耦/储能电容",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "4.7uF",
+        "footprint": "",
+        "block": "",
+        "notes": "OUT/SYS 输出电容，兼作 LDO 输入储能",
+        "unit": 1
+      },
+      {
+        "ref": "C3",
+        "lib_id": "Device:C",
+        "value": "1uF",
+        "footprint": "",
+        "block": "",
+        "notes": "AP2112K 输出电容，≥1µF 陶瓷以保证稳定",
+        "unit": 1
+      },
+      {
+        "ref": "C4",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "",
+        "notes": "LDO 输入高频去耦",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "VBUS",
+        "pins": [
+          "J1:A9",
+          "C1:1",
+          "U1:13"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:A12",
+          "J1:SH",
+          "C1:2",
+          "C2:2",
+          "C3:2",
+          "C4:2",
+          "U1:8",
+          "U1:4",
+          "U1:5",
+          "U1:6",
+          "U1:14",
+          "U1:15",
+          "R1:2",
+          "R2:2",
+          "R3:2",
+          "R4:2",
+          "R5:2",
+          "U2:2",
+          "U2:4",
+          "J2:2",
+          "J3:2"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "SYS",
+        "pins": [
+          "U1:10",
+          "C2:1",
+          "C4:1",
+          "U2:1",
+          "U2:3"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "+3V3",
+        "pins": [
+          "U2:5",
+          "C3:1",
+          "J3:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "VBAT",
+        "pins": [
+          "U1:2",
+          "J2:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "USB_CC1",
+        "pins": [
+          "J1:A5",
+          "R1:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_CC2",
+        "pins": [
+          "J1:B5",
+          "R2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "TS",
+        "pins": [
+          "U1:1",
+          "R3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "ISET_CHG",
+        "pins": [
+          "U1:16",
+          "R4:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "ILIM_IN",
+        "pins": [
+          "U1:12",
+          "R5:1"
+        ],
+        "class": "signal"
+      }
+    ],
+    "no_connect": [
+      "U1:7",
+      "U1:9"
+    ]
+  }
+}

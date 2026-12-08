@@ -54,36 +54,98 @@ def to_mm(i: int, j: int) -> tuple[float, float]:
     return round(X0 + i * STEP, 3), round(Y0 + j * STEP, 3)
 
 
+def segment_cells(x1: float, y1: float, x2: float, y2: float) -> list[tuple[int, int]]:
+    """Every grid cell touched by an axis-aligned (or bounding-box) segment."""
+    i1, j1 = to_cell(x1, y1)
+    i2, j2 = to_cell(x2, y2)
+    if i1 == i2:
+        step = 1 if j2 >= j1 else -1
+        return [(i1, j) for j in range(j1, j2 + step, step)]
+    if j1 == j2:
+        step = 1 if i2 >= i1 else -1
+        return [(i, j1) for i in range(i1, i2 + step, step)]
+    return [
+        (i, j)
+        for i in range(min(i1, i2), max(i1, i2) + 1)
+        for j in range(min(j1, j2), max(j1, j2) + 1)
+    ]
+
+
 class Router:
-    def __init__(self, obstacles: list[Rect], merged: bool = True):
+    def __init__(
+        self,
+        obstacles: list[Rect],
+        merged: bool = True,
+        isolate_nets: bool = False,
+    ):
         self.blocked: set[tuple[int, int]] = set()
         for rect in obstacles:
             self.blocked.update(rect.cells())
+        #: cell -> owning net id.  ``0`` means copper reserved before any net
+        #: was begun (or a fixed obstacle); it is foreign to every real net.
         self.used: dict[tuple[int, int], int] = {}
+        #: Legacy soft-cost cells: only the corners/tips of routed paths,
+        #: which is what ELK has always priced.  Isolation uses ``used``.
+        self.soft_used: set[tuple[int, int]] = set()
         self.net = 0
+        #: When true, copper owned by another net is a hard obstacle.  The
+        #: classic emitter enables this; ELK keeps the legacy soft penalty so
+        #: its layouts are unchanged.
+        self.isolate_nets = isolate_nets
 
-    def begin_net(self) -> None:
-        self.net += 1
+    def begin_net(self, owner: int | None = None) -> int:
+        """Start a net.  An explicit *owner* keeps ids stable across a pass."""
+        if owner is None:
+            self.net += 1
+        else:
+            self.net = owner
+        return self.net
+
+    def snapshot(
+        self,
+    ) -> tuple[
+        int, set[tuple[int, int]], dict[tuple[int, int], int], set[tuple[int, int]]
+    ]:
+        """Capture the mutable copper state so a failed branch can be undone."""
+        return self.net, set(self.blocked), dict(self.used), set(self.soft_used)
+
+    def restore(
+        self,
+        state: tuple[
+            int, set[tuple[int, int]], dict[tuple[int, int], int], set[tuple[int, int]]
+        ],
+    ) -> None:
+        self.net, self.blocked, self.used, self.soft_used = (
+            state[0],
+            set(state[1]),
+            dict(state[2]),
+            set(state[3]),
+        )
 
     def free_cell(self, cell: tuple[int, int]) -> None:
         self.blocked.discard(cell)
 
-    def mark(self, x1: float, y1: float, x2: float, y2: float) -> None:
-        """Reserve every grid cell along a segment already committed to copper."""
-        i1, j1 = to_cell(x1, y1)
-        i2, j2 = to_cell(x2, y2)
-        if i1 == i2:
-            step = 1 if j2 >= j1 else -1
-            for j in range(j1, j2 + step, step):
-                self.blocked.add((i1, j))
-        elif j1 == j2:
-            step = 1 if i2 >= i1 else -1
-            for i in range(i1, i2 + step, step):
-                self.blocked.add((i, j1))
-        else:
-            for i in range(min(i1, i2), max(i1, i2) + 1):
-                for j in range(min(j1, j2), max(j1, j2) + 1):
-                    self.blocked.add((i, j))
+    def mark(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        *,
+        owner: int | None = None,
+        claim: bool = True,
+    ) -> None:
+        """Reserve every grid cell along a segment already committed to copper.
+
+        The cell is hard-blocked *and* (when *claim* is true) recorded in
+        :attr:`used` under the segment's net id, so a later net can tell an
+        unrelated wire from one it may legally touch.
+        """
+        net_id = self.net if owner is None else owner
+        for cell in segment_cells(x1, y1, x2, y2):
+            self.blocked.add(cell)
+            if claim:
+                self.used[cell] = net_id
 
     def route(
         self,
@@ -92,17 +154,31 @@ class Router:
         *,
         allow_used: bool = True,
         margin_cells: int = 0,
+        isolate: bool | None = None,
     ) -> list[tuple[float, float]] | None:
-        """Return an orthogonal polyline from *start* to *end*, or ``None``."""
+        """Return an orthogonal polyline from *start* to *end*, or ``None``.
+
+        With *isolate* (defaults to :attr:`isolate_nets`) another net's copper
+        is impassable; cells already owned by the current net remain usable, so
+        a star can share its anchor and a chain can reuse its own trunk.
+        """
+        if isolate is None:
+            isolate = self.isolate_nets
         s = to_cell(*start)
         t = to_cell(*end)
         if s == t:
+            if isolate:
+                for cell in (s, t):
+                    self.used[cell] = self.net
+                    self.blocked.add(cell)
             return [start, end]
-        blocked = self.blocked
-        if s in blocked:
-            blocked = blocked - {s}
-        if t in blocked:
-            blocked = blocked - {t}
+        blocked = set(self.blocked)
+        blocked.discard(s)
+        blocked.discard(t)
+        if isolate:
+            # Same-net copper is legal to reuse (the endpoints were discovered
+            # as pins of this net); foreign copper stays an obstacle.
+            blocked = {cell for cell in blocked if self.used.get(cell) != self.net}
 
         # direction 0..4 (4 = not moving yet) so turns can be priced in.
         best: dict[tuple[int, int, int], float] = {}
@@ -131,10 +207,14 @@ class Router:
                     continue
                 if (ni, nj) in blocked:
                     continue
+                if isolate:
+                    owner = self.used.get((ni, nj))
+                    if owner is not None and owner != self.net and (ni, nj) != t:
+                        continue
                 cost = 1.0
                 if nd != d and d != 4:
                     cost += TURN_COST
-                if allow_used and (ni, nj) in self.used:
+                if not isolate and allow_used and (ni, nj) in self.soft_used:
                     cost += WIRE_COST
                 ng = g + cost
                 nstate = (ni, nj, nd)
@@ -155,10 +235,16 @@ class Router:
             state = prev[state]
         cells.reverse()
         cells[0], cells[-1] = start, end
-        for i, j in (s, t):
-            self.used[(i, j)] = self.net
-        for i in range(1, len(cells) - 1):
-            self.used[to_cell(*cells[i])] = self.net
+        # Reserve every cell of every leg, not just the corner vertices: a long
+        # straight run is one segment but covers many cells.
+        for p, q in zip(cells, cells[1:]):
+            for cell in segment_cells(p[0], p[1], q[0], q[1]):
+                self.used[cell] = self.net
+        for cell in (s, t):
+            self.used[cell] = self.net
+        # Keep the legacy soft-cost footprint exactly: every grid cell of the
+        # routed path, which is what ELK has always priced.
+        self.soft_used.update(to_cell(*point) for point in cells)
         return _simplify(cells)
 
 

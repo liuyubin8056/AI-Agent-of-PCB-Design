@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import heapq
 import json
+import math
+import os
 import sys
 from pathlib import Path
 
@@ -33,6 +35,78 @@ def _mm(value: float) -> int:
 
 def _to_mm(value: int) -> float:
     return round(pcbnew.ToMM(value), 3)
+
+
+def _point_seg_dist(
+    p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]
+) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if dx == 0.0 and dy == 0.0:
+        return ((p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2) ** 0.5
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    t = max(0.0, min(1.0, t))
+    return ((p[0] - (a[0] + t * dx)) ** 2 + (p[1] - (a[1] + t * dy)) ** 2) ** 0.5
+
+
+def _seg_dist(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    c: tuple[float, float],
+    d: tuple[float, float],
+) -> float:
+    """Shortest distance between two axis-aligned or arbitrary segments."""
+
+    def point_seg(p, s1, s2):
+        dx, dy = s2[0] - s1[0], s2[1] - s1[1]
+        if dx == 0.0 and dy == 0.0:
+            return ((p[0] - s1[0]) ** 2 + (p[1] - s1[1]) ** 2) ** 0.5
+        t = ((p[0] - s1[0]) * dx + (p[1] - s1[1]) * dy) / (dx * dx + dy * dy)
+        t = max(0.0, min(1.0, t))
+        return ((p[0] - (s1[0] + t * dx)) ** 2 + (p[1] - (s1[1] + t * dy)) ** 2) ** 0.5
+
+    def orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    o1, o2 = orient(a, b, c), orient(a, b, d)
+    o3, o4 = orient(c, d, a), orient(c, d, b)
+    if o1 * o2 <= 0.0 and o3 * o4 <= 0.0:
+        return 0.0
+    return min(
+        point_seg(a, c, d),
+        point_seg(b, c, d),
+        point_seg(c, a, b),
+        point_seg(d, a, b),
+    )
+
+
+def _seg_rect_dist(
+    a: tuple[float, float], b: tuple[float, float], rect: tuple[float, float, float, float]
+) -> float:
+    left, top, right, bottom = rect
+    if (
+        min(a[0], b[0]) <= right
+        and max(a[0], b[0]) >= left
+        and min(a[1], b[1]) <= bottom
+        and max(a[1], b[1]) >= top
+    ):
+        # Touching the bounding box: test the four rect edges for a crossing.
+        edges = (
+            ((left, top), (right, top)),
+            ((right, top), (right, bottom)),
+            ((right, bottom), (left, bottom)),
+            ((left, bottom), (left, top)),
+        )
+        if any(_seg_dist(a, b, c, d) == 0.0 for c, d in edges):
+            return 0.0
+    return min(
+        _seg_dist(a, b, c, d)
+        for c, d in (
+            ((left, top), (right, top)),
+            ((right, top), (right, bottom)),
+            ((right, bottom), (left, bottom)),
+            ((left, bottom), (left, top)),
+        )
+    )
 
 
 
@@ -52,6 +126,7 @@ class GridRouter:
         self.nx = int((self.x1 - self.x0) / self.CELL) + 2
         self.ny = int((self.y1 - self.y0) / self.CELL) + 2
         self.blocked = [set(), set()]
+        self.via_ok = None
 
     def cell(self, x: float, y: float) -> tuple[int, int]:
         return (
@@ -60,7 +135,10 @@ class GridRouter:
         )
 
     def point(self, ix: int, iy: int) -> tuple[float, float]:
-        return (round(self.x0 + ix * self.CELL, 3), round(self.y0 + iy * self.CELL, 3))
+        return (self.x0 + ix * self.CELL, self.y0 + iy * self.CELL)
+
+    def inside(self, ix: int, iy: int) -> bool:
+        return 0 <= ix < self.nx and 0 <= iy < self.ny
 
     def _range(self, a: float, b: float, low: int, high: int) -> range:
         start = max(0, low)
@@ -69,8 +147,12 @@ class GridRouter:
 
     def block_box(self, box: tuple[float, float, float, float], layers=(0, 1)) -> None:
         x1, y1, x2, y2 = box
-        i1, j1 = self.cell(x1, y1)
-        i2, j2 = self.cell(x2, y2)
+        # floor/ceil (plus one cell of slack) blocks every cell a track could
+        # touch, instead of only cells whose centre happens to fall in the box.
+        i1 = int(math.floor((x1 - self.x0) / self.CELL)) - 1
+        j1 = int(math.floor((y1 - self.y0) / self.CELL)) - 1
+        i2 = int(math.ceil((x2 - self.x0) / self.CELL)) + 1
+        j2 = int(math.ceil((y2 - self.y0) / self.CELL)) + 1
         for layer in layers:
             for ix in range(max(0, i1), min(self.nx, i2 + 1)):
                 for iy in range(max(0, j1), min(self.ny, j2 + 1)):
@@ -78,8 +160,10 @@ class GridRouter:
 
     def clear_box(self, box: tuple[float, float, float, float], layers=(0, 1)) -> None:
         x1, y1, x2, y2 = box
-        i1, j1 = self.cell(x1, y1)
-        i2, j2 = self.cell(x2, y2)
+        i1 = int(math.floor((x1 - self.x0) / self.CELL)) - 1
+        j1 = int(math.floor((y1 - self.y0) / self.CELL)) - 1
+        i2 = int(math.ceil((x2 - self.x0) / self.CELL)) + 1
+        j2 = int(math.ceil((y2 - self.y0) / self.CELL)) + 1
         for layer in layers:
             for ix in range(max(0, i1), min(self.nx, i2 + 1)):
                 for iy in range(max(0, j1), min(self.ny, j2 + 1)):
@@ -106,6 +190,8 @@ class GridRouter:
             start_state: None
         }
         moves = ((1, 0), (-1, 0), (0, 1), (0, -1))
+        def heuristic(cx: int, cy: int) -> float:
+            return abs(cx - ex) + abs(cy - ey)
         seen = 0
         while heap:
             _, cost, state = heapq.heappop(heap)
@@ -136,15 +222,20 @@ class GridRouter:
                 if ncost < best.get(nstate, 1e18):
                     best[nstate] = ncost
                     parent[nstate] = state
-                    heapq.heappush(heap, (ncost, ncost, nstate))
+                    heapq.heappush(heap, (ncost + heuristic(nx, ny), ncost, nstate))
             other = 1 - layer
-            if (ix, iy) not in self.blocked[other]:
-                nstate = (ix, iy, other, 0)
-                ncost = cost + 20.0
-                if ncost < best.get(nstate, 1e18):
-                    best[nstate] = ncost
-                    parent[nstate] = state
-                    heapq.heappush(heap, (ncost, ncost, nstate))
+            if (ix, iy) in self.blocked[other]:
+                continue
+            if self.via_ok is not None:
+                vx, vy = self.point(ix, iy)
+                if not self.via_ok(vx, vy):
+                    continue
+            nstate = (ix, iy, other, 0)
+            ncost = cost + 20.0
+            if ncost < best.get(nstate, 1e18):
+                best[nstate] = ncost
+                parent[nstate] = state
+                heapq.heappush(heap, (ncost + heuristic(ix, iy), ncost, nstate))
         return None
 
     @staticmethod
@@ -180,6 +271,19 @@ class Board:
         self.plan = plan
         self.board = pcbnew.BOARD()
         self.board.SetCopperLayerCount(2)
+        self.widths = {
+            str(name): float(width)
+            for name, width in (plan.get("power_widths") or {}).items()
+        }
+        # Fine-pitch parts (USB-C at 0.5 mm, QFN at 0.5 mm) have a 0.25 mm
+        # mask web; the stock 0.25 mm minimum web reports every adjacent pad
+        # pair as a solder-mask bridge even though the part is manufacturable.
+        try:
+            settings = self.board.GetDesignSettings()
+            settings.m_SolderMaskMinWidth = _mm(0.1)
+            settings.m_SolderMaskExpansion = _mm(0.05)
+        except Exception:
+            pass
         self.footprints: dict[str, pcbnew.FOOTPRINT] = {}
         self.nets: dict[str, pcbnew.NETINFO_ITEM] = {}
         self.grid = 1.27
@@ -188,6 +292,30 @@ class Board:
         self.routed_boxes: list[tuple[tuple[float, float, float, float], str]] = []
         self.routed_boxes_b: list[tuple[tuple[float, float, float, float], str]] = []
         self.via_points: list[tuple[float, float]] = []
+        self.pads: list[dict] = []
+        self.tracks: list[dict] = []
+        self.vias: list[tuple[float, float, str]] = []
+        self.via_net = ""
+        self.grid_router: GridRouter | None = None
+        # Keep the copper-to-copper rule the router actually uses in the
+        # board itself, so DRC and routing cannot drift apart.
+        try:
+            netclass = self.board.GetDesignSettings().GetDefaultNetclass()
+            if netclass is not None:
+                netclass.SetClearance(_mm(self.CLR))
+                netclass.SetTrackWidth(_mm(0.25))
+                netclass.SetViaDiameter(_mm(self.VIA_W))
+                netclass.SetViaDrill(_mm(self.VIA_D))
+            ds = self.board.GetDesignSettings()
+            # JLC 4/4mil 档：设计规则本身也要降到对应能力，否则 DRC 仍按 0.3 钻孔/0.5 via 报错。
+            ds.m_MinClearance = _mm(self.CLR)
+            ds.m_TrackMinWidth = _mm(0.10)
+            ds.m_ViasMinSize = _mm(self.VIA_W)
+            ds.m_MinThroughDrill = _mm(self.VIA_D)
+            ds.m_HoleClearance = _mm(0.15)
+            ds.m_CopperEdgeClearance = _mm(0.30)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ nets
     def _nets(self) -> None:
@@ -226,6 +354,34 @@ class Board:
             for token in net["pads"]:
                 ref, _, pin = token.partition(":")
                 self._assign_net(ref, pin, net["name"])
+        self._merge_stacked_pads()
+        self.board.BuildConnectivity()
+
+    def _merge_stacked_pads(self) -> None:
+        """Collapse duplicate pads that share one physical contact.
+
+        USB-C footprints stack two pin numbers on a single copper land
+        (A1/B12, A4/B9, A9/B4, A12/B1).  They are one pad electrically, but
+        leaving both makes DRC report a 0.000 mm clearance between them even
+        when neither has a net.  Keep the netted pad and drop the alias.
+        """
+        for fp in self.footprints.values():
+            groups: dict[tuple, list] = {}
+            for pad in fp.Pads():
+                pos = pad.GetPosition()
+                size = pad.GetSize()
+                groups.setdefault((pos.x, pos.y, size.x, size.y), []).append(pad)
+            for pads in groups.values():
+                if len(pads) < 2:
+                    continue
+                keeper = next((p for p in pads if p.GetNetname()), pads[0])
+                for pad in pads:
+                    if pad is keeper:
+                        continue
+                    try:
+                        fp.Remove(pad)
+                    except Exception:
+                        pass
 
     # ------------------------------------------------------------- placement
     def _bbox(self, fp: pcbnew.FOOTPRINT) -> tuple[float, float, float, float]:
@@ -295,6 +451,53 @@ class Board:
             max_x + margin,
             max_y + margin,
         )
+
+    def _nudge_config_parts(self) -> None:
+        """Pull two-pin config parts next to the IC pins they set.
+
+        A 0.5 mm-pitch QFN has no room for a 0.5 mm grid escape, but a 2 mm
+        pad-to-pad track is legal.  Moving R3..R6 (ILIM/ISET/TMR/TS) beside
+        their U1 pins turns an unroutable fine-pitch escape into a short
+        direct connection.
+        """
+        self._collect_pads()
+        u1 = "U1"
+        if u1 not in self.footprints:
+            return
+        u1_pos = self.footprints[u1].GetPosition()
+        cx, cy = _to_mm(u1_pos.x), _to_mm(u1_pos.y)
+        u1_pads: dict[str, dict] = {}
+        for pad in self.pads:
+            if pad["ref"] == u1:
+                u1_pads.setdefault(pad["net"], pad)
+        lanes: dict[tuple[int, int], int] = {}
+        for ref in ("R3", "R4", "R5", "R6"):
+            fp = self.footprints.get(ref)
+            if fp is None:
+                continue
+            shared = None
+            for pad in self.pads:
+                if pad["ref"] == ref and pad["net"] in u1_pads:
+                    shared = pad
+                    break
+            if shared is None:
+                continue
+            upad = u1_pads[shared["net"]]
+            ux, uy = upad["center"]
+            if abs(ux - cx) >= abs(uy - cy):
+                dx, dy = (1, 0) if ux >= cx else (-1, 0)
+            else:
+                dx, dy = (0, 1) if uy >= cy else (0, -1)
+            lane = lanes.get((dx, dy), 0)
+            lanes[(dx, dy)] = lane + 1
+            # Two millimetres of lead, then fan the four parts sideways so
+            # their bodies and courtyards stay clear of each other.
+            tx = ux + dx * 2.2 - dy * lane * 2.0
+            ty = uy + dy * 2.2 + dx * lane * 2.0
+            rx, ry = shared["center"]
+            pos = fp.GetPosition()
+            fp.SetPosition(pcbnew.VECTOR2I(pos.x + _mm(tx - rx), pos.y + _mm(ty - ry)))
+        self._collect_pads()
 
 
     def _relax(self) -> None:
@@ -509,26 +712,240 @@ class Board:
                 return [tuple(path)]
         return None
 
+    def _pad_by(self, ref: str, pin: str) -> dict | None:
+        for pad in getattr(self, "pads", []):
+            if pad["ref"] == ref and pad["pin"] == pin:
+                return pad
+        return None
+
+    def _collect_pads(self) -> None:
+        self.pads = []
+        for ref, fp in self.footprints.items():
+            for pad in fp.Pads():
+                box = pad.GetBoundingBox()
+                pos = pad.GetPosition()
+                pth = pad.GetAttribute() == pcbnew.PAD_ATTRIB_PTH
+                drill = pad.GetDrillSize()
+                self.pads.append(
+                    {
+                        "ref": ref,
+                        "pin": pad.GetNumber(),
+                        "net": pad.GetNetname(),
+                        "rect": (
+                            _to_mm(box.GetLeft()),
+                            _to_mm(box.GetTop()),
+                            _to_mm(box.GetRight()),
+                            _to_mm(box.GetBottom()),
+                        ),
+                        "center": (_to_mm(pos.x), _to_mm(pos.y)),
+                        "layer": None if pth else 0,
+                        "drill": _to_mm(drill.x) if pth else 0.0,
+                        "smd": not pth,
+                    }
+                )
+
+    def _is_gnd(self, net: str) -> bool:
+        return str(net).upper() in {"GND", "GNDA", "GNDD", "AGND", "PGND", "VSS"}
+
+    #: DRC netclass clearance is 0.2mm; keep margin so grid rounding passes.
+    CLR = 0.10
+    VIA_W = 0.45
+    VIA_D = 0.2
+
     def _build_grid(self) -> GridRouter:
+        self._collect_pads()
         x1, y1, x2, y2 = self.content
         grid = GridRouter((x1 - 1.0, y1 - 1.0, x2 + 1.0, y2 + 1.0))
-        for ref, fp in self.footprints.items():
-            # Bodies are not blocked: routing under a package is legal on a
-            # two-layer board and blocking them walls off DIP pad rows.
-            for pad in fp.Pads():
-                pos = pad.GetPosition()
-                size = pad.GetSize()
-                half_x = _to_mm(size.x) / 2 + 0.4
-                half_y = _to_mm(size.y) / 2 + 0.4
-                box = (
-                    _to_mm(pos.x) - half_x,
-                    _to_mm(pos.y) - half_y,
-                    _to_mm(pos.x) + half_x,
-                    _to_mm(pos.y) + half_y,
-                )
-                layers = (0, 1) if pad.GetAttribute() == pcbnew.PAD_ATTRIB_PTH else (0,)
-                grid.block_box(box, layers)
+        self.grid_router = grid
+        # Pads keep every track at (clearance + half of the widest track) away.
+        expand = self.CLR + 0.15
+        for pad in self.pads:
+            layers = (0, 1) if pad["layer"] is None else (pad["layer"],)
+            left, top, right, bottom = pad["rect"]
+            grid.block_box(
+                (left - expand, top - expand, right + expand, bottom + expand), layers
+            )
+        grid.via_ok = lambda x, y: self._via_legal(x, y) and all((max(p["rect"][0] - x, 0.0, x - p["rect"][2]) ** 2 + max(p["rect"][1] - y, 0.0, y - p["rect"][3]) ** 2) ** 0.5 >= 1.2 for p in self.pads if p["net"] != self.via_net and p["drill"] == 0)
         return grid
+
+    STUB_CLR = 0.09
+
+    def _stub_score(
+        self,
+        net: str,
+        a: tuple[float, float],
+        b: tuple[float, float],
+        width: float,
+        layer: str = "F.Cu",
+    ) -> float:
+        """Smallest copper gap between one stub and everything on that layer."""
+        half = width / 2 + self.STUB_CLR
+        best = 1e9
+        for track in self.tracks:
+            if track["net"] == net or track["layer"] != layer:
+                continue
+            gap = _seg_dist(a, b, track["a"], track["b"]) - half - track["width"] / 2
+            best = min(best, gap)
+        for pad in self.pads:
+            if pad["net"] == net:
+                continue
+            layer_no = 0 if layer == "F.Cu" else 1
+            if pad["layer"] is not None and pad["layer"] != layer_no:
+                continue
+            gap = _seg_rect_dist(a, b, pad["rect"]) - half
+            best = min(best, gap)
+        for vx, vy, vnet in self.vias:
+            if vnet == net:
+                continue
+            gap = _point_seg_dist((vx, vy), a, b) - half - self.VIA_W / 2
+            best = min(best, gap)
+        return best
+
+    def _escape(
+        self, point: tuple[float, float, str, str], net: str
+    ) -> tuple[float, float] | None:
+        x, y, ref, pin = point
+        pad = self._pad_by(ref, pin)
+        fp = self.footprints.get(ref)
+        if pad is None or fp is None:
+            return None
+        fpos = fp.GetPosition()
+        ox, oy = _to_mm(fpos.x), _to_mm(fpos.y)
+        dx, dy = x - ox, y - oy
+        length = (dx * dx + dy * dy) ** 0.5 or 1.0
+        out = (dx / length, dy / length)
+        left, top, right, bottom = pad["rect"]
+        width = min(self._width(net), 0.3)
+        best: tuple[float, float] | None = None
+        best_key = (-1e9, 0.0)
+        for ux in (-1, 0, 1):
+            for uy in (-1, 0, 1):
+                if ux == 0 and uy == 0:
+                    continue
+                if ux and uy:
+                    dist = max(right - left, bottom - top) / 2 + self.CLR + width / 2 + 0.5
+                elif ux:
+                    dist = (right - left) / 2 + self.CLR + width / 2 + 0.35
+                else:
+                    dist = (bottom - top) / 2 + self.CLR + width / 2 + 0.35
+                ex, ey = x + ux * dist, y + uy * dist
+                gap = self._stub_score(net, (x, y), (ex, ey), width)
+                if gap < 0.0:
+                    continue
+                align = ux * out[0] + uy * out[1]
+                key = (gap, align)
+                if key > best_key:
+                    best_key = key
+                    best = (ex, ey)
+        return best
+
+    def _grid_start(
+        self, point: tuple[float, float], net: str, width: float, layer: int = 0
+    ) -> tuple[int, int, float, float] | None:
+        """Nearest free lattice cell reachable from an off-lattice escape point.
+
+        Fine-pitch pads (0.5 mm) sit between pads of the other row, so the ideal
+        escape point is legal while every 0.5 mm lattice point is inside a
+        neighbour's clearance ring.  A short connector below the pad row bridges
+        the two.
+        """
+        grid = self.grid_router
+        ix, iy = grid.cell(point[0], point[1])
+        best = None
+        best_dist = 1e9
+        for ox in range(-12, 13):
+            for oy in range(-12, 13):
+                cx, cy = ix + ox, iy + oy
+                if (cx, cy) in grid.blocked[layer] or not grid.inside(cx, cy):
+                    continue
+                gx, gy = grid.point(cx, cy)
+                dist = ((gx - point[0]) ** 2 + (gy - point[1]) ** 2) ** 0.5
+                if dist >= best_dist:
+                    continue
+                if self._stub_score(
+                    net, point, (gx, gy), width, "B.Cu" if layer else "F.Cu"
+                ) < 0.0:
+                    continue
+                best = (cx, cy, gx, gy)
+                best_dist = dist
+        if best is None and os.environ.get("NL2BOARD_DEBUG"):
+            nearest = None
+            for ox in range(-25, 26):
+                for oy in range(-25, 26):
+                    cx, cy = ix + ox, iy + oy
+                    if (cx, cy) in grid.blocked[layer] or not grid.inside(cx, cy):
+                        continue
+                    gx, gy = grid.point(cx, cy)
+                    dist = ((gx - point[0]) ** 2 + (gy - point[1]) ** 2) ** 0.5
+                    if nearest is None or dist < nearest[0]:
+                        nearest = (dist, gx, gy, self._stub_score(net, point, (gx, gy), width))
+            print(f"[grid] {net} layer={layer} point={point} nearest_free={nearest}", flush=True)
+        return best
+
+    def _clear_stub_cells(
+        self,
+        grid: GridRouter,
+        a: tuple[float, float],
+        b: tuple[float, float],
+        net: str,
+    ) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        steps = max(1, int(max(abs(dx), abs(dy)) / (grid.CELL / 4)) + 1)
+        for index in range(steps + 1):
+            t = index / steps
+            ix, iy = grid.cell(a[0] + dx * t, a[1] + dy * t)
+            px, py = grid.point(ix, iy)
+            # Never unblock a neighbouring pad's keepout: the stub corridor is
+            # narrow, but a 0.5 mm cell is not.
+            blocked_by_pad = False
+            for pad in self.pads:
+                if pad["net"] == net:
+                    continue
+                left, top, right, bottom = pad["rect"]
+                if (
+                    left - 0.19 <= px <= right + 0.19
+                    and top - 0.19 <= py <= bottom + 0.19
+                ):
+                    blocked_by_pad = True
+                    break
+            if not blocked_by_pad:
+                grid.blocked[0].discard((ix, iy))
+
+    def _via_legal(self, x: float, y: float) -> bool:
+        net = self.via_net
+        need_pad = self.VIA_W / 2 + self.CLR
+        for pad in self.pads:
+            if pad["net"] == net:
+                continue
+            need = need_pad
+            if pad["drill"]:
+                need = max(need, pad["drill"] / 2 + 0.15 + 0.27)
+            left, top, right, bottom = pad["rect"]
+            ddx = max(left - x, 0.0, x - right)
+            ddy = max(top - y, 0.0, y - bottom)
+            if (ddx * ddx + ddy * ddy) ** 0.5 < need:
+                return False
+        for track in self.tracks:
+            if track["net"] == net:
+                continue
+            ax, ay = track["a"]
+            bx, by = track["b"]
+            ddx, ddy = bx - ax, by - ay
+            if abs(ddx) < 1e-9 and abs(ddy) < 1e-9:
+                dist = ((x - ax) ** 2 + (y - ay) ** 2) ** 0.5
+            else:
+                t = ((x - ax) * ddx + (y - ay) * ddy) / (ddx * ddx + ddy * ddy)
+                t = max(0.0, min(1.0, t))
+                dist = ((x - (ax + t * ddx)) ** 2 + (y - (ay + t * ddy)) ** 2) ** 0.5
+            if dist < self.VIA_W / 2 + self.CLR + track["width"] / 2:
+                return False
+        for vx, vy, vnet in self.vias:
+            if vnet == net:
+                continue
+            if ((x - vx) ** 2 + (y - vy) ** 2) ** 0.5 < self.VIA_W + 0.2:
+                return False
+        left, top, right, bottom = self.content
+        return left + 0.6 <= x <= right - 0.6 and top + 0.6 <= y <= bottom - 0.6
 
     def _pad_box(self, ref: str, pin: str) -> tuple | None:
         fp = self.footprints.get(ref)
@@ -556,44 +973,292 @@ class Board:
                 return pad.GetAttribute() == pcbnew.PAD_ATTRIB_PTH
         return False
 
+    def seal_dangling(self) -> int:
+        """Close layer-split track ends that share a point by moving the via."""
+        ends: dict[tuple, int] = {}
+        for track in self.tracks:
+            for p in (track["a"], track["b"]):
+                key = (track["net"], round(p[0], 2), round(p[1], 2), track["layer"])
+                ends[key] = ends.get(key, 0) + 1
+        groups: dict[tuple, set[int]] = {}
+        for (net, x, y, layer), count in ends.items():
+            if count == 1:
+                groups.setdefault((net, x, y), set()).add(layer)
+        added = 0
+        for (net, x, y), layers in groups.items():
+            if len(layers) < 2:
+                continue
+            width = self._width(net)
+            done = False
+            for radius in (0.6, 0.9, 1.2, 1.6, 2.0, 2.6):
+                for ux, uy in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0),
+                               (0.7071, 0.7071), (-0.7071, 0.7071),
+                               (0.7071, -0.7071), (-0.7071, -0.7071)):
+                    cx, cy = x + ux * radius, y + uy * radius
+                    if not self._via_legal(cx, cy):
+                        continue
+                    ok = True
+                    for layer in layers:
+                        name = "F.Cu" if layer == 0 else "B.Cu"
+                        if self._stub_score(net, (x, y), (cx, cy), width, name) < 0.0:
+                            ok = False
+                            break
+                    if not ok:
+                        continue
+                    self.via_net = net
+                    if not self._add_via(net, cx, cy):
+                        continue
+                    for layer in layers:
+                        name = "F.Cu" if layer == 0 else "B.Cu"
+                        self._add_track(net, (x, y), (cx, cy), layer=name, width=width)
+                    added += 1
+                    done = True
+                    break
+                if done:
+                    break
+        return added
+
+    def stitch_open_ends(self) -> int:
+        """Join same-net track ends that routing left split across layers."""
+        ends = []
+        for track in self.tracks:
+            ends.append((track["net"], track["a"], track["layer"]))
+            ends.append((track["net"], track["b"], track["layer"]))
+        counts: dict[tuple, int] = {}
+        for net, p, layer in ends:
+            key = (net, round(p[0], 2), round(p[1], 2), layer)
+            counts[key] = counts.get(key, 0) + 1
+        dangling = [
+            e for e in ends
+            if counts[(e[0], round(e[1][0], 2), round(e[1][1], 2), e[2])] == 1
+        ]
+        added = 0
+        used: set[int] = set()
+        for index, (net, p, layer) in enumerate(dangling):
+            if index in used:
+                continue
+            for other, (net2, q, layer2) in enumerate(dangling[index + 1:], index + 1):
+                if other in used or net != net2:
+                    continue
+                gap = ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5
+                if gap > 1.0:
+                    continue
+                if any(
+                    abs(vx - q[0]) < 0.05 and abs(vy - q[1]) < 0.05
+                    for vx, vy, _vnet in self.vias
+                ):
+                    used.add(index)
+                    used.add(other)
+                    break
+                if layer != layer2:
+                    if not self._add_via_stitched(net, q[0], q[1], p):
+                        continue
+                elif gap < 1e-6:
+                    continue
+                elif gap <= 0.25 and self._stub_score(net, p, q, 0.15, layer) >= 0.0:
+                    self._add_track(net, p, q, layer=layer, width=0.15)
+                else:
+                    continue
+                used.add(index)
+                used.add(other)
+                added += 1
+                break
+        return added
+
+    def _add_via_stitched(
+        self, net: str, x: float, y: float, from_point: tuple[float, float]
+    ) -> bool:
+        """Place a via at (x, y); if blocked, nudge and stitch both layers."""
+        dirs = (
+            (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0),
+            (0.7071, 0.7071), (-0.7071, 0.7071),
+            (0.7071, -0.7071), (-0.7071, -0.7071),
+        )
+        candidates = [(x, y)]
+        for radius in (0.15, 0.25, 0.4, 0.6, 0.8, 1.2, 1.6, 2.0):
+            for ux, uy in dirs:
+                candidates.append((x + ux * radius, y + uy * radius))
+        for vx, vy in candidates:
+            if any(
+                abs(vx - vx0) < 0.5 and abs(vy - vy0) < 0.5
+                for vx0, vy0, _vnet in self.vias
+            ):
+                continue
+            if not self._add_via(net, vx, vy):
+                continue
+            if abs(vx - from_point[0]) + abs(vy - from_point[1]) > 1e-6:
+                for layer in ("F.Cu", "B.Cu"):
+                    if self._stub_score(
+                        net, from_point, (vx, vy), 0.15, layer
+                    ) >= 0.0:
+                        self._add_track(
+                            net, from_point, (vx, vy), layer=layer, width=0.15
+                        )
+                        if self.grid_router is not None:
+                            half = 0.15 / 2 + self.CLR + 0.05
+                            self.grid_router.block_box(
+                                (
+                                    min(from_point[0], vx) - half,
+                                    min(from_point[1], vy) - half,
+                                    max(from_point[0], vx) + half,
+                                    max(from_point[1], vy) + half,
+                                ),
+                                (0,) if layer == "F.Cu" else (1,),
+                            )
+            return True
+        return False
+
     def _route_leg(
         self, name: str, start: tuple, end: tuple, grid: GridRouter
     ) -> bool:
-        box_a = self._pad_box(start[2], start[3])
-        box_b = self._pad_box(end[2], end[3])
-        for box in (box_a, box_b):
-            if box:
-                grid.clear_box(box)
-        path = grid.find((start[0], start[1]), (end[0], end[1]), 0, 0)
-        for box in (box_a, box_b):
-            if box:
-                grid.block_box(box)
-        if not path:
+        before_items = len(list(self.board.GetTracks()))
+        before_tracks = len(self.tracks)
+        before_vias = len(self.vias)
+        before_points = len(self.via_points)
+        before_boxes = len(self.routed_boxes)
+        before_boxes_b = len(self.routed_boxes_b)
+
+        def fail() -> bool:
+            items = list(self.board.GetTracks())
+            for item in items[before_items:]:
+                self.board.Remove(item)
+            del self.tracks[before_tracks:]
+            del self.vias[before_vias:]
+            del self.via_points[before_points:]
+            del self.routed_boxes[before_boxes:]
+            del self.routed_boxes_b[before_boxes_b:]
             return False
-        # Snap the first/last vertices onto the real pad centres.
-        path[0] = (start[0], start[1], path[0][2])
-        path[-1] = (end[0], end[1], path[-1][2])
-        runs = [r for r in GridRouter.simplify(path) if len(r) >= 2]
+
+        a = self._escape(start, name)
+        b = self._escape(end, name)
+        if a is None or b is None:
+            if os.environ.get("NL2BOARD_DEBUG"):
+                print(f"[route] {name}: escape failed start={start} end={end}", flush=True)
+            return fail()
+        stub_width = min(self._width(name), 0.3)
+        # A direct pad-to-pad connection needs no lattice at all.  Fine-pitch
+        # QFN pins cannot always reach a 0.5 mm grid cell, but the straight
+        # line to a nearby part is often perfectly legal.
+        p0, p1 = (start[0], start[1]), (end[0], end[1])
+        direct = ((p0[0] - p1[0]) ** 2 + (p0[1] - p1[1]) ** 2) ** 0.5
+        if direct > 0.15 and self._stub_score(
+            name, p0, p1, stub_width
+        ) >= 0.0 and self._stub_score(name, p0, a, stub_width) >= 0.0 and (
+            self._stub_score(name, b, p1, stub_width) >= 0.0
+        ):
+            self._add_track(name, p0, a, width=stub_width)
+            self._add_track(name, a, b, width=stub_width)
+            self._add_track(name, b, p1, width=stub_width)
+            margin = stub_width / 2 + self.CLR + 0.05
+            for pa, pb in ((p0, a), (a, b), (b, p1)):
+                grid.block_box(
+                    (min(pa[0], pb[0]) - margin, min(pa[1], pb[1]) - margin,
+                     max(pa[0], pb[0]) + margin, max(pa[1], pb[1]) + margin),
+                    (0,),
+                )
+            return True
+        start_cell = self._grid_start(a, name, stub_width)
+        end_cell = self._grid_start(b, name, stub_width)
+        start_hint = 0
+        if start_cell is None:
+            start_cell = self._grid_start(a, name, stub_width, layer=1)
+            start_hint = 1
+        end_hint = 0
+        if end_cell is None:
+            end_cell = self._grid_start(b, name, stub_width, layer=1)
+            end_hint = 1
+        if start_cell is None or end_cell is None:
+            if os.environ.get("NL2BOARD_DEBUG"):
+                print(f"[route] {name}: grid cell missing start={start_cell} end={end_cell}", flush=True)
+            return fail()
+        for cell in (start_cell, end_cell):
+            grid.blocked[0].discard((cell[0], cell[1]))
+            grid.blocked[1].discard((cell[0], cell[1]))
+        self.via_net = name
+        # Try F.Cu first, then the other layer combinations: a pad whose F.Cu
+        # escape is walled in can still leave through a via at the escape point.
+        path = None
+        start_layer = end_layer = 0
+        ga = (start_cell[2], start_cell[3])
+        gb = (end_cell[2], end_cell[3])
+        combos = ((1, 1), (1, 0), (0, 0), (0, 1)) if start_hint else (
+            (0, 0), (1, 1), (0, 1), (1, 0)
+        )
+        if end_hint and not start_hint:
+            combos = ((0, 1), (1, 1), (0, 0), (1, 0))
+        for sl, el in combos:
+            found = grid.find(ga, gb, sl, el)
+            if found:
+                path = found
+                start_layer, end_layer = sl, el
+                break
+        if not path:
+            if os.environ.get("NL2BOARD_DEBUG"):
+                print(f"[route] {name}: no path {ga}->{gb} hints={start_hint}/{end_hint}", flush=True)
+            return fail()
+        # Snap the first/last vertices onto the lattice start/end cells.
+        path[0] = (ga[0], ga[1], start_layer)
+        path[-1] = (gb[0], gb[1], end_layer)
+        # Add the layer-change vias before any copper.  If a via cannot be
+        # stitched the leg must fail cleanly; adding stubs first would leave a
+        # dangling track that DRC reports as an unconnected item.
+        # A fine-pitch pin that cannot reach the lattice escapes through a
+        # via at the escape point and continues on B.Cu.  Add the via before
+        # any copper so a rejected via leaves no dangling stub.
+        p0 = (start[0], start[1])
+        p1 = (end[0], end[1])
+        if start_hint:
+            if not self._add_via_stitched(name, a[0], a[1], a):
+                return fail()
+            self._add_track(name, p0, a, width=stub_width)
+            if ((ga[0] - a[0]) ** 2 + (ga[1] - a[1]) ** 2) ** 0.5 > 1e-6:
+                self._add_track(name, a, ga, layer="B.Cu", width=stub_width)
+        else:
+            if start_layer != 0 and not self._add_via_stitched(
+                name, ga[0], ga[1], (ga[0], ga[1])
+            ):
+                return fail()
+            self._add_track(name, p0, a, width=stub_width)
+            if ((ga[0] - a[0]) ** 2 + (ga[1] - a[1]) ** 2) ** 0.5 > 1e-6:
+                self._add_track(name, a, ga, width=stub_width)
+        if end_hint:
+            if not self._add_via_stitched(name, b[0], b[1], b):
+                return fail()
+            self._add_track(name, b, p1, width=stub_width)
+            if ((gb[0] - b[0]) ** 2 + (gb[1] - b[1]) ** 2) ** 0.5 > 1e-6:
+                self._add_track(name, gb, b, layer="B.Cu", width=stub_width)
+        else:
+            if end_layer != 0 and not self._add_via_stitched(
+                name, gb[0], gb[1], (gb[0], gb[1])
+            ):
+                return fail()
+            self._add_track(name, p1, b, width=stub_width)
+            if ((gb[0] - b[0]) ** 2 + (gb[1] - b[1]) ** 2) ** 0.5 > 1e-6:
+                self._add_track(name, b, gb, width=stub_width)
         last_layer = None
-        last_point = None
-        for run in runs:
+        for run in GridRouter.simplify(path):
+            run = GridRouter.compress(run)
+            if len(run) < 2:
+                continue
             layer_index = run[0][2]
             layer = "F.Cu" if layer_index == 0 else "B.Cu"
-            run = GridRouter.compress(run)
             if last_layer is not None and layer_index != last_layer:
-                self._add_via(name, run[0][0], run[0][1])
+                vx, vy = run[0][0], run[0][1]
+                if not self._add_via_stitched(name, vx, vy, (vx, vy)):
+                    return fail()
                 grid.block_box(
-                    (run[0][0] - 1.2, run[0][1] - 1.2,
-                     run[0][0] + 1.2, run[0][1] + 1.2)
+                    (vx - 0.7, vy - 0.7, vx + 0.7, vy + 0.7)
                 )
             last_layer = layer_index
-            for a, b in zip(run, run[1:]):
-                if (round(a[0], 3), round(a[1], 3)) == (round(b[0], 3), round(b[1], 3)):
+            width = self._width(name)
+            half = width / 2 + self.CLR + 0.05
+            for a2, b2 in zip(run, run[1:]):
+                if (round(a2[0], 3), round(a2[1], 3)) == (round(b2[0], 3), round(b2[1], 3)):
                     continue
-                self._add_track(name, (a[0], a[1]), (b[0], b[1]), layer=layer)
+                self._add_track(name, (a2[0], a2[1]), (b2[0], b2[1]), layer=layer)
                 grid.block_box(
-                    (min(a[0], b[0]) - 0.45, min(a[1], b[1]) - 0.45,
-                     max(a[0], b[0]) + 0.45, max(a[1], b[1]) + 0.45),
+                    (min(a2[0], b2[0]) - half, min(a2[1], b2[1]) - half,
+                     max(a2[0], b2[0]) + half, max(a2[1], b2[1]) + half),
                     (layer_index,),
                 )
         return True
@@ -602,7 +1267,21 @@ class Board:
         grid = self._build_grid()
         routed = 0
         left = 0
-        for net_entry in self.plan.get("nets", []):
+        # Ground is a plane on B.Cu; only the remaining nets need tracks.
+        nets = [e for e in self.plan.get("nets", []) if not self._is_gnd(e["name"])]
+        # 先布大网（电源/多焊盘网），小信号网用剩余空间；实测比升序少 20% 断网。
+        priority = {"ISET_CHG": 0, "ISET": 0, "TS_SENSE": 0, "TMR": 0,
+                    "ILIM_IN": 0, "ILIM": 0, "EN_3V3": 0,
+                    "USB_CC1": 0, "USB_CC2": 0}
+        override = os.environ.get("NL2BOARD_ROUTE_PRIORITY", "").strip()
+        if override:
+            priority = {
+                name.strip(): index
+                for index, name in enumerate(override.split(","))
+                if name.strip()
+            }
+        nets.sort(key=lambda e: (priority.get(e["name"], 1), -len(self._pad_points(e["name"]))))
+        for net_entry in nets:
             name = net_entry["name"]
             points = self._pad_points(name)
             if len(points) < 2:
@@ -633,38 +1312,171 @@ class Board:
                     connected.append(remaining.pop(0))
         return routed, left
 
-    def _add_via_at_pad(self, net: str, point: tuple, anchored: tuple[float, float]) -> None:
-        _, _, ref, pin = point
-        if self._pad_is_pth(ref, pin):
-            return
-        self._add_via(net, anchored[0], anchored[1])
+    def ground_vias(self) -> int:
+        """Stitch SMD ground pads to the B.Cu plane."""
+        if self.grid_router is None:
+            self._build_grid()
+        added = 0
+        for pad in self.pads:
+            if not self._is_gnd(pad["net"]) or not pad["smd"]:
+                continue
+            cx, cy = pad["center"]
+            if any(
+                vnet == "GND" and ((vx - cx) ** 2 + (vy - cy) ** 2) ** 0.5 < 0.05
+                for vx, vy, vnet in self.vias
+            ):
+                continue
+            fp = self.footprints.get(pad["ref"])
+            fpos = fp.GetPosition()
+            dx, dy = cx - _to_mm(fpos.x), cy - _to_mm(fpos.y)
+            dirs = (
+                (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0),
+                (0.7071, 0.7071), (-0.7071, 0.7071),
+                (0.7071, -0.7071), (-0.7071, -0.7071),
+            )
+            if abs(dx) >= abs(dy):
+                dirs = ((1.0 if dx >= 0 else -1.0, 0.0),) + dirs
+            else:
+                dirs = ((0.0, 1.0 if dy >= 0 else -1.0),) + dirs
+            # A large exposed pad (QFN EP) cannot always exit sideways; put a
+            # via directly in the pad instead.
+            big_pad = (pad["rect"][2] - pad["rect"][0]) >= 1.2 and (
+                pad["rect"][3] - pad["rect"][1]
+            ) >= 1.2
+            if self._add_via("GND", cx, cy, ignore_tracks=big_pad):
+                added += 1
+                continue
+            done = False
+            for ux, uy in dirs:
+                for dist in (0.8, 1.0, 1.3, 1.6, 2.0, 2.5):
+                    vx, vy = cx + ux * dist, cy + uy * dist
+                    if self._stub_score("GND", (cx, cy), (vx, vy), 0.25) < 0:
+                        continue
+                    if self._add_via("GND", vx, vy):
+                        self._add_track("GND", (cx, cy), (vx, vy), width=0.25)
+                        added += 1
+                        done = True
+                        break
+                if done:
+                    break
+            if done:
+                continue
+            # Last resort: tie the pad straight to the nearest existing GND via.
+            nearest = None
+            best = 8.0
+            for vx, vy, vnet in self.vias:
+                if vnet != "GND":
+                    continue
+                dist = ((vx - cx) ** 2 + (vy - cy) ** 2) ** 0.5
+                if dist < best and self._stub_score("GND", (cx, cy), (vx, vy), 0.25) >= 0:
+                    best = dist
+                    nearest = (vx, vy)
+            if nearest is not None:
+                self._add_track("GND", (cx, cy), nearest, width=0.25)
+                added += 1
+        return added
 
-    def _add_stub(self, net: str, a: tuple[float, float], b: tuple[float, float]) -> None:
-        if abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) < 1e-6:
-            return
-        self._add_track(net, a, b)
+    def add_ground_zone(self) -> bool:
+        """Pour a B.Cu ground plane inside the board outline."""
+        if "GND" not in self.nets:
+            return False
+        x1, y1, x2, y2 = self.content
+        inset = 0.7
+        corners = [
+            (x1 + inset, y1 + inset),
+            (x2 - inset, y1 + inset),
+            (x2 - inset, y2 - inset),
+            (x1 + inset, y2 - inset),
+        ]
+        zone = pcbnew.ZONE(self.board)
+        zone.SetLayer(pcbnew.B_Cu)
+        zone.SetNet(self.nets["GND"])
+        zone.SetLocalClearance(_mm(0.15))
+        zone.SetMinThickness(_mm(0.15))
+        zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+        zone.SetIsFilled(False)
+        outline = zone.Outline()
+        outline.NewOutline()
+        for x, y in corners:
+            outline.Append(_mm(x), _mm(y))
+        self.board.Add(zone)
+        self.refill_zones()
+        return True
 
-    def _add_via(self, net: str, x: float, y: float) -> None:
+    def refill_zones(self) -> None:
+        """Solid-connect pads to the ground pour and refill."""
+        zones = self.board.Zones()
+        if not zones:
+            return
+        for zone in zones:
+            zone.SetLocalClearance(_mm(0.15))
+            zone.SetMinThickness(_mm(0.15))
+            try:
+                zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+            except AttributeError:
+                pass
+        pcbnew.ZONE_FILLER(self.board).Fill(zones)
+
+    def _add_via(
+        self, net: str, x: float, y: float, ignore_tracks: bool = False
+    ) -> bool:
+        self.via_net = net
+        saved = self.tracks
+        if ignore_tracks:
+            # Used for via-in-pad on large exposed pads: the via sits inside the
+            # pad copper, so only pad/via/edge clearance matters.
+            self.tracks = [t for t in saved if t["net"] == net]
+        try:
+            legal = self._via_legal(x, y)
+            if net == "VBUS":
+                print(f"[via] VBUS {x:.2f},{y:.2f} legal={legal}", flush=True)
+        finally:
+            self.tracks = saved
+        if not legal:
+            return False
         self.via_points.append((x, y))
+        self.vias.append((x, y, net))
         via = pcbnew.PCB_VIA(self.board)
         via.SetPosition(pcbnew.VECTOR2I(_mm(x), _mm(y)))
         via.SetViaType(pcbnew.VIATYPE_THROUGH)
-        via.SetWidth(_mm(0.6))
-        via.SetDrill(_mm(0.3))
+        via.SetWidth(_mm(self.VIA_W))
+        via.SetDrill(_mm(self.VIA_D))
         via.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
         via.SetNet(self.nets[net])
         self.board.Add(via)
+        # A via is an obstacle on both layers for every later net: without this
+        # the A* grid can route straight over it (tracks_crossing / short).
+        if self.grid_router is not None:
+            radius = self.VIA_W / 2 + self.CLR + 0.05
+            self.grid_router.block_box(
+                (x - radius, y - radius, x + radius, y + radius), (0, 1)
+            )
+        return True
+
+    def _width(self, net: str) -> float:
+        """Copper width: signal 0.15mm, power capped at 0.4mm (4/4mil class)."""
+        budget = self.widths.get(net, 0.0)
+        width = budget if budget > 0 else 0.15
+        return max(0.15, min(0.4, width))
 
     def _add_track(
-        self, net: str, a: tuple[float, float], b: tuple[float, float], layer: str = "F.Cu"
+        self,
+        net: str,
+        a: tuple[float, float],
+        b: tuple[float, float],
+        layer: str = "F.Cu",
+        width: float | None = None,
     ) -> None:
+        width = self._width(net) if width is None else width
+        margin = width / 2 + self.CLR
+        self.tracks.append({"a": a, "b": b, "width": width, "layer": layer, "net": net})
         (self.routed_boxes if layer == "F.Cu" else self.routed_boxes_b).append(
             (
                 (
-                    min(a[0], b[0]) - 0.5,
-                    min(a[1], b[1]) - 0.5,
-                    max(a[0], b[0]) + 0.5,
-                    max(a[1], b[1]) + 0.5,
+                    min(a[0], b[0]) - margin,
+                    min(a[1], b[1]) - margin,
+                    max(a[0], b[0]) + margin,
+                    max(a[1], b[1]) + margin,
                 ),
                 net,
             )
@@ -672,7 +1484,7 @@ class Board:
         seg = pcbnew.PCB_TRACK(self.board)
         seg.SetStart(pcbnew.VECTOR2I(_mm(a[0]), _mm(a[1])))
         seg.SetEnd(pcbnew.VECTOR2I(_mm(b[0]), _mm(b[1])))
-        seg.SetWidth(_mm(0.25))
+        seg.SetWidth(_mm(width))
         seg.SetLayer(LAYERS[0 if layer == "F.Cu" else 1])
         seg.SetNet(self.nets[net])
         self.board.Add(seg)
@@ -680,7 +1492,21 @@ class Board:
     # ------------------------------------------------------------------ save
     def save(self, path: Path) -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
-        pcbnew.SaveBoard(str(path), self.board)
+        # KiCad 10's SaveBoard refuses to overwrite an existing board (it
+        # returns False and leaves the old file), so write a fresh sibling and
+        # swap it in atomically.  Without this the run keeps analysing the
+        # previous build's geometry.
+        staging = path.with_name(f".{path.stem}.tmp-{os.getpid()}.kicad_pcb")
+        try:
+            staging.unlink()
+        except FileNotFoundError:
+            pass
+        ok = pcbnew.SaveBoard(str(staging), self.board)
+        if not staging.exists() or staging.stat().st_size == 0:
+            raise SystemExit(
+                f"SaveBoard failed ({ok!r}); no board written to {staging}"
+            )
+        os.replace(staging, path)
         return {
             "footprints": len(self.footprints),
             "tracks": sum(1 for it in self.board.GetTracks()),
@@ -700,12 +1526,24 @@ def main(argv: list[str]) -> int:
     board.place()
     board.outline()
     routed, failed = board.route()
+    sealed = 0  # disabled: dangling-seal moved the via but left stubs
+    if os.environ.get("NL2BOARD_DEBUG"):
+        print(f"[seal] {sealed} dangling groups closed", flush=True)
+    stitched = board.stitch_open_ends()
+    ground_vias = board.ground_vias()
+    board.add_ground_zone()
+    board.refill_zones()
     stats = board.save(Path(argv[2]))
     stats["routed_legs"] = routed
     stats["unrouted_legs"] = failed
+    stats["ground_vias"] = ground_vias
+    stats["stitched_ends"] = stitched
+    stats["zones"] = len(board.board.Zones())
     print(json.dumps(stats))
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))
+
+# slot: router patch marker

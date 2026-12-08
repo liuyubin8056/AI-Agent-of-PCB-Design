@@ -1,0 +1,99 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-12-08T16:48:00",
+    "ignored_checks": [
+        {
+            "description": "Footprint has no courtyard defined",
+            "key": "missing_courtyard"
+        },
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads",
+            "key": "footprint_type_mismatch"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning"
+    ],
+    "kicad_version": "10.0.7",
+    "schematic_parity": [],
+    "source": "pcb.kicad_pcb",
+    "unconnected_items": [
+        {
+            "description": "Missing connection between items",
+            "items": [
+                {
+                    "description": "走线 [GND] (F.Cu), 长度: 0.3250 mm",
+                    "pos": {
+                        "x": 12.675,
+                        "y": 48.995
+                    },
+                    "uuid": "e965ec96-e056-4c61-9ce8-b78573c60692"
+                },
+                {
+                    "description": "走线 [GND] (B.Cu), 长度: 0.1751 mm",
+                    "pos": {
+                        "x": 12.5,
+                        "y": 49.0
+                    },
+                    "uuid": "c2e08fcc-3050-43d3-a32b-5da7a0eab897"
+                }
+            ],
+            "severity": "error",
+            "type": "unconnected_items"
+        }
+    ],
+    "violations": [
+        {
+            "description": "间距违规 ( 间距 0.2000 mm; 实际 0.1550 mm)",
+            "items": [
+                {
+                    "description": "F.Cu 上 C6 的焊盘 2 [GND]",
+                    "pos": {
+                        "x": 29.455,
+                        "y": 75.144999
+                    },
+                    "uuid": "4519f4dd-eb7f-4198-8724-dd8714499d63"
+                },
+                {
+                    "description": "过孔 [+3V3] (F.Cu - B.Cu)",
+                    "pos": {
+                        "x": 28.5,
+                        "y": 75.0
+                    },
+                    "uuid": "dc104b1d-055f-4d04-8205-589b546f7cbf"
+                }
+            ],
+            "severity": "error",
+            "type": "clearance"
+        },
+        {
+            "description": "Track has unconnected end",
+            "items": [
+                {
+                    "description": "走线 [GND] (B.Cu), 长度: 0.1751 mm",
+                    "pos": {
+                        "x": 12.5,
+                        "y": 49.0
+                    },
+                    "uuid": "c2e08fcc-3050-43d3-a32b-5da7a0eab897"
+                }
+            ],
+            "severity": "warning",
+            "type": "track_dangling"
+        }
+    ]
+}

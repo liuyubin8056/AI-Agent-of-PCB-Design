@@ -22,6 +22,11 @@ class LibraryError(LookupError):
     """Raised when a lib_id cannot be resolved."""
 
 
+def _plain_pin_name(name: str) -> str:
+    """Strip KiCad's overline markup: ``~{PGOOD}`` -> ``PGOOD``."""
+    return name.replace("~{", "").replace("}", "").strip()
+
+
 @dataclass(frozen=True)
 class Pin:
     number: str
@@ -69,11 +74,21 @@ class SymbolInfo:
         return sorted({p.unit for p in self.pins if p.unit > 0})
 
     def pin(self, token: str, unit: int | None = None) -> Pin:
-        """Resolve ``A``/``K``/``1`` style pin references (optionally per unit)."""
-        norm = token.strip()
+        """Resolve ``A``/``K``/``1`` style pin references (optionally per unit).
+
+        KiCad spells an overline pin as ``~{NAME}`` (PGOOD is saved as
+        ``~{PGOOD}``).  Models and older designs write the plain name, so both
+        spellings resolve to the same pin instead of silently reading as
+        "unknown pin" and leaving the pad unconnected.
+        """
+        norm = _plain_pin_name(token.strip())
         pins = self.pins_of(unit) if unit else self.pins
         for p in pins:
-            if p.name and p.name not in ("~",) and p.name.upper() == norm.upper():
+            if (
+                p.name
+                and p.name not in ("~",)
+                and _plain_pin_name(p.name).upper() == norm.upper()
+            ):
                 return p
         for p in pins:
             if p.number.upper() == norm.upper():

@@ -4,10 +4,10 @@
 >
 > | 项 | 值 |
 > | --- | --- |
-> | 交接状态 | 方波发生器已完成真实 LLM 全流程：计划通过、ERC 0、网表 0 mismatch；`status=warning` 仅有视觉/规格告警，详见 §2.2 |
-> | 最后更新 | 2026-12-04 |
-> | 分支 / 最新提交 | `dev`；HEAD `65ace90`（交接文档提交），共 **20 个提交**；当前工作树另有未提交修改；`main` 未读写 |
-> | 验证基线 | `PYTHONPATH=src python -m unittest discover -s tests -v` → **62 tests OK** |
+> | 交接状态 | 原理图返工门禁已收紧：确定性错误/视觉 error 未清零时不导出、不画 PCB；PCB 增加独立审计+专家评审，未通过时隐藏板图。最新 BQ24295 run 原理图 0 错误，PCB 仍有 2 个网络未布通，详见 §2.3.1 |
+> | 最后更新 | 2026-12-08 |
+> | 分支 / 最新提交 | `dev`；`65ace90` 之后有 2026-12-08 工作树变更；`main` 未读写 |
+> | 验证基线 | `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **113 passed**；另有 6 failed + 2 errors 均为沙箱 `TMP` 权限问题（见 §2.3.1） |
 > | 运行环境 | Windows 11 · Python 3.13.7 · KiCad 10.0.7（`F:\KiCard`）· Node 22.19 |
 
 ---
@@ -124,7 +124,7 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 
 ---
 
-## 2. 当前进度快照（2026-12-04）
+## 2. 当前进度快照（2026-12-08）
 
 ### 2.1 能力矩阵
 
@@ -214,6 +214,56 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 
 **warning 的含义及剩余限制**：这是已生成的可调 NE555 方波电路，不是 JSON/发射失败。CLI 对 `warning` 状态返回退出码 1；本次确定性检查仍全部通过。网表审查提醒：输出没有缓冲，低阻负载会使幅值下垂；频率与占空比的调节互相影响；二极管压降会令极限频率/占空比偏离估算。不能把当前设计宣传为保证 `0–5V` 或频率/占空比完全独立。视觉审查另有 4 条排版建议：定时线跨功能框、+5V 符号靠近定时线、NE555 引脚名拥挤、网络标签重复。需要输出带载/严格 0–5V 或独立调节时，应先加入合适缓冲/重新设计定时网络，再以仿真和实测验收；当前尚未做 SPICE 仿真。
 
+### 2.3.1 2026-12-08 变更：原理图门禁、PCB 审查、清理与遗留
+
+#### 原理图门禁（pipeline.py / review.py / prompts.py / html.py）
+
+- 视觉审查不再 advisory：`review_visual` 的 `error` 直接阻断；无 evidence 的错误仍会降为 warning（防空口说）。
+- 视觉 warning 会作为改进项进入返工；模型改不动时记 `visual_notes` 并接受，避免死循环。视觉审查调用失败/超时不再当通过，status 至少为 warning。
+- 确定性错误未清零时：不导出 PDF/PNG/SVG/网表/BOM、不画 PCB，`artifacts.withheld="schematic-not-clean"`，HTML 只显示错误报告。
+- `REPAIR_SYSTEM` 重写：逐条 issue、修根因、保持 refdes 与电气意图、禁止删网/删器件掩盖、输出完整 JSON。
+- 新增 `tests/test_gate.py`、`tests/test_review.py` 回归门禁判定与“失败不展示”。
+
+#### PCB 审计 + 专家评审（pcb_audit.py / pcb_review.py）
+
+- `pcb_audit.py`：JLC 2 层工艺规则、电源线宽预算、封装/引脚映射、孤岛网络、去耦距离、板边/安装孔/丝印/庭院等 A1xx 检查。
+- `pcb_review.py`：P0/P1/P2 分级、证据强制、12 项 checklist、score/blocking；离线时也 fail-closed。
+- 门禁：PCB `drc.errors>0`、`unconnected>0` 或 review `blocking=true` 时 `pcb_hidden=true`，删除 `pcb.png/pcb3d.png`，只保留 `.kicad_pcb`、DRC、audit、review 作为证据；HTML 不再展示未通过板图。
+
+#### 最新验证（20261208-201822，seed=163842 的 `02_design.json`）
+
+| 项 | 结果 |
+| --- | --- |
+| 原理图 | classic 候选网表 0 mismatch / ERC 0；`schematic_clean=true` |
+| 视觉审查 | 1 次，7 条 warning，无 error；adoptions=1 |
+| PCB | 18 封装、153 走线；DRC 3 unconnected（VBUS/+3V3 细间距逃逸失败） |
+| PCB 审查 | audit 80/100；review 68/100、verdict=fail、12 条 issues、blocking=true |
+| 交付 | `status=fail`；`pcb_hidden=true`，报告不显示板图 |
+
+#### 为什么 180035 返工 3 轮仍有“确定性错误”
+
+不是模型能力问题，而是 **classic 发射器/路由器** 的问题：
+
+1. 第 1 轮后 `05_repair0_diagnostics.json` 只剩 `V033` warning，设计 IR 已没有 error；但 `07_netlist_check.json` 仍有 5 条 `V040/V041`。
+2. 这 5 条是经典 Router 把 `R3:1/R4:1/U1:1/U1:16` 并网、并漏掉 `C2/C4/U1:10/U2:1/U2:3` 等网，属于 **画线短路/漏连**，不是 JSON 里的连接错误。
+3. 返工只让 LLM 改 design JSON，LLM 不掌握坐标与走线，所以 `16→14→14→14` 三轮无进展；模型输出本身是合理且稳定的。
+4. 修复在代码侧：`auto` 模式保留 `labels` 候选（每个 pin 一个网络标签，不做几何互连），并让 `Router(isolate_nets=True)` 把异网已用 cell 当硬障碍、`_path_clear` 检查异网 pin/铜线。修复后同一 design 的 classic 候选为 30 走线 / 0 mismatch / 0 ERC，201822 直接选中 classic。
+
+#### 网页原理图预览失败
+
+- 根因：运行详情页无条件写 `<img src="{base}schematic.png">`；被门禁拦截、缺 PNG 或旧 run 无 `run_id` 时，浏览器只显示破图。
+- 修复：`webapp /api/run/{id}` 回填 `run_id`；`web/index.html` 给 img 加 `onerror="schImgFailed(this)"`，自动改用 `svg/schematic.svg`，仍失败则显示说明与 SVG/PDF 入口，不再出现破图。
+
+#### 清理
+
+- 删除 126 个 `pytest-cache-files-*` / `tmp*` 目录，以及 `.edge*`、`.nl2board-elk-*`、`.tmp_*`、`.probe*` 等临时物；nl2board 根目录不再有 pytest/tmp 目录。
+
+#### 测试与已知环境限制
+
+- `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **113 passed**。
+- 6 failed + 2 errors 均为 `PermissionError: [WinError 5] ...\Temp\dsh-...\api-run-1`（DSH 沙箱不允许写 TMP），不是代码回归；需要完整跑时用 `danger-full-access` 或把 `TMP/TEMP` 指到工作区。
+- PCB 未布通是当前唯一实质遗留：0.5mm pitch QFN/USB-C 在 2 层板上无逃逸通道，需 4 层、via-in-pad 或人工补线；当前按门禁隐藏板图，不冒充可投产。
+
 ### 2.3 已解决的 P0 阻塞
 
 LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；多单元 74 系列和多针连接器也覆盖在网表回读测试中。12-04 方波真实生成已通过计划评审、网表回读和 ERC；视觉审查现为建议，不会覆盖确定性失败。当前尚未用真实 LLM 验证网页端的完整交互流程；根因与回归细节见 §6.1。
@@ -222,9 +272,9 @@ LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；�
 
 | 指标 | 数值 |
 | --- | --- |
-| Python 源码 | `src/nl2board/` 28 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
-| 单元测试 | 10 个测试文件、**44 个用例**，全绿；含 LED / NE555 / 多单元加法器固定 IR、stub 碰撞、ERC/网表、网页 API |
-| 提交 | **20 个**（截至 `65ace90`，全部在 `dev`） |
+| Python 源码 | `src/nl2board/` 35 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
+| 单元测试 | 17 个测试文件、**121 个用例**（collected）；本地 **113 passed**，其余 8 个为沙箱 TMP 权限限制 |
+| 提交 | **33 个**（截至本次 2026-12-08 提交，全部在 `dev`） |
 | 运行产物 | `runs/` 下累计 100+ 次运行，可逐次回溯 |
 
 ---

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Iterable
 
 from .kicadlib import LibraryError, SymbolLibrary
+from .pinmap import expand
 from .schema import Design, IR, Net
 
 POWER_NAMES = {
@@ -186,6 +187,19 @@ def validate(design: Design, libs: SymbolLibrary) -> list[Diagnostic]:
                 out.append(Diagnostic("V030", "error", token, str(exc), hint))
                 continue
             pin_nets.setdefault(f"{ref}:{match.number}", []).append(net.name)
+            # A no-connect pin can never be part of a net: KiCad drops it from
+            # the netlist.  ``pinmap.expand`` already removes it, so this is a
+            # warning that documents the deterministic repair.
+            if getattr(match, "etype", "") == "no_connect":
+                out.append(
+                    Diagnostic(
+                        "V034",
+                        "warning",
+                        f"{ref}:{match.number}",
+                        f"pin {match.name} is a no-connect pin; removed from net '{net.name}'",
+                        f"{ref}:{match.number} was moved to no_connect automatically",
+                    )
+                )
 
     for token, nets in sorted(pin_nets.items()):
         if len(set(nets)) > 1:
@@ -225,6 +239,33 @@ def validate(design: Design, libs: SymbolLibrary) -> list[Diagnostic]:
             out.append(
                 Diagnostic("V016", "warning", comp.ref, "component is not connected to any net")
             )
+
+    # ---- every physical pin accounted for --------------------------------
+    # Pins drawn on one coordinate are aliases of the same net, so a USB-C
+    # receptacle or a charger that lists only one alias is still complete.
+    # Genuinely dangling pins are errors: the repair model must wire them (or
+    # mark them no_connect), because otherwise the PCB keeps floating pads.
+    coverage = expand(design, libs)
+    for label in coverage.visible_unconnected:
+        out.append(
+            Diagnostic(
+                "V032",
+                "error",
+                label,
+                "pin is neither on a net nor marked no_connect",
+                "add it to the matching net (check the pin table) or list it in no_connect",
+            )
+        )
+    for label in coverage.hidden_unconnected[:8]:
+        out.append(
+            Diagnostic(
+                "V033",
+                "warning",
+                label,
+                "hidden pin has no aliased connected pin",
+                "connect one pin of its stack; KiCad joins the hidden aliases automatically",
+            )
+        )
 
     # ---- design intent ----------------------------------------------------
     for comp in ir.components:

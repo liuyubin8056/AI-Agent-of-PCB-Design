@@ -12,12 +12,28 @@ from pathlib import Path
 
 from . import sexpr
 from .kicadlib import LibraryError, SymbolLibrary
+from .pinmap import AliasTable
 from .schema import IR
 from .validate import Diagnostic
 
 
 def _net_key(pins: set[tuple[str, str]]) -> frozenset[tuple[str, str]]:
     return frozenset(pins)
+
+
+def _canonical_nets(
+    nets: list[frozenset[tuple[str, str]]], table: AliasTable
+) -> list[frozenset[tuple[str, str]]]:
+    """Collapse stacked/hidden alias pins onto one logical pin.
+
+    KiCad joins pins drawn on the same coordinate automatically and its netlist
+    export lists every alias; comparing raw pin numbers therefore reports a
+    mismatch on every charger / USB-C design even when it is wired correctly.
+    """
+    return [
+        frozenset((ref, table.canonical(ref, pin)) for ref, pin in net)
+        for net in nets
+    ]
 
 
 def _ir_sets(ir: IR, libs: SymbolLibrary) -> list[frozenset[tuple[str, str]]]:
@@ -60,11 +76,12 @@ def _netlist_sets(path: Path) -> list[frozenset[tuple[str, str]]]:
 
 
 def check_netlist(ir: IR, libs: SymbolLibrary, netlist_path: Path) -> list[Diagnostic]:
-    expected = _ir_sets(ir, libs)
+    table = AliasTable.from_components(ir.components, libs)
+    expected = _canonical_nets(_ir_sets(ir, libs), table)
     expected_singletons = {net for net in expected if len(net) == 1}
     actual = [
         net
-        for net in _netlist_sets(netlist_path)
+        for net in _canonical_nets(_netlist_sets(netlist_path), table)
         if len(net) > 1 or net in expected_singletons
     ]
     remaining = list(actual)

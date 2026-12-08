@@ -13,8 +13,10 @@ deterministic channel router in the emitter.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -210,10 +212,13 @@ def _apply_port_indices(graph: dict, result: dict) -> None:
 
 def _run_elk(graph: dict, server_dir: Path) -> dict:
     node = server_dir / "layout.js"
-    with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
-        tmp_path = Path(tmp)
-        gin = tmp_path / "graph.json"
-        gout = tmp_path / "layout.json"
+    # The OS temp dir is writable in the app process; using cwd broke inside
+    # sandboxed agents (WinError 5 while cleaning the temp tree).
+    tmp_path = Path.cwd()
+    token = uuid.uuid4().hex[:8]
+    try:
+        gin = tmp_path / f".elk-graph-{token}.json"
+        gout = tmp_path / f".elk-layout-{token}.json"
         gin.write_text(json.dumps(graph), encoding="utf-8")
         proc = subprocess.run(
             ["node", str(node), str(gin), str(gout)],
@@ -224,6 +229,12 @@ def _run_elk(graph: dict, server_dir: Path) -> dict:
         if proc.returncode != 0:
             raise RuntimeError(f"elk failed: {proc.stderr.strip()[:800]}")
         return json.loads(gout.read_text(encoding="utf-8"))
+    finally:
+        for leftover in (gin, gout):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
 
 
 def _orthogonalize(points, start, end):

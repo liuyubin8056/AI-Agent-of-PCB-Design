@@ -3,199 +3,501 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>nl2board · 自然语言画电路板</title>
+<title>neoboard · 自然语言画电路板</title>
 <style>
-  :root {
-    --bg: #0b0f14; --panel: #111821; --panel-2: #0e141c; --line: #1e2a38;
-    --text: #dbe6f2; --muted: #7d8fa6; --accent: #3ddc97; --accent-2: #4aa8ff;
-    --warn: #ffb454; --fail: #ff6b6b; --ok: #3ddc97;
-    --mono: "Cascadia Code", Consolas, "JetBrains Mono", monospace;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-    height: 100vh; display: flex; flex-direction: column;
-  }
-  button { font: inherit; }
-  .ghost {
-    background: #0f1720; color: #c3d4e5; border: 1px solid var(--line);
-    border-radius: 8px; padding: 6px 12px; cursor: pointer;
-  }
-  .ghost:hover { border-color: #2f6f96; color: #e6f0fa; }
-  .ghost:disabled { opacity: .45; cursor: not-allowed; }
-  .ghost.danger { color: #ff9d9d; border-color: #4a1f1f; }
-  .primary {
-    background: linear-gradient(180deg, #1f8f66, #157253); color: #eafff5;
-    border: 1px solid #2aa87b; border-radius: 8px; padding: 8px 16px; cursor: pointer;
-    font-weight: 600;
-  }
-  .primary:hover { filter: brightness(1.08); }
-  .primary:disabled { opacity: .5; cursor: progress; }
-  .primary.small { padding: 4px 10px; font-size: 12px; }
+/* =========================================================================
+   nl2board · 深色、平静、中文优先的排版
+   间距 4/8px；正文 15px/1.6；字体仅用本机中文字体栈（离线可用）
+   ========================================================================= */
+:root {
+  --bg: #0c1117;
+  --bg-deep: #090d12;
+  --panel: #121a23;
+  --panel-2: #0f161d;
+  --panel-3: #17222f;
+  --line: #22303e;
+  --line-strong: #32475c;
+  --text: #e7eef7;
+  --text-2: #b8c9da;
+  --muted: #93a8bd;
+  --faint: #708697;
+  --accent: #45e0a1;
+  --accent-2: #5cb6ff;
+  --accent-3: #b79cff;
+  --warn: #f5b45c;
+  --fail: #ff7d7d;
+  --ok: #46d99b;
+  --focus: #79d5ff;
+  --ok-bg: rgba(70,217,155,.10);   --ok-line: rgba(70,217,155,.38);
+  --warn-bg: rgba(245,180,92,.10); --warn-line: rgba(245,180,92,.38);
+  --fail-bg: rgba(255,125,125,.10);--fail-line: rgba(255,125,125,.38);
+  --info-bg: rgba(92,182,255,.10); --info-line: rgba(92,182,255,.38);
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 24px; --sp-6: 32px;
+  --radius-sm: 8px; --radius: 12px; --radius-lg: 16px;
+  --shadow: 0 12px 32px rgba(0,0,0,.28);
+  --font: "Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",
+          system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono: "Cascadia Code","Cascadia Mono",Consolas,"JetBrains Mono",
+          "Noto Sans Mono CJK SC",ui-monospace,monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.6 var(--font); font-feature-settings: "tnum" 1;
+  height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+}
+::selection { background: rgba(92,182,255,.28); }
+h1,h2,h3,h4 { margin: 0; font-weight: 600; line-height: 1.35; }
+h1 { font-size: 28px; letter-spacing: -.01em; }
+h2 { font-size: 19px; }
+h3 { font-size: 16px; }
+h4 { font-size: 14.5px; }
+p { margin: 0 0 var(--sp-3); } p:last-child { margin-bottom: 0; }
+a { color: var(--accent-2); text-decoration: none; text-underline-offset: 2px; }
+a:hover { text-decoration: underline; }
+code,.mono { font-family: var(--mono); font-size: .9em; color: #cfe0f0; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+:focus:not(:focus-visible) { outline: none; }
 
-  .banner {
-    display: flex; gap: 10px; align-items: center; padding: 9px 22px; font-size: 12.5px;
-    border-bottom: 1px solid #3a2a12; background: #2a1d0c; color: #ffcf8a;
-  }
-  .banner.bad { border-color: #4a1f1f; background: #2a1010; color: #ff9d9d; }
-  .banner button { margin-left: auto; }
+/* 按钮：标签 14–15px，点击区域 ≥36px */
+button { font: inherit; color: inherit; }
+.ghost,.primary,.copy,.linkish {
+  min-height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--sp-2); padding: 6px 14px; border-radius: var(--radius-sm);
+  font-size: 14.5px; font-weight: 500; line-height: 1.2; cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s, filter .15s;
+  white-space: nowrap;
+}
+.ghost { background: #101922; color: var(--text-2); border: 1px solid var(--line); }
+.ghost:hover { border-color: var(--line-strong); color: var(--text); background: #152130; }
+.ghost:disabled { opacity: .45; cursor: not-allowed; }
+.ghost.danger { color: #ffa9a9; border-color: #4d2323; }
+.ghost.danger:hover { background: #2a1414; border-color: #7a3232; }
+.primary {
+  background: linear-gradient(180deg,#1f9d70,#147a58); color: #f0fff8;
+  border: 1px solid #2ab583; font-weight: 600;
+}
+.primary:hover { filter: brightness(1.08); }
+.primary:disabled { opacity: .55; cursor: progress; }
+.copy,.linkish {
+  min-height: 30px; padding: 3px 10px; font-size: 13px;
+  border: 1px solid var(--line); background: #101922; color: var(--muted);
+  border-radius: 999px;
+}
+.copy:hover,.linkish:hover { color: var(--text); border-color: var(--line-strong); }
 
-  header {
-    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
-    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #101823, #0b0f14);
-  }
-  header h1 { font-size: 17px; margin: 0; }
-  header .tag { font-size: 11px; color: var(--accent); border: 1px solid #1f4d3c;
-    padding: 2px 8px; border-radius: 999px; background: #0e241c; }
-  header .spacer { flex: 1; }
-  header a { color: var(--muted); text-decoration: none; font-size: 12px; }
-  .service { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
-  .dot.ok { background: var(--ok); box-shadow: 0 0 6px #3ddc9780; }
-  .dot.bad { background: var(--fail); }
+/* 顶部与横幅 */
+.banner {
+  display: flex; gap: var(--sp-3); align-items: center; padding: 10px 24px;
+  font-size: 14px; border-bottom: 1px solid var(--warn-line);
+  background: linear-gradient(180deg,#2a2010,#221a0d); color: #ffd9a0;
+}
+.banner.bad { border-color: var(--fail-line); background: linear-gradient(180deg,#2b1414,#211010); color: #ffb3b3; }
+.banner button { margin-left: auto; }
+header {
+  display: flex; align-items: center; gap: var(--sp-3); padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg,#111a24,#0c1117); flex-wrap: wrap;
+}
+header h1 { font-size: 20px; letter-spacing: .01em; }
+header h1 .dot-mark { color: var(--accent); }
+header .tag {
+  font-size: 13px; color: #a9e9cd; border: 1px solid #24543f;
+  padding: 2px 10px; border-radius: 999px; background: #0e241c; white-space: nowrap;
+}
+header .spacer { flex: 1; }
+header a { color: var(--muted); font-size: 13px; padding: 6px 4px; min-height: 32px; display: inline-flex; align-items: center; }
+header a:hover { color: var(--text); }
+.service { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(70,217,155,.5); }
+.dot.bad { background: var(--fail); }
 
-  main { flex: 1; display: flex; min-height: 0; }
-  aside {
-    width: 300px; border-right: 1px solid var(--line); background: var(--panel-2);
-    display: flex; flex-direction: column; min-height: 0;
-  }
-  .side-head {
-    padding: 10px 12px; font-size: 12px; color: var(--muted);
-    border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px;
-  }
-  .side-head .grow { flex: 1; }
-  .sessions { overflow: auto; padding: 8px; flex: 1; }
-  .session-item {
-    position: relative; padding: 9px 34px 9px 11px; border: 1px solid transparent;
-    border-radius: 9px; cursor: pointer; margin-bottom: 6px;
-  }
-  .session-item:hover { background: #131c26; border-color: var(--line); }
-  .session-item.active { background: #14222c; border-color: #24506b; }
-  .session-item .title {
-    font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .session-item .meta { font-size: 11px; color: var(--muted); margin-top: 3px;
-    display: flex; gap: 8px; align-items: center; }
-  .session-item .kill {
-    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-    opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer;
-    font-size: 15px; padding: 2px 6px; border-radius: 6px;
-  }
-  .session-item:hover .kill { opacity: 1; }
-  .session-item .kill:hover { color: var(--fail); background: #2a1414; }
-  .sessions-empty { color: var(--muted); font-size: 12px; padding: 12px; }
-  .orphans { border-top: 1px solid var(--line); padding: 10px 12px; font-size: 12px; color: var(--muted); }
-  .orphans summary { cursor: pointer; }
-  .orphan-item { padding: 6px 0; border-bottom: 1px dashed #1a2430; cursor: pointer; }
-  .orphan-item:hover { color: var(--text); }
+/* 布局 */
+main { flex: 1; display: flex; min-height: 0; }
+aside {
+  width: 312px; flex: 0 0 312px; border-right: 1px solid var(--line);
+  background: var(--panel-2); display: flex; flex-direction: column; min-height: 0;
+}
+.side-head {
+  padding: 12px 14px; font-size: 13px; color: var(--muted); letter-spacing: .02em;
+  border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: var(--sp-2);
+}
+.side-head .grow { flex: 1; }
+.sessions { overflow: auto; padding: var(--sp-2); flex: 1; }
+.session-item {
+  position: relative; padding: 10px 38px 10px 12px; border: 1px solid transparent;
+  border-radius: 10px; cursor: pointer; margin-bottom: 4px;
+  transition: background-color .12s, border-color .12s;
+}
+.session-item:hover { background: #141e29; border-color: var(--line); }
+.session-item.active { background: #15242f; border-color: #2a5a78; }
+.session-item .title {
+  font-size: 14px; line-height: 1.45; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.session-item .meta {
+  font-size: 13px; color: var(--muted); margin-top: 3px;
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+}
+.session-item .kill {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer;
+  font-size: 17px; width: 32px; height: 32px; border-radius: var(--radius-sm);
+}
+.session-item:hover .kill,.session-item:focus-within .kill { opacity: 1; }
+.session-item .kill:hover { color: var(--fail); background: #2a1414; }
+.sessions-empty { color: var(--muted); font-size: 13.5px; padding: 14px 12px; line-height: 1.6; }
+.orphans { border-top: 1px solid var(--line); padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.orphans summary { cursor: pointer; min-height: 30px; }
+.orphan-item { padding: 8px 2px; border-bottom: 1px dashed #1b2632; cursor: pointer; font-size: 13px; }
+.orphan-item:hover { color: var(--text); }
+.work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.session-bar {
+  display: flex; gap: var(--sp-2); align-items: center; padding: 10px 20px;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; background: rgba(15,22,29,.6);
+}
+.session-bar input {
+  flex: 1; min-width: 220px; background: #0d141c; border: 1px solid var(--line);
+  color: var(--text); border-radius: var(--radius-sm); padding: 8px 12px;
+  font: inherit; font-size: 14.5px; min-height: 38px;
+}
+.session-bar input:focus { border-color: #37627f; }
 
-  .work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .session-bar {
-    display: flex; gap: 8px; align-items: center; padding: 10px 18px;
-    border-bottom: 1px solid var(--line); flex-wrap: wrap;
-  }
-  .session-bar input {
-    flex: 1; min-width: 200px; background: #0d141c; border: 1px solid var(--line);
-    color: var(--text); border-radius: 8px; padding: 7px 11px; font: inherit;
-  }
-  details.ctx { border: 1px solid var(--line); border-radius: 8px; background: #0d141c; }
-  details.ctx summary { padding: 7px 11px; cursor: pointer; font-size: 12px; color: #b9cbdd; }
-  details.ctx > div { padding: 0 11px 11px; }
-  .ctx textarea {
-    width: 100%; min-height: 70px; background: #0b131b; color: var(--text);
-    border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit;
-  }
-  .references { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
-  .reference-item { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #b9cbdd; }
+/* 折叠面板 */
+details.ctx,details.panel,details.block,details.logbox {
+  border: 1px solid var(--line); border-radius: var(--radius); background: #0d151d;
+}
+details.ctx > summary,details.block > summary,details.panel > summary {
+  padding: 11px 14px; min-height: 44px; cursor: pointer; font-size: 14px;
+  color: var(--text-2); display: flex; align-items: center; gap: var(--sp-2);
+  list-style: none; user-select: none;
+}
+details.ctx > summary::-webkit-details-marker,
+details.block > summary::-webkit-details-marker,
+details.panel > summary::-webkit-details-marker { display: none; }
+details.ctx > summary::before,details.block > summary::before,details.panel > summary::before {
+  content: "▸"; color: var(--muted); font-size: 12px;
+  transition: transform .15s ease; display: inline-block; flex: 0 0 auto;
+}
+details[open] > summary::before { transform: rotate(90deg); }
+details.ctx > summary:hover,details.block > summary:hover,details.panel > summary:hover { color: var(--text); }
+details.ctx > div { padding: 0 14px 14px; }
+details.block > .block-body { padding: 2px 14px 14px; }
+.ctx textarea {
+  width: 100%; min-height: 84px; background: #0b131b; color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 10px 12px; font: inherit; font-size: 14.5px; resize: vertical;
+}
+.references { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: 4px; }
+.reference-item { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: 13.5px; color: var(--text-2); align-items: center; }
 
-  .scroll { flex: 1; overflow: auto; padding: 18px 22px 8px; }
-  .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
-  .empty h2 { color: #cfe0f0; font-size: 18px; margin: 0 0 6px; }
-  .examples { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
-  .examples button { max-width: 320px; text-align: left; }
-  .messages { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
-  .message { max-width: 82%; background: #101923; border: 1px solid var(--line);
-    border-radius: 10px; padding: 10px 13px; }
-  .message.user { align-self: flex-end; background: #12222c; border-color: #23495f; }
-  .message .meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-  .message .body { white-space: pre-wrap; }
+/* 工作区 */
+.scroll { flex: 1; overflow: auto; padding: var(--sp-5) 28px var(--sp-4); }
+.scroll > * { max-width: 1180px; margin-left: auto; margin-right: auto; }
+.empty { color: var(--muted); text-align: center; padding: 56px 20px; margin: 0 auto; }
+.empty h2 { color: var(--text); font-size: 22px; margin: 0 0 var(--sp-2); }
+.empty .hint { font-size: 14px; max-width: 60ch; margin: 0 auto; line-height: 1.7; }
+.examples { display: flex; gap: var(--sp-2); justify-content: center; flex-wrap: wrap; margin-top: var(--sp-5); }
+.examples button { max-width: 340px; text-align: left; white-space: normal; min-height: 40px; line-height: 1.45; }
+.messages { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-4); width: 100%; }
+.message {
+  max-width: min(760px,84%); background: #111a24; border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 12px 16px;
+}
+.message.user { align-self: flex-end; background: #12232e; border-color: #274a5f; }
+.message .meta { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.message .body { white-space: pre-wrap; line-height: 1.65; }
 
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    padding: 16px; margin-bottom: 14px; }
-  .card h2 { font-size: 15px; margin: 0 0 10px; color: #dbe6f2; }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .chip { font-size: 11.5px; padding: 2px 9px; border-radius: 999px;
-    border: 1px solid var(--line); color: #b9cbdd; background: #0e141c; }
-  .chip.ok { color: #b7f5d8; border-color: #1f5c46; background: #0e241c; }
-  .chip.warn { color: #ffd9a1; border-color: #5c471f; background: #241d0e; }
-  .chip.bad { color: #ffc0c0; border-color: #5c1f1f; background: #240e0e; }
-  .chip.muted { color: var(--muted); }
-  .hint { color: var(--muted); font-size: 12px; }
-  .result-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-  .result-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 16px; }
-  .result-body figure { margin: 0; }
-  .result-body img { width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .actions a, .actions button { font-size: 12.5px; }
-  .actions a { color: var(--accent-2); text-decoration: none; padding: 6px 10px;
-    border: 1px solid var(--line); border-radius: 8px; }
-  .actions a:hover { border-color: #2f6f96; }
-  table.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.kv td { padding: 4px 6px; border-bottom: 1px solid #16202b; vertical-align: top; }
-  table.kv td:first-child { color: var(--muted); width: 120px; }
-  details.block { margin-top: 10px; }
-  details.block summary { cursor: pointer; color: #a9c2d8; font-size: 12.5px; }
-  .issue { font-size: 12.5px; padding: 7px 10px; border-left: 3px solid var(--line); margin: 6px 0; }
-  .issue.error { border-color: var(--fail); }
-  .issue.warning { border-color: var(--warn); }
-  .issue .fix { color: var(--muted); }
-  .problem-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0 14px; }
-  .problem-head { font-weight: 600; margin-bottom: 6px; }
-  .pcb-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 14px 0; }
-  .pcb-images { display: flex; gap: 10px; flex-wrap: wrap; }
-  .pcb-images figure { flex: 1 1 320px; margin: 0; }
-  .pcb-images img { width: 100%; border-radius: 8px; background: #0b0f14; }
+/* 卡片与徽标 */
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: var(--sp-5); margin-bottom: var(--sp-4);
+  box-shadow: 0 1px 0 rgba(255,255,255,.02) inset;
+}
+.card > h2 { font-size: 19px; margin: 0 0 var(--sp-3); }
+.card p { color: var(--text-2); }
+.chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.chip {
+  font-size: 13px; line-height: 1.4; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--text-2); background: #0f1721; white-space: nowrap;
+}
+.chip.ok { color: #b6f5d8; border-color: var(--ok-line); background: var(--ok-bg); }
+.chip.warn { color: #ffdda6; border-color: var(--warn-line); background: var(--warn-bg); }
+.chip.bad { color: #ffc4c4; border-color: var(--fail-line); background: var(--fail-bg); }
+.chip.info { color: #c4e4ff; border-color: var(--info-line); background: var(--info-bg); }
+.chip.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.hint-sm { color: var(--muted); font-size: 13px; line-height: 1.55; }
 
-  .trace-item { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 6px; }
-  .trace-item.stage { border-color: #2f6f96; }
-  .trace-item.llm { border-color: var(--accent); }
-  .trace-item.tool { border-color: #b48cff; }
-  .trace-item.plan { border-color: var(--accent-2); }
-  .trace-item.result { border-color: #ffd166; }
-  .trace-item.error { border-color: var(--fail); }
-  .trace-title { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; }
-  .trace-kind { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-  .trace-body { font-size: 12px; color: #9fb2c6; margin-top: 3px; }
-  .trace-body pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 11.5px; color: #8fa4ba; }
-  .trace-body summary { cursor: pointer; color: #8fb6d6; font-size: 11.5px; }
+/* 状态大标题 */
+.hero {
+  display: flex; gap: var(--sp-4); align-items: flex-start; border: 1px solid var(--line);
+  border-radius: var(--radius-lg); padding: 22px 24px;
+  background: linear-gradient(180deg,#16212d,#111922);
+}
+.hero.ok { border-color: var(--ok-line); background: linear-gradient(180deg,#0f2a22,#0e1a17); }
+.hero.warn { border-color: var(--warn-line); background: linear-gradient(180deg,#2a2214,#1b1710); }
+.hero.bad { border-color: var(--fail-line); background: linear-gradient(180deg,#2a1616,#1b1112); }
+.hero-icon {
+  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid;
+  place-items: center; font-size: 22px; font-weight: 700;
+  border: 1px solid var(--line-strong); background: rgba(255,255,255,.04); color: var(--text);
+}
+.hero.ok .hero-icon { color: #8cf0c5; border-color: var(--ok-line); background: var(--ok-bg); }
+.hero.warn .hero-icon { color: #ffd188; border-color: var(--warn-line); background: var(--warn-bg); }
+.hero.bad .hero-icon { color: #ffaaaa; border-color: var(--fail-line); background: var(--fail-bg); }
+.hero-main { flex: 1; min-width: 0; }
+.hero-main h1 { font-size: 27px; margin: 0 0 6px; }
+.hero-sub { color: var(--text-2); font-size: 15px; line-height: 1.6; margin-bottom: 10px; }
+.section { margin-top: var(--sp-5); }
+.section:first-child { margin-top: 0; }
+.section-head { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.section-head h2 { font-size: 18px; }
+.section-head .hint { font-size: 13px; }
 
-  .composer { border-top: 1px solid var(--line); padding: 12px 20px; background: var(--panel-2); }
-  .composer textarea {
-    width: 100%; min-height: 76px; resize: vertical; background: #0d141c; color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit;
-  }
-  .composer textarea:focus { outline: none; border-color: #2f6f96; }
-  .composer .row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
-  .composer .row input {
-    flex: 1; background: #0d141c; color: var(--text); border: 1px solid var(--line);
-    border-radius: 9px; padding: 9px 12px; font: inherit;
-  }
-  .composer .row input:focus { outline: none; border-color: #2f6f96; }
+/* 本次要点 */
+.keypoints { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.keypoints li { position: relative; padding-left: 26px; color: var(--text-2); line-height: 1.6; }
+.keypoints li::before {
+  content: ""; position: absolute; left: 4px; top: .58em; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(69,224,161,.12);
+}
+.keypoints li strong { color: var(--text); font-weight: 600; }
 
-  .toast {
-    position: fixed; right: 20px; bottom: 90px; background: #16232f; border: 1px solid #2b4358;
-    color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 12.5px;
-    opacity: 0; transform: translateY(6px); transition: .18s; pointer-events: none;
-  }
-  .toast.show { opacity: 1; transform: none; }
-  .spinner { width: 12px; height: 12px; border: 2px solid #2a3a4a; border-top-color: var(--accent);
-    border-radius: 50%; display: inline-block; animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (max-width: 980px) {
-    .result-body { grid-template-columns: 1fr; }
-    aside { width: 240px; }
-  }
+/* 返工时间线 */
+.timeline { margin: 0; padding: 0 0 0 8px; list-style: none; }
+.tl-item {
+  position: relative; margin-left: 6px; padding: 0 0 var(--sp-4) 26px;
+  border-left: 1px solid var(--line-strong);
+}
+.tl-item:last-child { border-left-color: transparent; padding-bottom: 0; }
+.tl-dot {
+  position: absolute; left: -7px; top: 3px; width: 13px; height: 13px;
+  border-radius: 50%; background: var(--panel); border: 2px solid var(--accent-2);
+}
+.tl-item.ok .tl-dot { border-color: var(--ok); }
+.tl-item.warn .tl-dot { border-color: var(--warn); }
+.tl-item.bad .tl-dot { border-color: var(--fail); }
+.tl-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.tl-round {
+  font-size: 13px; color: var(--muted); font-family: var(--mono);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0 7px;
+  min-height: 22px; display: inline-flex; align-items: center;
+}
+.tl-stage { font-size: 15px; font-weight: 600; color: var(--text); }
+.tl-delta { font-family: var(--mono); font-size: 13.5px; color: var(--text-2); }
+.tl-delta .a { color: var(--fail); } .tl-delta .b { color: var(--ok); }
+.tl-delta .arrow { color: var(--muted); padding: 0 4px; }
+.tl-reason { font-size: 13.5px; color: var(--muted); margin-top: 3px; line-height: 1.55; max-width: 78ch; }
+
+/* 问题摘要（主视图 ≤5 条） */
+.issue-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pissue {
+  display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap;
+  padding: 9px 12px; border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: #0f1721; font-size: 14.5px;
+}
+.pissue.bad { border-left-color: var(--fail); }
+.pissue.warn { border-left-color: var(--warn); }
+.pissue .pissue-title { font-weight: 600; color: var(--text); }
+.pissue .pissue-target { color: var(--muted); font-size: 13px; }
+.issue {
+  font-size: 14px; padding: 9px 12px; border-left: 3px solid var(--line-strong);
+  margin: 6px 0; background: #0f1721; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.issue.error { border-color: var(--fail); }
+.issue.warning { border-color: var(--warn); }
+.issue .fix { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.issue .issue-title { font-weight: 600; }
+.issue .raw { color: var(--faint); font-size: 13px; margin-top: 2px; }
+.issue-group { margin-bottom: var(--sp-4); }
+.issue-group:last-child { margin-bottom: 0; }
+.issue-group h4 { color: var(--muted); font-size: 13.5px; font-weight: 600; letter-spacing: .02em; margin-bottom: var(--sp-2); }
+.issue-group .hint { margin-top: 4px; }
+
+/* PCB 深度审查 */
+.review-head {
+  display: flex; gap: var(--sp-4); align-items: center; flex-wrap: wrap;
+  padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line); margin-bottom: var(--sp-4);
+}
+.score { display: flex; align-items: baseline; gap: 6px; padding-right: var(--sp-4); border-right: 1px solid var(--line); }
+.score-value { font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.score-value.ok { color: var(--ok); } .score-value.warn { color: var(--warn); } .score-value.bad { color: var(--fail); }
+.score-unit { font-size: 14px; color: var(--muted); }
+.review-copy { flex: 1; min-width: 240px; }
+.review-copy h3 { font-size: 17px; margin-bottom: 4px; }
+.review-copy .hint { max-width: 72ch; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(158px,1fr)); gap: var(--sp-2); }
+.metric {
+  border: 1px solid var(--line); border-radius: var(--radius); background: #0f1721;
+  padding: 12px 14px; min-height: 76px;
+}
+.metric-k { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.metric-v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+.metric-v small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+.metric.bad .metric-v { color: var(--fail); }
+.metric.ok .metric-v { color: var(--ok); }
+.metric.warn .metric-v { color: var(--warn); }
+
+/* 表格：表头吸顶，长内容换行 */
+.table-wrap { overflow: auto; max-height: 440px; border: 1px solid var(--line); border-radius: var(--radius); }
+.table-wrap table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.table-wrap thead th {
+  position: sticky; top: 0; z-index: 1; background: #131d28; color: var(--muted);
+  font-size: 13px; font-weight: 600; text-align: left; padding: 10px 12px;
+  border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+}
+.table-wrap td { padding: 9px 12px; border-bottom: 1px solid #1a2531; vertical-align: top; overflow-wrap: anywhere; }
+.table-wrap tr:last-child td { border-bottom: 0; }
+.table-wrap tbody tr:hover td { background: rgba(255,255,255,.015); }
+.table-wrap td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table-title { font-size: 14px; color: var(--text-2); margin: var(--sp-4) 0 var(--sp-2); }
+table.kv { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.kv td { padding: 6px 8px; border-bottom: 1px solid #1a2531; vertical-align: top; overflow-wrap: anywhere; }
+table.kv td:first-child { color: var(--muted); width: 132px; }
+
+/* 审查发现 */
+.findings { display: flex; flex-direction: column; gap: var(--sp-3); }
+.finding-group > h3 {
+  font-size: 15.5px; color: var(--text); margin-bottom: var(--sp-2);
+  padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+.finding {
+  border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+  border-radius: var(--radius); padding: 12px 14px; background: #0f1721;
+}
+.finding.bad { border-left-color: var(--fail); }
+.finding.warn { border-left-color: var(--warn); }
+.finding.info { border-left-color: var(--accent-2); }
+.finding-head { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.finding-msg { font-weight: 600; font-size: 14.5px; }
+.finding-detail { margin-top: 4px; font-size: 13.5px; line-height: 1.55; color: var(--text-2); max-width: 84ch; }
+.finding-target { color: var(--muted); font-size: 13px; }
+.finding-meta { display: flex; gap: var(--sp-2) var(--sp-4); flex-wrap: wrap; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.finding-meta .code { font-family: var(--mono); color: var(--faint); font-size: 13px; }
+.finding-meta .evidence { color: var(--text-2); }
+.finding-meta .evidence b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fix-line { margin-top: 6px; font-size: 13.5px; color: var(--text-2); }
+.fix-line::before { content: "修复 "; color: var(--accent); font-weight: 600; font-size: 13px; }
+
+.pipe-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); font-size: 13px; }
+.pipe-step { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pipe-name { color: var(--text-2); font-weight: 600; }
+.pipe-detail { color: var(--faint); font-size: 13px; }
+.pipe-arrow { color: var(--faint); font-size: 12px; }
+.strengths { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.strengths li { position: relative; padding-left: 24px; color: var(--text-2); font-size: 14px; }
+.strengths li::before { content: "✓"; position: absolute; left: 2px; top: 0; color: var(--ok); font-weight: 700; }
+
+/* 结果 */
+.result-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.result-body { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(280px,1fr); gap: var(--sp-4); align-items: start; }
+figure { margin: 0; }
+.sch-missing object { width: 100%; min-height: 320px; display: block; border-radius: var(--radius); border: 1px solid var(--line-strong); background: #fff; }
+.sch-missing p { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.5; }
+.result-body img,.pcb-images img,figure > img {
+  width: 100%; display: block; border-radius: var(--radius);
+  border: 1px solid var(--line-strong); background: #fff;
+}
+figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.actions a {
+  color: var(--accent-2); text-decoration: none; padding: 6px 12px; min-height: 36px;
+  display: inline-flex; align-items: center; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); font-size: 14px;
+}
+.actions a:hover { border-color: #37627f; background: #101c27; text-decoration: none; }
+.pcb-images { display: grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap: var(--sp-3); }
+.pcb-card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-4); margin: var(--sp-4) 0; background: #101922; }
+
+/* 运行轨迹 */
+.trace-list { display: flex; flex-direction: column; gap: 2px; max-height: 520px; overflow: auto; padding-right: 4px; }
+.trace-item { border-left: 3px solid var(--line); padding: 8px 12px; margin-bottom: 2px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.trace-item.stage { border-color: #3a7fa6; }
+.trace-item.llm { border-color: var(--accent); }
+.trace-item.tool { border-color: var(--accent-3); }
+.trace-item.plan { border-color: var(--accent-2); }
+.trace-item.result { border-color: #ffd166; }
+.trace-item.error { border-color: var(--fail); }
+.trace-item.warning { border-color: var(--warn); }
+.trace-title { display: flex; gap: var(--sp-2); align-items: baseline; font-size: 14px; flex-wrap: wrap; }
+.trace-kind { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.trace-body { font-size: 13.5px; color: var(--text-2); margin-top: 3px; }
+.trace-body pre,pre.runlog {
+  white-space: pre-wrap; margin: 6px 0 0; font-family: var(--mono);
+  font-size: 13px; line-height: 1.55; color: #a9bccd; background: #0a1118;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px;
+  max-height: 320px; overflow: auto; overflow-wrap: anywhere;
+}
+.trace-body summary { cursor: pointer; color: #9dc3e0; font-size: 13px; min-height: 28px; }
+.progress-head { display: flex; align-items: center; gap: var(--sp-2); }
+.progress-head .progress-text { font-size: 15px; color: var(--text); }
+.runlog-wrap { margin-top: var(--sp-3); }
+details.logbox > summary { font-size: 13px; color: var(--muted); min-height: 34px; padding: 7px 12px; }
+details.logbox > .logbody { padding: 0 12px 12px; }
+pre.runlog { margin: 0; max-height: 220px; }
+
+/* 输入区 */
+.composer { border-top: 1px solid var(--line); padding: 12px 24px 16px; background: var(--panel-2); }
+.composer textarea {
+  width: 100%; min-height: 84px; resize: vertical; background: #0d141c;
+  color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 11px 14px; font: inherit; font-size: 15px; line-height: 1.6;
+}
+.composer textarea:focus { border-color: #37627f; }
+.composer .row { display: flex; gap: var(--sp-3); align-items: center; margin-top: var(--sp-2); flex-wrap: wrap; }
+.composer .row input:not([type="checkbox"]) {
+  flex: 1; min-width: 240px; background: #0d141c; color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 9px 12px; font: inherit; font-size: 14.5px; min-height: 40px;
+}
+.composer .row input:focus { border-color: #37627f; }
+.composer .row label { font-size: 14px; color: var(--text-2); }
+.composer input[type="checkbox"] { width: 17px; height: 17px; accent-color: #2ab583; }
+
+/* 杂项 */
+.toast {
+  position: fixed; right: 24px; bottom: 96px; background: #172432;
+  border: 1px solid #2e4a60; color: var(--text); padding: 11px 16px;
+  border-radius: var(--radius); font-size: 14px; box-shadow: var(--shadow);
+  opacity: 0; transform: translateY(6px);
+  transition: opacity .18s, transform .18s; pointer-events: none; z-index: 40;
+  max-width: min(480px,60vw);
+}
+.toast.show { opacity: 1; transform: none; }
+.spinner {
+  width: 14px; height: 14px; border: 2px solid #2c3d4e; border-top-color: var(--accent);
+  border-radius: 50%; display: inline-block; animation: spin 1s linear infinite; flex: 0 0 auto;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+.divider { height: 1px; background: var(--line); margin: var(--sp-4) 0; border: 0; }
+
+@media (max-width: 1180px) {
+  .result-body { grid-template-columns: 1fr; }
+  aside { width: 280px; flex-basis: 280px; }
+}
+@media (max-width: 900px) {
+  body { height: auto; overflow: auto; }
+  main { flex-direction: column; min-height: 0; }
+  aside { width: 100%; flex-basis: auto; max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .scroll { padding: var(--sp-4) 16px; }
+  .composer { padding: 12px 16px 16px; }
+  .hero { flex-direction: column; gap: var(--sp-3); padding: 18px; }
+  .hero-main h1 { font-size: 23px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
 </style>
 </head>
 <body>
@@ -204,7 +506,7 @@
   <button class="ghost" id="bannerAction" hidden>重试</button>
 </div>
 <header>
-  <h1>nl2board</h1>
+  <h1><span class="dot-mark">◈</span> nl2board</h1>
   <span class="tag">自然语言 → KiCad 原理图</span>
   <span class="spacer"></span>
   <span class="service"><span class="dot" id="serviceDot"></span><span id="serviceState">检测中…</span></span>
@@ -215,7 +517,7 @@
   <aside>
     <div class="side-head">
       <span class="grow">会话</span>
-      <button id="newSession" class="primary small">＋ 新建</button>
+      <button id="newSession" class="primary" style="min-height:32px;padding:4px 12px;font-size:14px">＋ 新建</button>
     </div>
     <div id="sessions" class="sessions"></div>
     <details class="orphans" id="orphansBox" hidden>
@@ -226,14 +528,14 @@
 
   <section class="work">
     <div class="session-bar">
-      <input id="sessionTitle" placeholder="会话名称" disabled />
+      <input id="sessionTitle" placeholder="会话名称" aria-label="会话名称" disabled />
       <button id="saveSession" class="ghost" disabled>保存</button>
       <button id="deleteSession" class="ghost danger" disabled>删除</button>
       <details class="ctx">
         <summary>上下文与引用文件</summary>
         <div>
           <textarea id="sessionContext" placeholder="本会话的长期约束、背景或偏好，会随每次请求发给模型"></textarea>
-          <div class="row" style="display:flex; gap:8px; align-items:center; margin-top:8px">
+          <div class="row" style="display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap">
             <button id="saveContext" class="ghost">保存上下文</button>
             <label class="hint">添加文本文件
               <input id="referenceFile" type="file" />
@@ -247,7 +549,7 @@
     <div class="scroll" id="scroll">
       <div class="empty" id="empty">
         <h2>用一句话描述你要的电路</h2>
-        <div class="hint">生成过程会实时展示：规划 → 审查 → 发射 KiCad → ERC → 网表回读 → 视觉审查</div>
+        <p class="hint">生成过程会实时展示：规划 → 审查 → 生成 KiCad → ERC → 网表回读 → 视觉审查。完成后会给出自动返工历程、校验结论与 PCB 深度审查。</p>
         <div class="examples">
           <button class="ghost" data-example="5V 电源供电，用限流电阻点亮一个红色 LED，作为电源指示灯">5V 点亮红色 LED 指示灯</button>
           <button class="ghost" data-example="用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%">NE555 1Hz 闪烁 LED</button>
@@ -255,29 +557,43 @@
         </div>
       </div>
       <div class="messages" id="messages"></div>
+
       <section class="card" id="progressCard" hidden>
-        <div class="chips"><span class="spinner"></span><span id="progressText">准备中…</span></div>
+        <div class="progress-head">
+          <span class="spinner" aria-hidden="true"></span>
+          <span class="progress-text" id="progressText">准备中…</span>
+        </div>
+        <div class="runlog-wrap" id="runLogWrap" hidden>
+          <details class="logbox" open>
+            <summary>运行日志 · <span id="runLogCount">0</span> 行</summary>
+            <div class="logbody"><pre class="runlog" id="runLog"></pre></div>
+          </details>
+        </div>
       </section>
-      <section class="card" id="resultCard" hidden></section>
+
+      <section class="card" id="resultCard" hidden aria-live="polite"></section>
+
       <section class="card" id="traceCard" hidden>
-        <div class="chips" style="margin-bottom:10px">
+        <div class="chips" style="margin-bottom:12px">
           <span class="chip">智能体轨迹</span>
           <span class="hint" id="traceHint">阶段、模型思考、工具调用与审查结论</span>
         </div>
-        <div id="trace"></div>
+        <div id="trace" class="trace-list"></div>
       </section>
     </div>
 
     <div class="composer">
+      <label class="sr-only" for="prompt">电路需求</label>
       <textarea id="prompt" placeholder="例如：用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%"></textarea>
       <div class="row">
         <button class="primary" id="generate">生成电路</button>
-        <label class="hint" style="display:flex;align-items:center;gap:6px">
+        <label class="hint" style="display:flex;align-items:center;gap:8px">
           <input type="checkbox" id="pcbToggle" checked /> 同时生成 PCB（封装 / 布局 / 布线 / DRC）
         </label>
         <span class="hint" id="runHint">Ctrl + Enter 快速生成</span>
       </div>
       <div class="row">
+        <label class="sr-only" for="instruction">修改指令</label>
         <input id="instruction" placeholder="修改指令，例如：把限流电阻改成 1kΩ" disabled />
         <button class="ghost" id="apply" disabled>应用修改</button>
       </div>
@@ -286,6 +602,7 @@
 </main>
 
 <div class="toast" id="toast"></div>
+
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -298,6 +615,7 @@ const state = {
   running: false,
   jobId: null,
   events: [],
+  lastRunLog: [],
   pollTimer: null,
 };
 
@@ -583,6 +901,7 @@ async function showRun(runId, opts) {
   const report = await api("/api/run/" + encodeURIComponent(runId));
   if (report.error) { toast("运行结果读取失败：" + report.error); return; }
   state.run = report;
+  state.lastRunLog = [];
   $("empty").hidden = true;
   renderResult(report);
   $("instruction").disabled = false;
@@ -624,137 +943,872 @@ async function renderHistoryTrace(report) {
   $("trace").innerHTML = events.map((event, index) => renderTraceItem(event, index)).join("");
 }
 
-/* ------------------------------------------------------------------- compare */
+/* ------------------------------------------------------------------- render */
+/* 结果页：状态大标题 → 本次要点 → 返工时间线 → 校验明细（折叠）→ PCB 深度审查 */
 
-function reviewChip(label, review, enabled) {
-  if (!review) {
-    const text = enabled === false ? "未启用" : "未运行";
-    return '<span class="chip muted" title="' + (enabled === false
-      ? "本次运行关闭了审查（--no-review）" : "旧运行没有记录审查结果") + '">' + label + "：" + text + "</span>";
+const STAGE_LABEL = { design: "设计", netlist: "网表", erc: "ERC", geom: "几何", verify: "复核", pcb: "PCB", visual_repair: "视觉返工", visual: "视觉审查" };
+const CATEGORY_LABEL = {
+  connectivity: "连接性", drc: "DRC", power: "电源完整性", manufacturing: "可制造性",
+  placement: "布局", "signal-integrity": "信号完整性", thermal: "散热",
+  emc: "EMC", documentation: "文档",
+};
+const SEVERITY = {
+  error: { cls: "bad", label: "错误" },
+  warning: { cls: "warn", label: "警告" },
+  info: { cls: "muted", label: "提示" },
+};
+const STEP = {
+  passed: { cls: "ok", label: "通过" },
+  repaired: { cls: "warn", label: "返工后通过" },
+  failed: { cls: "bad", label: "未通过" },
+  skipped: { cls: "muted", label: "跳过" },
+  running: { cls: "info", label: "进行中" },
+};
+const VERDICT = {
+  ok: { cls: "ok", label: "通过" }, warn: { cls: "warn", label: "偏紧" }, fail: { cls: "bad", label: "不足" },
+  pass: { cls: "ok", label: "通过" }, warning: { cls: "warn", label: "有建议" },
+  needs_work: { cls: "warn", label: "待整改" },
+};
+const SEVERITY_RANK = { error: 0, warning: 1, info: 2 };
+
+function arr(value) { return Array.isArray(value) ? value : []; }
+function num(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+function fixed(value, digits) {
+  const n = num(value);
+  if (n === null) return null;
+  const d = digits === undefined ? 1 : digits;
+  return n.toFixed(d).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+function display(value) { return value === null || value === undefined || value === "" ? "—" : String(value); }
+function schImgFailed(img) {
+  const figure = img.closest("figure");
+  if (!figure) return;
+  const src = img.getAttribute("src") || "";
+  img.remove();
+  const note = document.createElement("div");
+  note.className = "sch-missing";
+  const svg = src.replace(/schematic\.png(\?.*)?$/, "svg/schematic.svg");
+  note.innerHTML = '<object type="image/svg+xml" data="' + svg + '"></object>' +
+    '<p>原理图 PNG 预览不可用，已尝试改用 SVG；若仍为空白，请点下方“SVG / PDF”。</p>';
+  figure.insertBefore(note, figure.firstChild);
+}
+
+function esc(value) { return escapeHtml(value === null || value === undefined ? "" : String(value)); }
+function sevMeta(severity) { return SEVERITY[String(severity || "").toLowerCase()] || SEVERITY.info; }
+function stepMeta(status) { return STEP[String(status || "").toLowerCase()] || STEP.running; }
+function stageLabel(stage) { return STAGE_LABEL[String(stage || "").toLowerCase()] || display(stage) || "流程"; }
+function countChanges(value) {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.length;
+  const n = num(value);
+  return n === null ? null : n;
+}
+function issueTitle(issue) {
+  return issue.title_zh || issue.title || issue.message || issue.raw || issue.code || "未命名问题";
+}
+function issueDetail(issue) {
+  const detail = issue.detail_zh || issue.detail || issue.raw || "";
+  return detail === issueTitle(issue) ? "" : detail;
+}
+function evidenceHtml(evidence) {
+  if (evidence === null || evidence === undefined || evidence === "") return "";
+  if (typeof evidence === "string" || typeof evidence === "number" || typeof evidence === "boolean") {
+    return esc(evidence);
   }
-  const hasError = (review.issues || []).some((issue) => issue.severity === "error");
-  const cls = review.verdict === "pass" ? "ok" : hasError ? "bad" : "warn";
-  const text = review.verdict === "pass" ? "通过" : hasError ? "有问题" : "有建议";
-  return '<span class="chip ' + cls + '">' + label + "：" + text + "</span>";
+  if (Array.isArray(evidence)) {
+    return evidence.map(evidenceHtml).filter(Boolean).join(" · ");
+  }
+  if (typeof evidence === "object") {
+    return Object.keys(evidence)
+      .filter((key) => evidence[key] !== null && evidence[key] !== undefined && evidence[key] !== "")
+      .map((key) => "<span>" + esc(key) + " <b>" +
+        esc(typeof evidence[key] === "object" ? JSON.stringify(evidence[key]) : evidence[key]) + "</b></span>")
+      .join(" ");
+  }
+  return "";
 }
 
-function renderIssues(issues) {
-  if (!issues || !issues.length) return '<div class="hint">无问题</div>';
-  return issues.map((issue) =>
-    '<div class="issue ' + escapeHtml(issue.severity || "warning") + '">' +
-      '<div><span class="mono">' + escapeHtml(issue.code || "") + '</span> ' +
-        escapeHtml(issue.title_zh || issue.message || "") +
-        (issue.target ? ' <span class="muted">' + escapeHtml(issue.target) + '</span>' : "") + "</div>" +
-      (issue.detail_zh ? '<div>' + escapeHtml(issue.detail_zh) + "</div>" : "") +
-      ((issue.fix_zh || issue.fix) ? '<div class="fix">建议：' + escapeHtml(issue.fix_zh || issue.fix) + "</div>" : "") +
-    "</div>").join("");
+/* ------------------------------------------------------------------ 状态模型 */
+
+function gateOf(report) {
+  const gate = report.gate || {};
+  const blocking = arr(report.diagnostics).concat(arr(report.erc), arr(report.geom), arr(report.verify))
+    .filter((item) => item && item.severity === "error").length;
+  const pcb = report.pcb || {};
+  const drc = pcb.drc || {};
+  const pcbErrors = (num(drc.errors) || 0) + (num(drc.unconnected) || 0);
+  const repairs = arr(report.repairs);
+  const rounds = num(gate.repair_rounds);
+  return {
+    schematic_clean: typeof gate.schematic_clean === "boolean"
+      ? gate.schematic_clean
+      : (blocking === 0 && String(report.status || "") !== "fail"),
+    pcb_clean: typeof gate.pcb_clean === "boolean" ? gate.pcb_clean
+      : (typeof gate.pcb_drawn === "boolean"
+        ? (gate.pcb_drawn ? !gate.pcb_dirty : null)
+        : (pcb.built ? pcbErrors === 0 : null)),
+    pcb_blocked: typeof gate.pcb_blocked === "boolean" ? gate.pcb_blocked : false,
+    pcb_drawn: typeof gate.pcb_drawn === "boolean" ? gate.pcb_drawn : !!pcb.built,
+    rounds: rounds === null
+      ? (num(gate.rounds) === null ? repairs.length : num(gate.rounds))
+      : rounds,
+    blocked_stage: gate.blocked_stage || null,
+    reason: gate.reason || "",
+    pcb_blocked_reason: gate.pcb_blocked_reason || "PCB 未开始（等待原理图零错误）",
+    visual_blockers: arr(gate.visual_blockers),
+    errors: blocking,
+  };
 }
 
-function renderProblems(report) {
-  const items = report.problem_summary || [];
-  if (!items.length) return '<div class="hint">未发现需要处理的问题。</div>';
-  return items.map((item) =>
-    '<div class="issue ' + escapeHtml(item.severity || "warning") + '">' +
-      '<div><span class="mono">' + escapeHtml(item.severity_zh || "") + '</span> ' +
-        escapeHtml(item.title || "") +
-        (item.target ? ' <span class="muted">' + escapeHtml(item.target) + '</span>' : "") + "</div>" +
-      (item.detail ? '<div>' + escapeHtml(item.detail) + "</div>" : "") +
-      (item.fix ? '<div class="fix">建议：' + escapeHtml(item.fix) + "</div>" : "") +
-    "</div>").join("");
+function auditOf(report) {
+  const pcb = report.pcb || {};
+  return report.pcb_audit || (pcb && pcb.audit) || null;
 }
 
-function renderPcb(report) {
-  const pcb = report.pcb;
-  if (!pcb || !pcb.built) return "";
-  const base = "/run/" + encodeURIComponent(report.run_id) + "/pcb/";
+function stepFromVerdict(verdict) {
+  const value = String(verdict || "").toLowerCase();
+  if (value === "pass" || value === "ok" || value === "passed") return "passed";
+  if (value === "fail" || value === "failed") return "failed";
+  if (value === "warning" || value === "warn" || value === "needs_work") return "repaired";
+  return "skipped";
+}
+
+function pipelineSteps(report) {
+  const pipeline = report.pipeline;
+  if (Array.isArray(pipeline)) return pipeline.filter(Boolean);
+  if (!pipeline || typeof pipeline !== "object") return [];
+  const steps = [];
+  const generation = pipeline.generation || {};
+  if (num(generation.attempts) !== null) {
+    steps.push({ name: "电路生成", status: "passed",
+      detail: "共尝试 " + display(generation.attempts) + " 次" });
+  }
+  const netlist = pipeline.review_netlist || {};
+  if (netlist.verdict !== undefined && netlist.verdict !== null) {
+    steps.push({ name: "网表审查", status: stepFromVerdict(netlist.verdict),
+      detail: num(netlist.issues) === null ? "" : (netlist.issues + " 条意见") });
+  }
+  const gate = pipeline.schematic_gate || {};
+  if (Object.keys(gate).length) {
+    const gateRounds = num(gate.rounds) || 0;
+    steps.push({ name: "原理图门禁",
+      status: gate.clean ? (gateRounds ? "repaired" : "passed") : "failed",
+      detail: (gateRounds ? "返工 " + gateRounds + " 轮" : "一次通过")
+        + (num(gate.errors) === null ? "" : " · 剩余错误 " + gate.errors) });
+  }
+  const pcbStep = pipeline.pcb || {};
+  if (Object.keys(pcbStep).length) {
+    steps.push({ name: "PCB 生成与 DRC",
+      status: pcbStep.blocked ? "failed" : (num(pcbStep.drc_errors) ? "repaired" : (pcbStep.drawn ? "passed" : "skipped")),
+      detail: pcbStep.drawn
+        ? (num(pcbStep.drc_errors) === null ? "已生成" : "DRC 错误 " + pcbStep.drc_errors)
+          + (num(pcbStep.unconnected) ? " · 未连通 " + pcbStep.unconnected : "")
+        : "未开始" });
+  }
+  const visual = pipeline.review_visual || {};
+  if (visual.verdict !== undefined && visual.verdict !== null) {
+    steps.push({ name: "视觉审查", status: stepFromVerdict(visual.verdict),
+      detail: num(visual.issues) === null ? "" : (visual.issues + " 条意见") });
+  }
+  return steps;
+}
+
+function pipelineStrip(report) {
+  const steps = pipelineSteps(report).filter(Boolean);
+  if (!steps.length) return "";
+  const parts = steps.map((step) => {
+    const meta = stepMeta(step.status);
+    return '<span class="pipe-step">' +
+      '<span class="pipe-name">' + esc(step.name || stageLabel(step.stage)) + "</span>" +
+      '<span class="chip ' + meta.cls + '">' + meta.label + "</span>" +
+      (step.detail ? '<span class="pipe-detail">' + esc(step.detail) + "</span>" : "") +
+      "</span>";
+  });
+  return '<div class="pipe-strip" role="list" aria-label="流水线状态">' +
+    parts.join('<span class="pipe-arrow" aria-hidden="true">→</span>') + "</div>";
+}
+
+function pcbState(report, gate) {
+  const pcb = report.pcb || {};
+  const drc = pcb.drc || {};
+  if (gate.pcb_blocked) return { cls: "warn", label: "PCB 未开始（等待原理图零错误）", blocked: true };
+  if (gate.pcb_drawn === false) return { cls: "muted", label: "PCB 未生成", blocked: false };
+  if (!pcb.built && gate.pcb_drawn !== true) return { cls: "muted", label: "PCB 未生成", blocked: false };
+  if (gate.pcb_clean === true) return { cls: "ok", label: "PCB 已通过 DRC", blocked: false };
+  const bad = (num(drc.errors) === null ? (num(gate.pcb_drc_errors) || 0) : num(drc.errors))
+    + (num(drc.unconnected) || 0);
+  return { cls: bad ? "bad" : "ok", label: bad ? "PCB 有 " + bad + " 处待修" : "PCB 已生成", blocked: false };
+}
+
+function heroState(report, gate) {
+  const rounds = gate.rounds || 0;
+  if (gate.pcb_blocked) {
+    return {
+      cls: "bad", icon: "✕",
+      title: "原理图未通过，已停止 PCB",
+      sub: gate.reason || "自动返工后仍存在阻断性错误，PCB 阶段没有开始；下方的明细说明了每一轮的变化。",
+    };
+  }
+  if (gate.schematic_clean) {
+    if (gate.pcb_clean === false) {
+      return {
+        cls: "warn", icon: "!",
+        title: "原理图已通过，PCB 还有待完善项",
+        sub: gate.reason || "原理图零错误；PCB 审核仍存在需要关注的警告。",
+      };
+    }
+    return {
+      cls: "ok", icon: "✓",
+      title: "原理图已通过全部校验",
+      sub: rounds > 0
+        ? "自动返工 " + rounds + " 轮后，ERC、几何审查与确定性校验均为零错误。"
+        : "确定性校验、ERC 与几何审查均无阻断性错误。",
+    };
+  }
+  return {
+    cls: rounds > 0 ? "warn" : "bad", icon: "!",
+    title: rounds > 0 ? "自动返工 " + rounds + " 轮后仍有问题" : "原理图未通过校验",
+    sub: "仍有 " + gate.errors + " 项阻断性错误未清零，PCB 结果仅供参考；可查看下方明细或使用「应用修改」继续返工。",
+  };
+}
+
+/* ---------------------------------------------------------------- 本次要点 */
+
+function keyPointsOf(report, gate) {
+  const points = [];
+  const repairs = arr(report.repairs).filter(Boolean);
+  const pcb = report.pcb || {};
+  const audit = auditOf(report);
+  const summary = (audit && audit.summary) || {};
+  const findings = arr(audit && audit.findings);
+  const errors = num(summary.failure_count) === null
+    ? findings.filter((f) => f.severity === "error").length : num(summary.failure_count);
+  const warnings = num(summary.warning_count) === null
+    ? findings.filter((f) => f.severity === "warning").length : num(summary.warning_count);
+
+  if (gate.schematic_clean) {
+    points.push(repairs.length
+      ? "自动返工 <strong>" + repairs.length + "</strong> 轮后，原理图达到零错误"
+      : "原理图的确定性校验、ERC 与几何审查全部通过");
+  } else {
+    points.push(gate.pcb_blocked ? "原理图仍有阻断性错误，PCB 阶段未开始" : "原理图仍有未清零的问题，详见校验明细");
+  }
+  if (repairs.length) {
+    const stages = Array.from(new Set(repairs.map((repair) => stageLabel(repair.stage)))).join("、");
+    points.push("返工覆盖 " + esc(stages) + "，每轮记录错误数前后变化");
+  }
+  if (audit) {
+    if (num(summary.score) !== null) {
+      const verdict = VERDICT[String(summary.verdict || "").toLowerCase()];
+      points.push("PCB 审查得分 <strong>" + esc(summary.score) + "</strong>/100" +
+        (verdict ? "，结论：" + esc(verdict.label) : ""));
+    }
+    if (errors || warnings) {
+      points.push("审查发现 " + (errors ? errors + " 项严重" : "") +
+        (errors && warnings ? "、" : "") + (warnings ? warnings + " 项警告" : "") + "，均附证据与修复建议");
+    } else if (findings.length) {
+      points.push("审查发现 " + findings.length + " 项改进建议，没有阻断性问题");
+    } else {
+      points.push("PCB 审查未发现需要修复的问题");
+    }
+    if (arr(audit.strengths).length) points.push(esc(audit.strengths[0]));
+  } else if (pcb.built) {
+    const drc = pcb.drc || {};
+    points.push("PCB 已生成：" + (num(drc.errors) || 0) + " 个 DRC 错误、" + (num(drc.unconnected) || 0) + " 处未连接");
+  } else if (gate.pcb_blocked) {
+    points.push(esc(gate.pcb_blocked_reason));
+  }
+  const seen = new Set();
+  return points.filter((point) => {
+    if (seen.has(point)) return false;
+    seen.add(point);
+    return true;
+  }).slice(0, 5);
+}
+
+/* ------------------------------------------------------------ 返工与校验历程 */
+
+function timelineDelta(repair) {
+  const before = countChanges(repair.before);
+  const after = countChanges(repair.after);
+  if (before === null && after === null) return "";
+  return '<span class="tl-delta"><span class="a">' + display(before) + "</span>" +
+    '<span class="arrow">→</span><span class="b">' + display(after) + "</span></span>";
+}
+
+function timelineTone(repair) {
+  const before = countChanges(repair.before);
+  const after = countChanges(repair.after);
+  if (after === 0) return "ok";
+  if (before !== null && after !== null && after < before) return "warn";
+  return "bad";
+}
+
+function renderTimeline(report, gate) {
+  const repairs = arr(report.repairs).filter(Boolean)
+    .slice().sort((a, b) => (num(a.round) || 0) - (num(b.round) || 0));
+  const pipeline = pipelineSteps(report).filter(Boolean);
+  let items = "";
+
+  if (repairs.length) {
+    items = repairs.map((repair, index) => {
+      const round = num(repair.round);
+      return '<li class="tl-item ' + timelineTone(repair) + '"><span class="tl-dot"></span>' +
+        '<div class="tl-head">' +
+          '<span class="tl-round">第 ' + display(round === null ? index + 1 : round) + " 轮</span>" +
+          '<span class="tl-stage">' + esc(stageLabel(repair.stage)) + "</span>" +
+          timelineDelta(repair) +
+        "</div>" +
+        (repair.summary ? '<div class="tl-reason">' + esc(repair.summary) + "</div>" : "") +
+      "</li>";
+    }).join("");
+    items += '<li class="tl-item ' + (gate.schematic_clean ? "ok" : "bad") + '"><span class="tl-dot"></span>' +
+      '<div class="tl-head"><span class="tl-stage">终检</span>' +
+      '<span class="chip ' + (gate.schematic_clean ? "ok" : "bad") + '">' +
+      (gate.schematic_clean ? "零错误" : gate.errors + " 项错误") + "</span></div>" +
+      (gate.reason ? '<div class="tl-reason">' + esc(gate.reason) + "</div>" : "") +
+    "</li>";
+  } else if (pipeline.length) {
+    items = pipeline.map((step, index) => {
+      const meta = stepMeta(step.status);
+      return '<li class="tl-item ' + (meta.cls === "bad" ? "bad" : meta.cls === "ok" ? "ok" : "warn") + '">' +
+        '<span class="tl-dot"></span><div class="tl-head">' +
+        '<span class="tl-round">' + (index + 1) + "/" + pipeline.length + "</span>" +
+        '<span class="tl-stage">' + esc(step.name || stageLabel(step.stage)) + "</span>" +
+        '<span class="chip ' + meta.cls + '">' + meta.label + "</span></div>" +
+        (step.detail ? '<div class="tl-reason">' + esc(step.detail) + "</div>" : "") +
+      "</li>";
+    }).join("");
+  } else {
+    items = '<li class="tl-item ' + (gate.schematic_clean ? "ok" : "bad") + '"><span class="tl-dot"></span>' +
+      '<div class="tl-head"><span class="tl-stage">校验结果</span>' +
+      '<span class="chip ' + (gate.schematic_clean ? "ok" : "bad") + '">' +
+      (gate.schematic_clean ? "通过" : "未通过") + "</span></div>" +
+      '<div class="tl-reason">旧运行没有记录逐轮返工信息，可在下方校验明细中查看问题。</div></li>';
+  }
+
+  return '<ul class="timeline">' + items + "</ul>";
+}
+
+/* ---------------------------------------------------------------- 问题明细 */
+
+function issueStats(items) {
+  const stats = { error: 0, warning: 0, other: 0 };
+  items.forEach((item) => {
+    const severity = String((item && item.severity) || "").toLowerCase();
+    if (severity === "error") stats.error += 1;
+    else if (severity === "warning") stats.warning += 1;
+    else stats.other += 1;
+  });
+  return stats;
+}
+
+function issueRow(issue, options) {
+  const meta = sevMeta(issue.severity);
+  const title = issueTitle(issue);
+  const detail = issueDetail(issue);
+  const fix = issue.fix_zh || issue.fix;
+  const code = options && options.showCode && issue.code
+    ? '<div class="raw mono">' + esc(issue.code) + "</div>" : "";
+  return '<div class="issue ' + (issue.severity === "error" ? "error" : issue.severity === "warning" ? "warning" : "") + '">' +
+    '<div><span class="chip ' + meta.cls + '">' + meta.label + '</span> ' +
+      '<span class="issue-title">' + esc(title) + "</span>" +
+      (issue.target ? ' <span class="pissue-target mono">' + esc(issue.target) + "</span>" : "") +
+    "</div>" +
+    (detail ? '<div class="raw">' + esc(detail) + "</div>" : "") +
+    (fix ? '<div class="fix">建议：' + esc(fix) + "</div>" : "") +
+    code +
+  "</div>";
+}
+
+function collectIssues(report) {
+  const sources = [
+    ["ERC 电气规则校验", arr(report.erc)],
+    ["确定性校验", arr(report.diagnostics)],
+    ["几何审查", arr(report.geom)],
+    ["复核", arr(report.verify)],
+    ["网表审查（第一轮）", arr(report.review1 && report.review1.issues)],
+    ["视觉审查（第二轮）", arr(report.review2 && report.review2.issues)],
+    ["分析器", arr(report.analyzer_diagnostics)],
+    ["PCB 审查", arr(report.pcb_review && report.pcb_review.issues)],
+  ];
+  const filled = sources.filter((entry) => entry[1].length);
+  if (filled.length) return filled;
+  const summary = arr(report.problem_summary);
+  return summary.length ? [["问题摘要", summary]] : [];
+}
+
+function renderProblemGroups(report) {
+  const filled = collectIssues(report);
+  if (!filled.length) return "";
+  return filled.map((entry) => {
+    const stats = issueStats(entry[1]);
+    return '<div class="issue-group"><h4>' + esc(entry[0]) + " · " + entry[1].length + " 条" +
+      (stats.error ? ' <span class="chip bad">错误 ' + stats.error + "</span>" : "") +
+      (stats.warning ? ' <span class="chip warn">警告 ' + stats.warning + "</span>" : "") +
+      "</h4>" + entry[1].map((issue) => issueRow(issue, { showCode: true })).join("") + "</div>";
+  }).join("");
+}
+
+function renderAllIssues(report) {
+  const groups = renderProblemGroups(report);
+  if (!groups) return "";
+  const all = collectIssues(report).reduce((acc, entry) => acc.concat(entry[1]), []);
+  const stats = issueStats(all);
+  return '<details class="panel"><summary>查看全部校验明细（' + all.length + " 项" +
+    (stats.error ? " · 错误 " + stats.error : "") + "）</summary>" +
+    '<div class="block-body">' + groups + "</div></details>";
+}
+
+function renderPrimaryIssues(report, gate) {
+  if (gate.schematic_clean) return "";
+  const pool = arr(report.problem_summary).length
+    ? arr(report.problem_summary)
+    : arr(report.diagnostics).concat(arr(report.erc), arr(report.geom), arr(report.verify));
+  if (!pool.length) return "";
+  const items = pool.slice().sort((a, b) =>
+    (SEVERITY_RANK[String(a.severity || "").toLowerCase()] || 9) -
+    (SEVERITY_RANK[String(b.severity || "").toLowerCase()] || 9)).slice(0, 5);
+  const total = pool.length;
+  return '<ul class="issue-list">' + items.map((issue) => {
+    const meta = sevMeta(issue.severity);
+    return '<li class="pissue ' + meta.cls + '"><span class="chip ' + meta.cls + '">' + meta.label + "</span>" +
+      '<span class="pissue-title">' + esc(issueTitle(issue)) + "</span>" +
+      (issue.target ? '<span class="pissue-target mono">' + esc(issue.target) + "</span>" : "") +
+    "</li>";
+  }).join("") + "</ul>" +
+    (total > items.length
+      ? '<div class="hint" style="margin-top:8px">仅显示前 ' + items.length + " 条，共 " + total + " 条，全部明细见下方折叠区。</div>"
+      : "");
+}
+
+/* ------------------------------------------------------------- PCB 深度审查 */
+
+function metricCard(label, value, unit, tone) {
+  const shown = value === null || value === undefined || value === "" ? "—" : value;
+  return '<div class="metric' + (tone ? " " + tone : "") + '">' +
+    '<div class="metric-k">' + esc(label) + "</div>" +
+    '<div class="metric-v">' + esc(shown) + (unit && shown !== "—" ? "<small>" + esc(unit) + "</small>" : "") + "</div>" +
+  "</div>";
+}
+
+function metricNumber(value, digits) {
+  const text = fixed(value, digits === undefined ? 2 : digits);
+  return text === null ? "—" : text;
+}
+
+function auditMetricCards(report, audit) {
+  const m = audit.metrics || {};
+  const board = audit.board || {};
+  const pcb = report.pcb || {};
   const drc = pcb.drc || {};
   const stats = pcb.stats || {};
-  const bad = (drc.errors || 0) > 0;
-  return '<div class="pcb-card">' +
-    '<div class="problem-head">PCB 阶段 <span class="muted">封装 / 布局 / 布线 / DRC</span></div>' +
-    '<div class="chips">' +
-      '<span class="chip">封装 ' + (pcb.footprints || 0) + '</span>' +
-      '<span class="chip">网 ' + (pcb.nets || 0) + '</span>' +
-      '<span class="chip">走线 ' + (stats.tracks || 0) + '</span>' +
-      '<span class="chip ' + (bad ? "bad" : "ok") + '">DRC 违规 ' + (drc.violations || 0) + '</span>' +
-      '<span class="chip ' + (bad ? "bad" : "ok") + '">未连 ' + (drc.unconnected || 0) + '</span>' +
-    '</div>' +
-    '<div class="pcb-images">' +
-      '<figure><img src="' + base + 'pcb3d.png" alt="PCB 3D 预览" loading="lazy" /></figure>' +
-      '<figure><img src="' + base + 'pcb.png" alt="PCB 布线预览" loading="lazy" /></figure>' +
-    '</div>' +
-    '<div class="actions">' +
-      '<button class="ghost" data-open-pcb="' + escapeHtml(report.run_id) + '">打开 .kicad_pcb</button>' +
-      '<a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
-      '<a href="' + base + 'pcb_drc.json" target="_blank">DRC 明细</a></div>' +
-  '</div>';
+  const outline = arr(stats.outline);
+  let size = "—";
+  if (num(board.width_mm) !== null && num(board.height_mm) !== null) {
+    size = fixed(board.width_mm, 1) + " × " + fixed(board.height_mm, 1);
+  } else if (num(m.board_width_mm) !== null && num(m.board_height_mm) !== null) {
+    size = fixed(m.board_width_mm, 1) + " × " + fixed(m.board_height_mm, 1);
+  } else if (outline.length === 4 && num(outline[2]) !== null) {
+    size = fixed(Math.abs(outline[2] - outline[0]), 1) + " × " + fixed(Math.abs(outline[3] - outline[1]), 1);
+  }
+  const layers = num(m.layer_count) !== null ? m.layer_count
+    : num(board.layer_count) !== null ? board.layer_count : board.copper_layers;
+  const drcErrors = num(m.drc_errors) !== null ? m.drc_errors : drc.errors;
+  const unconnected = num(m.unconnected) !== null ? m.unconnected : drc.unconnected;
+  const cards = [
+    metricCard("板框尺寸", size, "mm", ""),
+    metricCard("层数", display(layers === undefined ? null : layers), "层", ""),
+    metricCard("元件封装", display(num(m.footprints) === null ? pcb.footprints : m.footprints), "个", ""),
+    metricCard("走线", display(num(m.tracks) === null ? stats.tracks : m.tracks), "段", ""),
+    metricCard("过孔", display(m.vias), "个", ""),
+    metricCard("最小线宽", metricNumber(m.min_track_width_mm, 2), "mm", ""),
+    metricCard("最小间距", metricNumber(m.min_clearance_mm, 2), "mm", ""),
+    metricCard("最小钻孔", metricNumber(m.min_drill_mm, 2), "mm", ""),
+    metricCard("DRC 错误", display(drcErrors), "个", (num(drcErrors) || 0) > 0 ? "bad" : "ok"),
+    metricCard("未布线连接", display(unconnected), "处", (num(unconnected) || 0) > 0 ? "bad" : "ok"),
+  ];
+  if (num(m.track_length_mm) !== null) cards.push(metricCard("走线总长", fixed(m.track_length_mm, 1), "mm", ""));
+  if (num(m.longest_net_mm) !== null) cards.push(metricCard("最长网络", fixed(m.longest_net_mm, 1), "mm", ""));
+  return cards.join("");
 }
 
-function renderResult(report) {
-  const base = "/run/" + encodeURIComponent(report.run_id) + "/";
-  const ir = report.ir || {};
-  const components = ir.components || [];
-  const nets = ir.nets || [];
-  const layout = report.layout || {};
-  const reviewEnabled = report.reviews_enabled;
+function renderNetTable(nets) {
+  if (!nets.length) return "";
+  const rows = nets.map((net) => {
+    const verdict = VERDICT[String(net.verdict || "").toLowerCase()];
+    const current = num(net.current_budget_a === undefined ? net.current_estimate_a : net.current_budget_a);
+    const minWidth = num(net.min_width_mm);
+    const recommended = num(net.recommended_width_mm);
+    const name = net.net || net.name || "—";
+    const extras = [];
+    if (num(net.pads) !== null) extras.push("焊盘 " + net.pads);
+    if (num(net.tracks) !== null) extras.push("走线 " + net.tracks);
+    if (num(net.length_mm) !== null) extras.push("长度 " + fixed(net.length_mm, 1) + " mm");
+    if (arr(net.unconnected_pads).length) extras.push("未连通 " + arr(net.unconnected_pads).length);
+    return "<tr>" +
+      '<td class="mono">' + esc(name) +
+        (extras.length ? '<div class="hint">' + esc(extras.join(" · ")) + "</div>" : "") + "</td>" +
+      '<td class="num">' + (current === null ? "—" : fixed(current, 2) + " A") + "</td>" +
+      '<td class="num">' + (minWidth === null ? "—" : fixed(minWidth, 2) + " mm") + "</td>" +
+      '<td class="num">' + (recommended === null ? "—" : fixed(recommended, 2) + " mm") + "</td>" +
+      '<td><span class="chip ' + (verdict ? verdict.cls : "muted") + '">' +
+        (verdict ? verdict.label : display(net.verdict)) + "</span></td>" +
+    "</tr>";
+  }).join("");
+  return '<h3 class="table-title">电源与关键网络线宽核算</h3><div class="table-wrap"><table>' +
+    "<thead><tr><th>网络</th><th>电流预算</th><th>最小线宽</th><th>建议线宽</th><th>结论</th></tr></thead>" +
+    "<tbody>" + rows + "</tbody></table></div>";
+}
 
-  const componentRows = components.slice(0, 40).map((comp) =>
-    "<tr><td>" + escapeHtml(comp.ref) + "</td><td>" + escapeHtml(comp.lib_id) + "</td><td>" +
-    escapeHtml(comp.value || "") + "</td><td>" + escapeHtml(comp.block || "") + "</td></tr>").join("");
-  const netRows = nets.slice(0, 40).map((net) =>
-    "<tr><td>" + escapeHtml(net.name) + "</td><td>" + escapeHtml((net.pins || []).join(", ")) + "</td></tr>").join("");
+function findingCard(finding) {
+  const meta = sevMeta(finding.severity);
+  const tone = meta.cls === "muted" ? "info" : meta.cls;
+  const evidence = evidenceHtml(finding.evidence);
+  const title = finding.title || finding.message || "未命名问题";
+  const detail = finding.detail && finding.detail !== title ? finding.detail : "";
+  const target = finding.location || finding.target || "";
+  const code = finding.id || finding.code || "";
+  return '<article class="finding ' + tone + '">' +
+    '<div class="finding-head"><span class="chip ' + meta.cls + '">' + meta.label + "</span>" +
+      '<span class="finding-msg">' + esc(title) + "</span>" +
+      (target ? '<span class="finding-target mono">' + esc(target) + "</span>" : "") +
+    "</div>" +
+    (detail ? '<div class="finding-detail">' + esc(detail) + "</div>" : "") +
+    '<div class="finding-meta">' +
+      (code ? '<span class="code">' + esc(code) + "</span>" : "") +
+      (evidence ? '<span class="evidence">证据：' + evidence + "</span>" : "") +
+    "</div>" +
+    (finding.fix ? '<div class="fix-line">' + esc(finding.fix) + "</div>" : "") +
+  "</article>";
+}
+
+function renderFindings(findings) {
+  if (!findings.length) return '<div class="hint">没有发现需要修复的问题。</div>';
+  const grouped = new Map();
+  findings.forEach((finding) => {
+    const category = String(finding.category || "其他检查");
+    if (!grouped.has(category)) grouped.set(category, []);
+    grouped.get(category).push(finding);
+  });
+  const order = Object.keys(CATEGORY_LABEL);
+  const categories = Array.from(grouped.keys()).sort((a, b) => {
+    const rankA = order.indexOf(a); const rankB = order.indexOf(b);
+    return (rankA < 0 ? 99 : rankA) - (rankB < 0 ? 99 : rankB);
+  });
+  return '<div class="findings">' + categories.map((category) => {
+    const items = grouped.get(category);
+    const label = CATEGORY_LABEL[category] || category;
+    const errors = items.filter((item) => item.severity === "error").length;
+    return '<section class="finding-group"><h3>' + esc(label) + " · " + items.length + " 项" +
+      (errors ? ' <span class="chip bad">严重 ' + errors + "</span>" : "") + "</h3>" +
+      items.map(findingCard).join("") + "</section>";
+  }).join("") + "</div>";
+}
+
+function pcbFigure(base, name, caption) {
+  return '<figure><img src="' + base + name + '" alt="' + esc(caption) + '" loading="lazy" />' +
+    "<figcaption>" + esc(caption) + "</figcaption></figure>";
+}
+
+function renderPcbAudit(report, gate) {
+  const pcb = report.pcb || {};
+  const audit = auditOf(report);
+  const review = report.pcb_review || null;
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/pcb/";
+  const runPath = "/run/" + encodeURIComponent(report.run_id) + "/";
+  const drcJson = "/run/" + encodeURIComponent(report.run_id) + "/pcb/pcb_drc.json";
+
+  if (!audit) {
+    if (review) {
+      const verdict = VERDICT[String(review.verdict || "").toLowerCase()];
+      return '<section class="section"><div class="section-head"><h2>PCB 审查</h2>' +
+        '<span class="chip ' + (verdict ? verdict.cls : "muted") + '">' +
+        (verdict ? verdict.label : display(review.verdict)) + "</span></div>" +
+        (review.summary ? '<p class="hint">' + esc(review.summary) + "</p>" : "") +
+        renderFindings(arr(review.issues)) + "</section>";
+    }
+    return renderPcbLegacy(report);
+  }
+
+  const summary = audit.summary || {};
+  const score = num(summary.score);
+  const verdict = VERDICT[String(summary.verdict || "").toLowerCase()];
+  const scoreTone = score === null ? "" : score >= 90 ? "ok" : score >= 70 ? "warn" : "bad";
+  const nets = arr(audit.nets);
+  const findings = arr(audit.findings);
+  const strengths = arr(audit.strengths);
+
+  return '<section class="section"><div class="section-head"><h2>PCB 深度审查</h2>' +
+    '<span class="hint">封装 · 布局 · 布线 · DRC · 电源完整性</span></div>' +
+    '<div class="review-head">' +
+      '<div class="score"><span class="score-value ' + scoreTone + '">' +
+        (score === null ? "—" : esc(score)) + '</span><span class="score-unit">/ 100</span></div>' +
+      '<div class="review-copy"><h3>' + (verdict ? verdict.label : "审查结论") + " · " +
+        (summary.headline ? esc(summary.headline) : "PCB 设计审查") + "</h3>" +
+        '<div class="hint">' +
+          (num(summary.failure_count) ? "严重问题 " + esc(summary.failure_count) + " 项 · " : "") +
+          (num(summary.warning_count) ? "警告 " + esc(summary.warning_count) + " 项" : "无警告") +
+        "</div>" +
+      "</div>" +
+      (!pcb.built && gate.pcb_blocked ? '<span class="chip warn">' + esc(gate.pcb_blocked_reason) + "</span>" : "") +
+    "</div>" +
+    '<div class="metric-grid">' + auditMetricCards(report, audit) + "</div>" +
+    renderNetTable(nets) +
+    (findings.length
+      ? '<h3 class="table-title">审查发现（按类别）</h3>' + renderFindings(findings)
+      : '<h3 class="table-title">审查发现</h3><div class="hint">本次审查没有发现需要修复的问题。</div>') +
+    (strengths.length
+      ? '<h3 class="table-title">设计优点</h3><ul class="strengths">' +
+        strengths.map((item) => "<li>" + esc(item) + "</li>").join("") + "</ul>"
+      : "") +
+    (!gate.pcb_blocked && (pcb.built || gate.pcb_drawn)
+      ? '<div class="pcb-images" style="margin-top:24px">' +
+          pcbFigure(base, "pcb3d.png", "PCB 3D 预览") +
+          pcbFigure(base, "pcb.png", "PCB 布线预览") +
+        "</div>" +
+        '<div class="actions">' +
+          '<button class="ghost" data-open-pcb="' + esc(report.run_id) + '">打开 .kicad_pcb</button>' +
+          '<a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
+          '<a href="' + drcJson + '" target="_blank">DRC 明细</a>' +
+          '<button class="copy" data-copy="' + esc(runPath) + '">复制产物路径</button>' +
+        "</div>"
+      : "") +
+  "</section>";
+}
+
+function drcItemLine(item) {
+  if (item === null || item === undefined) return "";
+  if (typeof item !== "object") return String(item);
+  const severity = sevMeta(item.severity);
+  const head = severity.label + " · " + (item.type || item.code || "DRC") +
+    (item.description ? "：" + item.description : "");
+  const children = arr(item.items)
+    .map((child) => (child && child.description ? "  - " + child.description : ""))
+    .filter(Boolean);
+  return head + (children.length ? NL + children.join(NL) : "");
+}
+
+function renderPcbLegacy(report) {
+  const pcb = report.pcb || {};
+  if (!pcb.built) return "";
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/pcb/";
+  const runPath = "/run/" + encodeURIComponent(report.run_id) + "/";
+  const drc = pcb.drc || {};
+  const stats = pcb.stats || {};
+  const bad = (num(drc.errors) || 0) > 0;
+  const drcItems = arr(drc.items).slice(0, 40).map(drcItemLine).filter(Boolean);
+  return '<section class="section"><div class="section-head"><h2>PCB 审查</h2>' +
+    '<span class="hint">旧报告：仅有 DRC 与基础统计</span></div>' +
+    '<div class="chips" style="margin-bottom:16px">' +
+      '<span class="chip">封装 ' + display(pcb.footprints) + "</span>" +
+      '<span class="chip">网络 ' + display(pcb.nets) + "</span>" +
+      '<span class="chip">走线 ' + display(stats.tracks) + "</span>" +
+      '<span class="chip ' + (bad ? "bad" : "ok") + '">DRC 违规 ' + display(drc.violations) + "</span>" +
+      '<span class="chip ' + (bad ? "bad" : "ok") + '">未连 ' + display(drc.unconnected) + "</span>" +
+    "</div>" +
+    '<div class="pcb-images">' +
+      pcbFigure(base, "pcb3d.png", "PCB 3D 预览") +
+      pcbFigure(base, "pcb.png", "PCB 布线预览") +
+    "</div>" +
+    (drcItems.length
+      ? '<details class="panel" style="margin-top:16px"><summary>DRC 明细（' + drcItems.length + " 条）</summary>" +
+        '<div class="block-body"><pre class="runlog">' + esc(drcItems.join(NL)) + "</pre></div></details>"
+      : "") +
+    '<div class="actions">' +
+      '<button class="ghost" data-open-pcb="' + esc(report.run_id) + '">打开 .kicad_pcb</button>' +
+      '<a href="' + base + 'pcb.kicad_pcb" target="_blank">下载 .kicad_pcb</a>' +
+      '<a href="' + base + 'pcb_drc.json" target="_blank">DRC 明细</a>' +
+      '<button class="copy" data-copy="' + esc(runPath) + '">复制产物路径</button>' +
+    "</div>" +
+  "</section>";
+}
+
+/* ------------------------------------------------------------------ 结果页 */
+
+function renderResult(report) {
+  const gate = gateOf(report);
+  const hero = heroState(report, gate);
+  const pcb = report.pcb || {};
+  const base = "/run/" + encodeURIComponent(report.run_id) + "/";
+  const runPath = base;
+  const ir = report.ir || {};
+  const components = arr(ir.components);
+  const nets = arr(ir.nets);
+  const layout = report.layout || {};
+  const points = keyPointsOf(report, gate);
+  const pcbInfo = pcbState(report, gate);
+
+  const componentRows = components.slice(0, 60).map((comp) =>
+    "<tr><td>" + esc(comp.ref) + "</td><td>" + esc(comp.lib_id) + "</td><td>" +
+    esc(comp.value || "") + "</td><td>" + esc(comp.block || "") + "</td></tr>").join("");
+  const netRows = nets.slice(0, 60).map((net) =>
+    "<tr><td>" + esc(net.name) + "</td><td>" + esc((net.pins || []).join(", ")) + "</td></tr>").join("");
+
+  const heroChips = [
+    gate.schematic_clean
+      ? '<span class="chip ok">原理图零错误</span>'
+      : '<span class="chip bad">' + gate.errors + " 项阻断性错误</span>",
+    gate.rounds > 0 ? '<span class="chip">自动返工 ' + gate.rounds + " 轮</span>" : "",
+    (arr(gate.visual_blockers).length
+      ? '<span class="chip warn">视觉审查 ' + arr(gate.visual_blockers).length + " 项待处理</span>"
+      : ""),
+    pcbInfo.blocked
+      ? '<span class="chip warn">' + esc(pcbInfo.label) + "</span>"
+      : '<span class="chip ' + pcbInfo.cls + '">' + esc(pcbInfo.label) + "</span>",
+    '<button class="copy" data-copy="' + esc(runPath) + '" title="复制本次运行的产物路径">复制路径</button>',
+  ].filter(Boolean).join("");
+
+  const planDetail = report.plan
+    ? '<details class="block"><summary>电路计划 · ' + arr(report.plan.blocks).length + " 个功能块 / " +
+      arr(report.plan.parts).length + ' 个元件</summary><div class="block-body"><p class="hint">' +
+      esc(report.plan.summary || "") + "</p></div></details>"
+    : "";
+  const componentsDetail = components.length
+    ? '<details class="block"><summary>元件清单 · ' + components.length + ' 个</summary><div class="block-body">' +
+      '<div class="table-wrap" style="max-height:320px"><table><thead><tr><th>位号</th><th>封装</th><th>参数</th><th>功能块</th></tr></thead><tbody>' +
+      componentRows + "</tbody></table></div></div></details>"
+    : "";
+  const netsDetail = nets.length
+    ? '<details class="block"><summary>网络连接 · ' + nets.length + ' 个</summary><div class="block-body">' +
+      '<div class="table-wrap" style="max-height:320px"><table><thead><tr><th>网络</th><th>连接</th></tr></thead><tbody>' +
+      netRows + "</tbody></table></div></div></details>"
+    : "";
+
+  const logLines = arr(state.lastRunLog);
 
   $("resultCard").hidden = false;
   $("resultCard").innerHTML =
-    '<div class="result-head">' +
-      '<span class="chip ' + statusClass(report.status) + '">' + statusText(report.status) + '</span>' +
-      '<span class="chip">' + escapeHtml(report.spec && report.spec.title || "") + '</span>' +
-      (report.spec && report.spec.supply
-        ? '<span class="chip">' + escapeHtml(report.spec.supply) + ' 供电</span>' : "") +
-      '<span class="chip">' + components.length + ' 元件 / ' + nets.length + ' 网</span>' +
-      (layout.engine ? '<span class="chip">布局 ' + escapeHtml(layout.engine) + '</span>' : "") +
-      '<span class="chip">' + escapeHtml(report.backend || "") + '</span>' +
-    '</div>' +
-    '<div class="chips" style="margin-bottom:12px">' +
-      reviewChip("网表审查", report.review1, reviewEnabled) +
-      reviewChip("视觉审查", report.review2, reviewEnabled) +
-      '<span class="chip ' + (((report.erc || []).some((d) => d.severity === "error")) ? "bad" : "ok") + '">ERC ' + (report.erc || []).length + " 违规</span>" +
-      '<span class="chip ' + ((report.diagnostics || []).some((d) => d.severity === "error") ? "bad" : "ok") + '">确定性校验 ' + (report.diagnostics || []).length + " 条</span>" +
-    '</div>' +
-    '<div class="problem-card"><div class="problem-head">问题摘要 <span class="muted">按严重程度排序，错误会阻止发布</span></div>' + renderProblems(report) + '</div>' +
-    '<div class="result-body">' +
-      '<figure><img src="' + base + 'schematic.png" alt="原理图预览" loading="lazy" /></figure>' +
-      '<div>' +
-        '<div class="actions">' +
-          '<button class="ghost" data-open-sch="' + escapeHtml(report.run_id) + '">打开 .kicad_sch</button>' +
-          '<a href="' + base + 'schematic.pdf" target="_blank">PDF</a>' +
-          '<a href="' + base + 'svg/schematic.svg" target="_blank">SVG</a>' +
-          '<a href="' + base + 'netlist.net" target="_blank">网表</a>' +
-          '<a href="' + base + 'bom.csv" target="_blank">BOM</a>' +
-          '<a href="' + base + 'preview.html" target="_blank">完整报告</a>' +
-        '</div>' +
-        (report.plan ? '<details class="block"><summary>电路计划 · ' + (report.plan.blocks || []).length + ' 个功能块 / ' + (report.plan.parts || []).length + ' 个元件</summary><div class="hint" style="margin-top:6px">' + escapeHtml(report.plan.summary || "") + '</div></details>' : "") +
-        '<details class="block" open><summary>确定性校验 / ERC</summary>' +
-          renderIssues((report.diagnostics || []).concat(report.erc || [])) +
-        '</details>' +
-        (report.review1 ? '<details class="block"><summary>第一轮：结构审查</summary>' + renderIssues(report.review1.issues) + '</details>' : "") +
-        (report.review2 ? '<details class="block"><summary>第二轮：视觉审查</summary>' + renderIssues(report.review2.issues) + '</details>' : "") +
-        '<details class="block"><summary>元件清单</summary><table class="kv">' + componentRows + '</table></details>' +
-        '<details class="block"><summary>网络连接</summary><table class="kv">' + netRows + '</table></details>' +
-      '</div>' +
-    '</div>' + renderPcb(report);
+    '<section class="hero ' + hero.cls + '">' +
+      '<div class="hero-icon" aria-hidden="true">' + hero.icon + "</div>" +
+      '<div class="hero-main">' +
+        "<h1>" + esc(hero.title) + "</h1>" +
+        '<div class="hero-sub">' + esc(hero.sub) + "</div>" +
+        '<div class="chips">' + heroChips + "</div>" +
+        '<div class="chips" style="margin-top:8px">' +
+          '<span class="chip ' + statusClass(report.status) + '">' + statusText(report.status) + "</span>" +
+          '<span class="chip">' + esc((report.spec && report.spec.title) || report.run_id || "") + "</span>" +
+          (report.spec && report.spec.supply ? '<span class="chip">' + esc(report.spec.supply) + " 供电</span>" : "") +
+          '<span class="chip">' + components.length + " 元件 / " + nets.length + " 网</span>" +
+          (layout.engine ? '<span class="chip">布局 ' + esc(layout.engine) + "</span>" : "") +
+        "</div>" +
+      "</div>" +
+    "</section>" +
 
-  const openPcbButton = $("resultCard").querySelector("[data-open-pcb]");
-  if (openPcbButton) {
-    openPcbButton.onclick = async () => {
+    pipelineStrip(report) +
+
+    (points.length
+      ? '<section class="section"><div class="section-head"><h2>本次要点</h2></div>' +
+        '<ul class="keypoints">' + points.map((point) => "<li>" + point + "</li>").join("") + "</ul></section>"
+      : "") +
+
+    '<section class="section"><div class="section-head"><h2>返工与校验历程</h2>' +
+      '<span class="hint">' + (gate.rounds > 0 ? "共 " + gate.rounds + " 轮自动返工" : "从校验到定稿") + "</span></div>" +
+      renderTimeline(report, gate) + "</section>" +
+
+    (gate.schematic_clean ? "" :
+      '<section class="section"><div class="section-head"><h2>待处理问题</h2>' +
+      '<span class="hint">最多显示 5 条，按严重程度排序</span></div>' +
+      renderPrimaryIssues(report, gate) + "</section>") +
+
+    (renderAllIssues(report)
+      ? '<section class="section">' + renderAllIssues(report) + "</section>"
+      : "") +
+
+    '<section class="section"><div class="section-head"><h2>原理图与产物</h2></div>' +
+      '<div class="result-body">' +
+        '<figure><img src="' + base + 'schematic.png" alt="原理图预览" loading="lazy" onerror="schImgFailed(this)" />' +
+          "<figcaption>原理图由确定性生成器输出，错误会在这里以 ERC 标记显示。</figcaption></figure>" +
+        "<div>" +
+          '<div class="actions">' +
+            '<button class="ghost" data-open-sch="' + esc(report.run_id) + '">打开 .kicad_sch</button>' +
+            '<a href="' + base + 'schematic.pdf" target="_blank">PDF</a>' +
+            '<a href="' + base + 'svg/schematic.svg" target="_blank">SVG</a>' +
+            '<a href="' + base + 'netlist.net" target="_blank">网表</a>' +
+            '<a href="' + base + 'bom.csv" target="_blank">BOM</a>' +
+            '<a href="' + base + 'preview.html" target="_blank">完整报告</a>' +
+            '<button class="copy" data-copy="' + esc(runPath) + '">复制产物路径</button>' +
+          "</div>" +
+          planDetail + componentsDetail + netsDetail +
+        "</div>" +
+      "</div>" +
+    "</section>" +
+
+    (gate.pcb_blocked ? "" : renderPcbAudit(report, gate)) +
+
+    (logLines.length
+      ? '<details class="panel" style="margin-top:24px"><summary>本次运行日志（' + logLines.length + " 行）</summary>" +
+        '<div class="block-body"><pre class="runlog">' + esc(logLines.join(NL)) + "</pre></div></details>"
+      : "");
+
+  bindResultActions(report);
+}
+
+async function copyText(value) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch (err) { /* 回退到 execCommand */ }
+  try {
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch (err) {
+    return false;
+  }
+}
+
+function renderRunLog(lines) {
+  const box = $("runLog");
+  const wrap = $("runLogWrap");
+  const count = $("runLogCount");
+  if (!box || !wrap) return;
+  const rows = Array.isArray(lines) ? lines.filter((line) => line !== null && line !== undefined && line !== "") : [];
+  state.logLines = rows;
+  if (!rows.length) { wrap.hidden = true; box.textContent = ""; if (count) count.textContent = "0"; return; }
+  wrap.hidden = false;
+  box.textContent = rows.join(NL);
+  if (count) count.textContent = String(rows.length);
+  box.scrollTop = box.scrollHeight;
+}
+
+function bindResultActions(report) {
+  const card = $("resultCard");
+  if (!card) return;
+
+  card.querySelectorAll("[data-copy]").forEach((button) => {
+    button.onclick = async () => {
+      const raw = button.dataset.copy || "";
+      const value = raw.charAt(0) === "/" ? location.origin + raw : raw;
+      const ok = await copyText(value);
+      toast(ok ? "已复制路径" : "复制失败，请手动选择路径");
+    };
+  });
+
+  const openPcb = card.querySelector("[data-open-pcb]");
+  if (openPcb) {
+    openPcb.onclick = async () => {
       const result = await api("/api/open", { run_id: report.run_id, artifact: "pcb.kicad_pcb" });
       toast(result.ok ? "已交给系统打开 PCB" : "无法打开：" + (result.error || "未知错误"));
     };
   }
 
-  const openButton = $("resultCard").querySelector("[data-open-sch]");
-  if (openButton) {
-    openButton.onclick = async () => {
+  const openSch = card.querySelector("[data-open-sch]");
+  if (openSch) {
+    openSch.onclick = async () => {
       const result = await api("/api/open", { run_id: report.run_id, artifact: "schematic.kicad_sch" });
       toast(result.ok ? "已交给系统打开" : "无法打开：" + (result.error || "未知错误"));
     };
@@ -907,10 +1961,12 @@ function pollJob(jobId) {
     failures = 0;
     renderTrace(job.events || []);
     updateProgress(job.events || []);
+    renderRunLog(job.log || []);
     if (job.state === "done") {
       clearInterval(state.pollTimer);
       finishRun();
       if (job.report) {
+        state.lastRunLog = Array.isArray(job.log) ? job.log.slice() : [];
         state.run = job.report;
         renderResult(job.report);
         await loadSessions();

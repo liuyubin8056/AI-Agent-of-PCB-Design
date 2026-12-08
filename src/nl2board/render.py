@@ -111,7 +111,26 @@ class KicadTools:
         return violations
 
     # ------------------------------------------------------------------ exports
+    @staticmethod
+    def _clear_output(path: Path) -> None:
+        """Remove a stale artefact so kicad-cli can write a fresh one.
+
+        A previous run (or the sandbox's copy step) can leave the target
+        read-only; kicad-cli then aborts with "Cannot copy permissions" and
+        exit code 2, which used to look like a netlist mismatch.
+        """
+        path = Path(path)
+        if path.is_dir():
+            return
+        try:
+            if path.exists():
+                path.chmod(0o666)
+                path.unlink()
+        except OSError:
+            return
+
     def export_pdf(self, schematic: Path, out_pdf: Path) -> Path:
+        self._clear_output(out_pdf)
         schematic = Path(schematic)
         result = self._run(
             ["sch", "export", "pdf", "-o", out_pdf.name, schematic.name],
@@ -135,6 +154,7 @@ class KicadTools:
         return svgs[0]
 
     def export_netlist(self, schematic: Path, out_net: Path) -> Path:
+        self._clear_output(out_net)
         schematic = Path(schematic)
         result = self._run(
             ["sch", "export", "netlist", "--format", "kicadsexpr", "-o", out_net.name, schematic.name],
@@ -146,6 +166,7 @@ class KicadTools:
         return out_net
 
     def export_bom(self, schematic: Path, out_csv: Path) -> Path:
+        self._clear_output(out_csv)
         schematic = Path(schematic)
         result = self._run(
             [

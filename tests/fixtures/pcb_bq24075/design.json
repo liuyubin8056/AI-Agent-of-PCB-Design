@@ -1,0 +1,291 @@
+{
+  "spec": {
+    "title": "5V USB 单节 Li-ion 充电板 + 3.3V 输出（BQ24295 需求）",
+    "board_type": "li_ion_charger_power_path",
+    "page": "A2 (594×420mm)",
+    "supply": "5V USB VBUS 输入 / 1 节 Li-ion 电池（3.7V 标称）",
+    "functions": [
+      "5V USB-C 受电输入（CC1/CC2 5.1k 下拉，VBUS 10uF 输入电容）",
+      "单节 Li-ion 电池充电，充电电流由 ISET 电阻设定在约 500mA",
+      "电源路径管理：由 SYS（OUT）为系统供电，电池可同时充电",
+      "由 SYS 经低噪声 LDO 得到 +3V3，供外部负载最大 600mA",
+      "2 脚电池接口（1=BAT+，2=BAT-）",
+      "3 脚外部 3V3 负载接口（1=+3V3，2=GND）"
+    ],
+    "constraints": [
+      "器件偏差（须签核）：目录中没有 BQ24295；本次使用目录内最接近的独立充电器 BQ24075RGT（线性模式 + 电源路径，无需外部功率电感）。充电电流由 ISET 电阻设定，而非 I2C 编程；若必须使用 BQ24295 的 I2C 可编程 ICHG，则需先向器件目录加入该芯片及其 1.5uH SW-SYS 功率电感。",
+      "目录中有 I2C 版 BQ25895RTW，但其 SW 引脚必须外接 1.5uH 电感，而当前器件目录中没有电感的 lib_id；让 SW 悬空在电气上不正确，所以未采用该方案。这是相对原计划做的唯一实质性改动。",
+      "充电电流：R4(ISET)=1.8k，按 BQ2407x 的典型 K_ISET，约 494mA（目标 500mA）。",
+      "输入限流：R3(ILIM)=3.0k，按典型 K_ILIM，约 517mA；EN2=1（接 VBUS）、EN1=0（接 GND）选择由 ILIM 定义的输入电流上限。投产前须根据数据手册核对 K_ILIM、K_ISET 及 EN 编码表。",
+      "+3V3 由 SYS 经 AP2112K-3.3 LDO 降压得到；SYS 必须高于约 3.5V 才能维持稳压，电池电压低（<3.5V）时输出会跟随 SYS 下降。该 LDO 只能降压，不是升降压，因此不声称在电池全放电范围内都能给出 3.3V。",
+      "AP2112K 的 EN 直接接 SYS（常开），不再使用 EN 上拉电阻，避免上拉支路在原理图上造成的多余走线与交叉；SYS 存在即开启 3V3。",
+      "TS 经 10k 接 GND，关闭电池温度监测（无 NTC）；TMR 经 100k 接 GND 设定安全定时器，投产前须核对数据手册的定时表。",
+      "~{PGOOD} 与 ~{CHG} 是开漏状态输出，本板不显示状态，只列入 no_connect，不额外增加指示 LED 分支。",
+      "R1/R2 的 CC 下拉为 5.1k，表示本板是 5V/500mA 级别的 Type-C 受电设备，不声称支持 USB-PD 或 3A 电流。",
+      "无 I2C 主机接口：本方案的“可配置 500mA”是板上电阻配置，不是运行时可编程。",
+      "版图/图框约束：A3（420×297mm）图框不足以容纳全部器件（USB-C 连接器及 CC 下拉电阻越出下边框），故图框改为 A2（594×420mm），全部元件落在边框内；电路与器件清单不变。并联在 10uF bulk 电容上的两处 100nF 高频去耦（VBUS 侧与 LDO 输入侧）仍不布置，以保持器件数量与走线跨度受控；VBUS、SYS、BAT、+3V3 节点各保留 10uF/1uF bulk 电容。若需要更严格的引脚级高频去耦，可在 PCB 布局阶段于对应引脚处并联 100nF。"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "J1",
+        "lib_id": "Connector:USB_C_Receptacle_PowerOnly_24P",
+        "value": "USB-C 5V",
+        "footprint": "",
+        "block": "usb_5v_input",
+        "notes": "5V USB-C 受电口；CC1/CC2 各自通过 5.1k 下拉到 GND",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "usb_5v_input",
+        "notes": "CC1 受电端下拉",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "usb_5v_input",
+        "notes": "CC2 受电端下拉",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "usb_5v_input",
+        "notes": "VBUS 输入 bulk 电容",
+        "unit": 1
+      },
+      {
+        "ref": "U1",
+        "lib_id": "Battery_Management:BQ24075RGT",
+        "value": "BQ24075RGT",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "单节 Li-ion 线性充电器 + 电源路径管理（BQ24295 的目录内替代器件，见 spec.constraints）",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "3.0k",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "ILIM：输入电流上限约 517mA",
+        "unit": 1
+      },
+      {
+        "ref": "R4",
+        "lib_id": "Device:R",
+        "value": "1.8k",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "ISET：快充电流约 494mA（目标 500mA）",
+        "unit": 1
+      },
+      {
+        "ref": "R5",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "TS 接 GND，关闭 NTC 温度监测",
+        "unit": 1
+      },
+      {
+        "ref": "R6",
+        "lib_id": "Device:R",
+        "value": "100k",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "TMR 安全定时器编程电阻，投产前核对数据手册定时表",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "SYS（OUT）bulk 电容，兼作 U2 输入去耦",
+        "unit": 1
+      },
+      {
+        "ref": "C3",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "charger_power_path",
+        "notes": "BAT 端 bulk 电容",
+        "unit": 1
+      },
+      {
+        "ref": "J3",
+        "lib_id": "Connector:Conn_01x02_Socket",
+        "value": "Li-ion BAT",
+        "footprint": "",
+        "block": "battery_interface",
+        "notes": "只支持单节 Li-ion，引脚 1=BAT+，引脚 2=BAT-；建议使用防反插结构，并在丝印上标注极性",
+        "unit": 1
+      },
+      {
+        "ref": "U2",
+        "lib_id": "Regulator_Linear:AP2112K-3.3",
+        "value": "AP2112K-3.3",
+        "footprint": "",
+        "block": "3v3_output",
+        "notes": "由 SYS 供电的 3.3V/600mA LDO（只能降压）；EN 直接接 SYS 常开",
+        "unit": 1
+      },
+      {
+        "ref": "C6",
+        "lib_id": "Device:C",
+        "value": "1uF",
+        "footprint": "",
+        "block": "3v3_output",
+        "notes": "U2 VOUT 输出电容，靠近引脚放置",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector:Conn_01x02_Pin",
+        "value": "3V3 OUT",
+        "footprint": "",
+        "block": "3v3_output",
+        "notes": "外部负载连接器：1=+3V3，2=GND",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "VBUS",
+        "pins": [
+          "J1:A9",
+          "C1:1",
+          "U1:13",
+          "U1:5"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:A12",
+          "J1:SH",
+          "R1:2",
+          "R2:2",
+          "C1:2",
+          "U1:8",
+          "U1:4",
+          "U1:6",
+          "U1:15",
+          "R3:2",
+          "R4:2",
+          "R5:2",
+          "R6:2",
+          "C2:2",
+          "C3:2",
+          "U2:2",
+          "C6:2",
+          "J2:2",
+          "J3:2"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "SYS",
+        "pins": [
+          "U1:10",
+          "C2:1",
+          "U2:1",
+          "U2:3"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "+3V3",
+        "pins": [
+          "U2:5",
+          "C6:1",
+          "J2:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "BAT",
+        "pins": [
+          "U1:2",
+          "C3:1",
+          "J3:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "USB_CC1",
+        "pins": [
+          "J1:A5",
+          "R1:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_CC2",
+        "pins": [
+          "J1:B5",
+          "R2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "ILIM",
+        "pins": [
+          "U1:12",
+          "R3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "ISET",
+        "pins": [
+          "U1:16",
+          "R4:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "TS_SENSE",
+        "pins": [
+          "U1:1",
+          "R5:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "TMR",
+        "pins": [
+          "U1:14",
+          "R6:1"
+        ],
+        "class": "signal"
+      }
+    ],
+    "no_connect": [
+      "U1:~{PGOOD}",
+      "U1:~{CHG}"
+    ]
+  },
+  "blocks_used": [
+    "usb_5v_input",
+    "charger_power_path",
+    "battery_interface",
+    "3v3_output"
+  ]
+}

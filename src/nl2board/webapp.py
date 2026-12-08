@@ -402,7 +402,9 @@ class Handler(BaseHTTPRequestHandler):
             run_id = path.split("/")[3]
             report_path = _safe_run_file(run_id, "09_report.json")
             if report_path is not None:
-                self._json(200, json.loads(report_path.read_text(encoding="utf-8")))
+                payload = json.loads(report_path.read_text(encoding="utf-8"))
+                payload.setdefault("run_id", run_id)
+                self._json(200, payload)
                 return
             manifest_path = _safe_run_file(run_id, "manifest.json")
             if manifest_path is None:

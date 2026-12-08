@@ -80,3 +80,36 @@ class NamedDeviceCoverageTest(unittest.TestCase):
             ),
             [],
         )
+
+
+class ChargerBoardCatalogTest(unittest.TestCase):
+    """A named charger that the stock library lacks must still be buildable.
+
+    The failing run asked for a BQ24295-based Li-ion board; KiCad ships no
+    BQ24295, so the catalog needs the nearest power-path sibling (BQ24230 /
+    BQ2407x) plus the fixed 3.3V rail and USB input the request depends on.
+    """
+
+    PROMPT = (
+        "基于BQ24295的Li-ion充电板，支持5V USB输入，具备电源路径管理，"
+        "输出一路稳定的3.3V给外部负载，充电电流可配置为500mA。"
+    )
+
+    def setUp(self) -> None:
+        try:
+            self.libs = SymbolLibrary(find_kicad_libs())
+        except LibraryError as exc:  # pragma: no cover - environment dependent
+            self.skipTest(f"symbol library unavailable: {exc}")
+
+    def test_catalog_offers_a_power_path_charger(self) -> None:
+        catalog = build_catalog(self.libs, self.PROMPT)
+        self.assertRegex(catalog, r"Battery_Management:BQ24|Power_Management:BQ24230RGT")
+
+    def test_catalog_offers_fixed_3v3_rail_and_usb_input(self) -> None:
+        catalog = build_catalog(self.libs, self.PROMPT)
+        self.assertRegex(catalog, r"Regulator_Linear:(AMS1117-3\.3|AP2112K-3\.3|LD1117S33)")
+        self.assertIn("USB_C_Receptacle", catalog)
+
+    def test_absent_part_falls_back_to_nearest_prefix_match(self) -> None:
+        self.assertIn("Power_Management:BQ24230RGT", " ".join(self.libs.search(["BQ24230"])))
+        self.assertEqual(self.libs.search(["BQ24295"]), [])

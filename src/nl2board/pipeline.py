@@ -29,6 +29,7 @@ from .prompts import (
 )
 from .render import KicadError, KicadTools, pdf_to_png
 from .planner import Plan, PlanError, PlanReview, generate_plan, review_plan
+from .pinmap import expand
 from .review import ReviewResult, review_netlist, review_visual
 from .runstore import RunStore, new_run_id
 from .schema import Design, IR, Net, SchemaError
@@ -136,11 +137,25 @@ def _final_status(
     reviews_enabled: bool,
     review1: ReviewResult | None,
     review2: ReviewResult | None,
+    pcb_dirty: bool = False,
+    pcb_review_failed: bool = False,
+    visual_failed: bool = False,
+    visual_unavailable: bool = False,
 ) -> str:
     if deterministic_failed or gated_analyzer:
         return "fail"
+    if visual_failed:
+        return "fail"
+    if pcb_review_failed:
+        return "fail"
+    #: A board that exists but still trips DRC is not a pass: routing findings
+    #: are surfaced in the PCB review panel instead of being buried in a log.
+    if pcb_dirty:
+        return "warning"
     if reviews_enabled and (review1 is None or review2 is None):
-        return "incomplete"
+        # A deterministic pass with an unreachable vision endpoint is not a
+        # signed-off schematic, but it is not a hard failure either.
+        return "warning" if visual_unavailable else "incomplete"
     if review1 is not None and not review1.passed:
         return "fail"
     if review2 is not None and (
@@ -149,6 +164,52 @@ def _final_status(
     ):
         return "warning"
     return "pass"
+
+
+def _visual_diagnostics(result) -> list[Diagnostic]:
+    """Promote visual-review errors to gate blockers (warnings stay advisory)."""
+    out: list[Diagnostic] = []
+    for issue in getattr(result, "issues", []) or []:
+        if str(issue.get("severity", "")) != "error":
+            continue
+        out.append(
+            Diagnostic(
+                code=str(issue.get("code") or "V100"),
+                severity="error",
+                target=str(issue.get("target") or "schematic"),
+                message=str(issue.get("message") or "视觉审查发现问题"),
+                hint=str(issue.get("fix") or ""),
+                source="visual",
+            )
+        )
+    return out
+
+
+def _visual_warnings(result) -> list[Diagnostic]:
+    """Visual warnings are adopted once by the repair loop, then kept."""
+    out: list[Diagnostic] = []
+    for issue in getattr(result, "issues", []) or []:
+        if str(issue.get("severity", "")) != "warning":
+            continue
+        out.append(
+            Diagnostic(
+                code=str(issue.get("code") or "V200"),
+                severity="warning",
+                target=str(issue.get("target") or "schematic"),
+                message=str(issue.get("message") or "视觉审查建议"),
+                hint=str(issue.get("fix") or ""),
+                source="visual",
+            )
+        )
+    return out
+
+
+def _visual_unavailable(result) -> bool:
+    """True when the reviewer did not produce a verdict (endpoint/vision issue)."""
+    return any(
+        str(issue.get("code")) == "R901"
+        for issue in (getattr(result, "issues", []) or [])
+    )
 
 
 def _with_session_context(prompt: str, options: Options) -> str:
@@ -192,40 +253,116 @@ _ENGINE_OPTIONS: dict[str, tuple[dict | None, bool]] = {
 
 def _emit_with(design, libs, emitter, engine: str, schematic: Path):
     """Emit the design with one engine into ``schematic``."""
+    if engine == "labels":
+        return SchematicEmitter(libs, project=schematic.stem, label_mode=True).emit(
+            design.spec, design.ir, schematic
+        )
     if engine in _ENGINE_OPTIONS:
         opts, dock = _ENGINE_OPTIONS[engine]
         return emit_elk(design, libs, schematic, elk_options=opts, dock_connectors=dock)
     return emitter.emit(design.spec, design.ir, schematic)
 
 
-def _candidate_score(path: Path, design, libs, tools, workdir: Path) -> tuple[float, int]:
-    """Score a candidate, but never let an electrically wrong one win.
+def _infer_blocks(design, libs) -> None:
+    """Give components a functional ``block`` name when the model left it blank.
 
-    Geometry metrics cannot see a shorted net, so every candidate is checked
-    against the netlist it produces; a mismatch pushes it behind everything
-    that is wired correctly.
+    Schematic frames and the classic placer group parts by block.  A model that
+    omits the field would otherwise produce one giant "misc" sheet with several
+    identical captions, which reads like a generator bug on the demo page.
+    The rules are deliberately shallow and only fill *empty* values.
     """
+    comps = design.ir.components
+    if not comps or any((comp.block or "").strip() for comp in comps):
+        return
+    by_ref = {comp.ref: comp for comp in comps}
+    nets_of: dict[str, list[str]] = {}
+    names_of: dict[str, set[str]] = {}
+    for net in design.ir.nets:
+        for token in net.pins:
+            ref, _, name = token.partition(":")
+            nets_of.setdefault(ref, []).append(net.name)
+            comp = by_ref.get(ref)
+            if comp is None:
+                continue
+            try:
+                pin = libs.resolve(comp.lib_id).pin(name, comp.unit)
+            except Exception:  # noqa: BLE001 - inference is best effort
+                continue
+            names_of.setdefault(ref, set()).add((pin.name or "").upper())
+    blocks: dict[str, str] = {}
+    for comp in comps:
+        names = names_of.get(comp.ref, set())
+        nets = {name.upper() for name in nets_of.get(comp.ref, [])}
+        if comp.ref.upper().startswith("J"):
+            blocks[comp.ref] = (
+                "USB 输入" if "VBUS" in names or nets & {"VBUS", "USB_VBUS"} else "对外接口"
+            )
+        elif names & {"BAT", "VBAT"}:
+            blocks[comp.ref] = "充电管理"
+        elif names & {"VOUT"} and names & {"VIN"}:
+            blocks[comp.ref] = "稳压输出"
+    for comp in comps:  # passives follow the IC they share the most nets with
+        if comp.ref in blocks:
+            continue
+        best, score = "", 0
+        for other in comps:
+            if other.ref not in blocks:
+                continue
+            shared = set(nets_of.get(comp.ref, [])) & set(nets_of.get(other.ref, []))
+            if len(shared) > score:
+                best, score = blocks[other.ref], len(shared)
+        comp.block = best or "其它"
+    for comp in comps:
+        comp.block = blocks.get(comp.ref, comp.block or "其它")
+
+
+def _candidate_metrics(
+    path: Path, design, libs, tools, workdir: Path) -> dict:
+    """Deterministically score one candidate: netlist round-trip + ERC + layout.
+
+    Geometry alone cannot see an open net.  A candidate is only usable when its
+    exported netlist matches the IR *and* KiCad's ERC reports no error; the
+    layout score is the tie-breaker between usable candidates.
+    """
+    metrics: dict = {
+        "score": 0.0,
+        "mismatch": 0,
+        "erc_errors": 0,
+        "erc_violations": 0,
+        "clean": False,
+    }
+    metrics["score"] = _layout_score(path, design, libs)
+    if tools is None:
+        metrics["clean"] = True
+        return metrics
     from .verify import check_netlist
 
-    score = _layout_score(path, design, libs)
     try:
         net = workdir / f"{path.stem}.net"
         tools.export_netlist(path, net)
-        bad = len(check_netlist(design.ir, libs, net))
-    except Exception:
-        return score + 10000.0, -1
-    if bad:
-        return score + 10000.0 * (1 + bad), bad
-    return score, 0
+        metrics["mismatch"] = len(check_netlist(design.ir, libs, net))
+    except Exception as exc:  # noqa: BLE001 - a broken candidate must not win
+        metrics["mismatch"] = 999
+        metrics["error"] = f"netlist: {exc}"
+    try:
+        items = tools.erc(path, workdir / f"{path.stem}.erc.json")
+        metrics["erc_violations"] = len(items or [])
+        metrics["erc_errors"] = len(
+            [d for d in erc_to_diagnostics(items or []) if d.is_error]
+        )
+    except Exception as exc:  # noqa: BLE001
+        metrics["error"] = (metrics.get("error", "") + f" erc: {exc}").strip()
+    metrics["clean"] = metrics["mismatch"] == 0 and metrics["erc_errors"] == 0
+    return metrics
 
 
 def _emit_best(design, libs, emitter, options: "Options", schematic: Path, tools=None):
-    """Emit one or both layouts and keep the geometrically better one.
+    """Emit candidate layouts and keep the best *electrically clean* one.
 
-    The two engines fail differently: the classic placer keeps a 555 compact
-    while ELK spreads branches, cutting crossings on gate-level designs.  In
-    ``auto`` we pay the extra ~3s to draw both and compare deterministic
-    metrics instead of guessing.
+    The engines fail differently: the classic placer keeps a 555 compact while
+    ELK spreads branches.  In ``auto`` we pay the extra seconds to draw the
+    candidates and compare deterministic metrics, but a candidate that leaves
+    pins dangling (netlist mismatch) or trips ERC can never win on looks.
     """
     requested = options.layout if options.layout in ("classic", "elk", "auto") else "auto"
     # Tiny series chains (LED + resistor + connector) are what the classic
@@ -233,49 +370,83 @@ def _emit_best(design, libs, emitter, options: "Options", schematic: Path, tools
     # layers it into a loop that scores well on length but reads worse.
     if requested == "auto" and len(design.ir.components) <= 4:
         requested = "classic"
-    if requested == "classic":
-        return emitter.emit(design.spec, design.ir, schematic), "classic", {
-            "requested": requested,
-            "engine": "classic",
-            "scores": {},
-        }
-    if requested == "elk":
-        return emit_elk(design, libs, schematic), "elk", {
-            "requested": requested,
-            "engine": "elk",
-            "scores": {},
-        }
 
-    classic_path = schematic.with_name("schematic.classic.kicad_sch")
-    classic_result = emitter.emit(design.spec, design.ir, classic_path)
     workdir = schematic.parent
-    score, bad = (_candidate_score(classic_path, design, libs, tools, workdir)
-                  if tools is not None else (_layout_score(classic_path, design, libs), 0))
-    if bad:
-        _log(f"      classic netlist mismatch: {bad}")
-    candidates: dict[str, tuple] = {"classic": (classic_path, classic_result, score)}
-    variants = dict(_ENGINE_OPTIONS)
-    for name, (opts, dock) in variants.items():
-        path = schematic.with_name(f"schematic.{name}.kicad_sch")
+    candidates: dict[str, tuple[Path, object, dict]] = {}
+    if requested in ("classic", "elk"):
+        result = _emit_with(design, libs, emitter, requested, schematic)
+        candidates[requested] = (
+            schematic,
+            result,
+            _candidate_metrics(schematic, design, libs, tools, workdir),
+        )
+    else:
+        classic_path = schematic.with_name("schematic.classic.kicad_sch")
+        classic_result = _emit_with(design, libs, emitter, "classic", classic_path)
+        candidates["classic"] = (
+            classic_path,
+            classic_result,
+            _candidate_metrics(classic_path, design, libs, tools, workdir),
+        )
+        # Deterministic fallback: one labelled stub per pin.  It cannot short
+        # two nets by an accidental wire crossing, so a real board with awkward
+        # geometry still lands on a netlist-exact drawing.
+        label_path = schematic.with_name("schematic.labels.kicad_sch")
         try:
-            result = emit_elk(design, libs, path, elk_options=opts, dock_connectors=dock)
-        except Exception as exc:  # node missing, ELK crash, ...
-            _log(f"      layout variant {name} unavailable ({exc})")
-            continue
-        score, bad = (_candidate_score(path, design, libs, tools, workdir)
-                      if tools is not None else (_layout_score(path, design, libs), 0))
-        if bad:
-            _log(f"      {name} netlist mismatch: {bad}")
-        candidates[name] = (path, result, score)
+            label_result = _emit_with(design, libs, emitter, "labels", label_path)
+            candidates["labels"] = (
+                label_path,
+                label_result,
+                _candidate_metrics(label_path, design, libs, tools, workdir),
+            )
+        except Exception as exc:  # noqa: BLE001 - fallback must never abort
+            _log(f"      layout variant labels unavailable ({exc})")
+        for name, (opts, dock) in _ENGINE_OPTIONS.items():
+            path = schematic.with_name(f"schematic.{name}.kicad_sch")
+            try:
+                result = emit_elk(design, libs, path, elk_options=opts, dock_connectors=dock)
+            except Exception as exc:  # node missing, ELK crash, ...
+                _log(f"      layout variant {name} unavailable ({exc})")
+                continue
+            candidates[name] = (
+                path,
+                result,
+                _candidate_metrics(path, design, libs, tools, workdir),
+            )
 
-    winner = min(candidates, key=lambda k: candidates[k][2])
-    path, result, _ = candidates[winner]
+    #: When several candidates are electrically clean, prefer the one that is
+    #: easiest to read: hand-routed classic wiring, then ELK, labels last.
+    _PREF = {"classic": 0, "elk": 1, "elk-flat": 2, "elk-dock": 3, "elk-ports": 4, "labels": 5}
+
+    def _rank(item):
+        name, (_path, _result, m) = item
+        return (
+            0 if m["clean"] else 1,
+            m["mismatch"],
+            m["erc_errors"],
+            _PREF.get(name, 9),
+            0,
+        )
+
+    winner, (path, result, metrics) = min(candidates.items(), key=_rank)
+    for name, (_path, _result, m) in candidates.items():
+        _log(
+            f"      candidate {name}: netlist_mismatch={m['mismatch']} "
+            f"erc_errors={m['erc_errors']} score={m['score']}"
+        )
+    if not metrics["clean"]:
+        _log(
+            "      WARNING: no candidate passed netlist+ERC; keeping the least-bad "
+            f"{winner} and entering repair"
+        )
     if path != schematic:
         shutil.copyfile(path, schematic)
     return result, winner, {
         "requested": requested,
         "engine": winner,
-        "scores": {k: v[2] for k, v in candidates.items()},
+        "clean": metrics["clean"],
+        "scores": {k: v[2]["score"] for k, v in candidates.items()},
+        "metrics": {k: v[2] for k, v in candidates.items()},
         "variants": list(candidates),
     }
 
@@ -651,6 +822,8 @@ def run(prompt: str, options: Options | None = None) -> dict:
         )
     )
     store.save_json("02_design.json", design.to_dict())
+    _infer_blocks(design, libs)
+    store.save_json("02_design.json", design.to_dict())
     store.save_json("02_diagnostics.json", [d.to_dict() for d in diagnostics])
     _log(
         f"      components={len(design.ir.components)} nets={len(design.ir.nets)} "
@@ -671,24 +844,61 @@ def run(prompt: str, options: Options | None = None) -> dict:
     else:
         _log("[2/6] 跳过第一轮审批 (--no-review)")
 
-    _log("[3/6] 发射 KiCad 原理图 + ERC")
+    _log("[3/6] 发射 KiCad 原理图 + ERC / 网表回读")
     _event("stage", "生成并校验原理图", step=3, total=6)
     tools = _make_tools(options, cli)
     schematic = store.path("schematic.kicad_sch")
     emitter = SchematicEmitter(libs)
+    #: Emit from the electrically complete IR: stacked hidden pads sit on their
+    #: net and no-connect pins are split out of nets, so what we draw is what
+    #: the PCB and the netlist round-trip see.  The model's own IR stays intact
+    #: for diagnostics and repair prompts.
+    coverage = expand(design, libs)
+    if coverage.dropped_nc:
+        _log(
+            "      no-connect pins removed from nets: "
+            + ", ".join(t for pins in coverage.dropped_nc.values() for t in pins)
+        )
+    design = coverage.expanded
     erc_items: list[dict] = []
+    erc_diags: list[Diagnostic] = []
+    verify_diags: list[Diagnostic] = []
+    geom_diags: list[Diagnostic] = []
     emit_result = None
+    repairs: list[dict] = []
+    pending_repair: dict | None = None
+    netlist_path = store.path("netlist.net")
     layout_info: dict = {"requested": options.layout, "engine": "classic", "scores": {}}
     chosen_engine: str | None = None
-    for attempt in range(options.max_repairs + 1):
+    schematic_clean = False
+    rounds_used = 0
+    all_errors: list[Diagnostic] = []
+    visual_blockers: list[Diagnostic] = []
+    visual_warnings: list[Diagnostic] = []
+    visual_notes: list[str] = []
+    visual_unavailable = False
+    visual_adoptions = 0
+    visual_reviews = 0
+    review2 = None
+    #: The schematic must be rebuilt until *both* the deterministic checks and
+    #: the visual reviewer are clean.  Keep enough budget for an ERC/netlist
+    #: round, a visual round and one warning-adoption round.
+    max_rounds = max(options.max_repairs, 4)
+    best_error_count: int | None = None
+    stalled_rounds = 0
+
+    for attempt in range(max_rounds + 1):
+        rounds_used = attempt + 1
+        stage = None
         if chosen_engine is None:
             emit_result, chosen_engine, layout_info = _emit_best(
                 design, libs, emitter, options, schematic, tools
             )
             layout_info["requested"] = options.layout
             _log(
-                "      layout engine={engine} score={score} ({detail})".format(
+                "      layout engine={engine} clean={clean} score={score} ({detail})".format(
                     engine=layout_info["engine"],
+                    clean=layout_info.get("clean"),
                     score=layout_info["scores"].get(layout_info["engine"], "-"),
                     detail=", ".join(
                         f"{k}={v}" for k, v in layout_info["scores"].items()
@@ -701,6 +911,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         store.save_json(
             "04_emit.json",
             {
+                "engine": chosen_engine,
                 "symbols": emit_result.symbols,
                 "unconnected": emit_result.unconnected,
                 "pins": [
@@ -716,149 +927,283 @@ def run(prompt: str, options: Options | None = None) -> dict:
                 ],
             },
         )
-        round_geom = audit_schematic(schematic, design.ir, libs)
-        round_errors = [d for d in round_geom if d.is_error]
-        if round_errors and options.regenerate_on_geom and attempt < options.max_repairs:
-            _log(
-                f"      geometry errors={len(round_errors)}; regenerating "
-                f"({attempt + 1}/{options.max_repairs})"
-            )
-            _event(
-                "tool",
-                "几何审查拦截",
-                tool="geom-audit",
-                summary=f"{len(round_errors)} 个几何错误，重新生成",
-                violations=[d.message for d in round_errors[:6]],
-            )
-            payload = _repair(
-                client,
-                catalog,
-                design.to_dict(),
-                [d.to_dict() for d in round_errors],
-                stage="geom_repair",
-            )
-            if payload is not None:
-                store.save_json(f"04_repair_geom{attempt}.json", payload)
-                try:
-                    design = _design_from_payload(payload)
-                except SchemaError as exc:
-                    _log(f"      geom repair invalid: {exc}")
-                else:
-                    diagnostics = validate(design, libs)
-                    store.save_json(
-                        f"04_repair_geom{attempt}_diagnostics.json",
-                        [d.to_dict() for d in diagnostics],
-                    )
-                    if not errors_of(diagnostics):
-                        continue
+
+        geom_diags = audit_schematic(schematic, design.ir, libs)
+        geom_errors = [d for d in geom_diags if d.is_error]
         erc_items = tools.erc(schematic, store.path("erc.json"))
         erc_diags = erc_to_diagnostics(erc_items)
-        store.save_json("05_erc_diagnostics.json", [d.to_dict() for d in erc_diags])
         erc_errors = [d for d in erc_diags if d.is_error]
-        _log(f"      ERC violations={len(erc_items)} errors={len(erc_errors)}")
+        verify_diags = []
+        try:
+            net = tools.export_netlist(schematic, netlist_path)
+            verify_diags = check_netlist(design.ir, libs, net)
+        except KicadError as exc:
+            _log(f"      netlist export failed: {exc}")
+        verify_errors = [d for d in verify_diags if d.is_error]
+        design_errors = errors_of(validate(design, libs))
+        all_errors = design_errors + geom_errors + erc_errors + verify_errors
+
+        if pending_repair is not None:
+            pending_repair["after"] = len(all_errors)
+            repairs.append(pending_repair)
+            pending_repair = None
+
+        store.save_json("05_erc_diagnostics.json", [d.to_dict() for d in erc_diags])
+        store.save_json("05b_geom_diagnostics.json", [d.to_dict() for d in geom_diags])
+        store.save_json("07_netlist_check.json", [d.to_dict() for d in verify_diags])
+        _log(
+            f"      校验 设计={len(design_errors)} 几何={len(geom_errors)} "
+            f"ERC={len(erc_errors)} 网表={len(verify_errors)}"
+        )
         _event(
             "tool",
-            "kicad-cli sch erc",
-            tool="kicad-cli",
-            summary=f"{len(erc_items)} 条违规 / {len(erc_errors)} 个错误",
-            violations=[d.message for d in erc_diags[:8]],
+            "原理图全量校验",
+            tool="nl2board",
+            summary=(
+                f"设计 {len(design_errors)} / 几何 {len(geom_errors)} / "
+                f"ERC {len(erc_errors)} / 网表 {len(verify_errors)}"
+            ),
+            violations=[d.message for d in all_errors[:8]],
         )
-        if not erc_errors or attempt >= options.max_repairs:
+
+        if not all_errors:
+            # The drawing is electrically clean; now make the rendered page
+            # pass an independent visual review before PCB work may start.
+            if not options.review:
+                schematic_clean = True
+                break
+            gate_png = None
+            try:
+                gate_png = tools.render_png(schematic, store.path("schematic.png"))
+            except Exception:
+                try:
+                    gate_pdf = tools.export_pdf(schematic, store.path("schematic.pdf"))
+                    gate_png = pdf_to_png(gate_pdf, store.path("schematic.png"))
+                except Exception as exc:
+                    _log(f"      视觉审查无法渲染（不视为通过）: {exc}")
+            if gate_png is None:
+                visual_unavailable = True
+                visual_notes.append("原理图渲染失败，视觉审查未能执行；确定性检查已通过")
+                schematic_clean = True
+                break
+            review2 = None
+            try:
+                review2 = review_visual(
+                    client, model_prompt, design.to_dict(), gate_png, None
+                )
+                store.save_json("06_review_visual.json", review2.to_dict())
+                visual_reviews += 1
+            except Exception as exc:
+                _log(f"      视觉审查调用失败: {exc}")
+            if review2 is None or _visual_unavailable(review2):
+                # An unreachable vision endpoint must not be mistaken for an
+                # approved drawing.  Deterministic checks still gate the PCB;
+                # the run is reported as a warning, never as a silent pass.
+                visual_unavailable = True
+                visual_notes.append("视觉审查服务不可用；确定性检查已通过，但未做视觉签核")
+                _log("      视觉审查不可用：不记为视觉通过，最终状态降级为 warning")
+                review2 = None
+                schematic_clean = True
+                break
+            visual_errors = _visual_diagnostics(review2)
+            visual_warnings = _visual_warnings(review2)
+            _log(
+                f"      视觉审查 verdict={review2.verdict} "
+                f"errors={len(visual_errors)} warnings={len(visual_warnings)}"
+            )
+            if visual_errors:
+                if attempt >= max_rounds:
+                    _log(
+                        f"      视觉审查仍有 {len(visual_errors)} 个 error，"
+                        "原理图不视为通过，PCB 将被阻断"
+                    )
+                    visual_blockers = visual_errors
+                    break
+                all_errors = visual_errors
+                stage = "visual_repair"
+            elif visual_warnings and visual_adoptions < 1 and attempt < max_rounds:
+                # Adopt the reviewer's concrete suggestions once.  On the next
+                # pass the deterministic gate runs again; if only harmless
+                # warnings remain they are recorded, not looped forever.
+                visual_adoptions += 1
+                all_errors = visual_warnings
+                stage = "visual_repair"
+                _log(
+                    f"      采纳视觉审查建议 {len(visual_warnings)} 条，返工一轮"
+                )
+            else:
+                schematic_clean = True
+                if visual_warnings:
+                    visual_notes.append(
+                        f"视觉建议 {len(visual_warnings)} 条已复核，保留为非阻断意见"
+                    )
+                break
+
+        # Deterministic errors (or adopted visual warnings) must be repaired.
+        count = len(all_errors)
+        if stage != "visual_repair":
+            if best_error_count is not None and count >= best_error_count:
+                stalled_rounds += 1
+            else:
+                stalled_rounds = 0
+            best_error_count = count if best_error_count is None else min(best_error_count, count)
+            if stalled_rounds >= 2:
+                _log(
+                    f"      连续 {stalled_rounds + 1} 轮错误数没有下降"
+                    f"（仍有 {count} 个），停止无效返工"
+                )
+                break
+        if attempt >= max_rounds:
+            _log(f"      自动返工 {max_rounds} 轮后仍有 {len(all_errors)} 个问题")
             break
-        _log(f"      ERC repair ({attempt + 1}/{options.max_repairs})")
+
+        if stage is None:
+            stage = (
+                "erc_repair"
+                if erc_errors
+                else "geom_repair"
+                if geom_errors
+                else "netlist_repair"
+                if verify_errors
+                else "design_repair"
+            )
+        _log(
+            f"      自动返工 {attempt + 1}/{max_rounds}（{stage}，"
+            f"{len(all_errors)} 个问题）"
+        )
+        _event(
+            "tool",
+            "自动返工",
+            tool="llm",
+            summary=f"第 {attempt + 1} 轮：按 {stage} 报告修补设计（{len(all_errors)} 个问题）",
+            violations=[d.message for d in all_errors[:6]],
+        )
         payload = _repair(
             client,
             catalog,
             design.to_dict(),
-            [d.to_dict() for d in erc_diags if d.is_error],
-            stage="erc_repair",
+            [d.to_dict() for d in all_errors][:24],
+            stage=stage,
         )
         if payload is None:
+            repairs.append(
+                {
+                    "round": attempt + 1,
+                    "stage": stage.replace("_repair", ""),
+                    "before": count,
+                    "after": count,
+                    "summary": "模型未返回可用的修补",
+                }
+            )
+            if stage == "visual_repair" and not any(
+                d.is_error for d in all_errors
+            ):
+                # Only advisory warnings remained and the repair model could
+                # not produce a fix: accept the electrically clean drawing
+                # and keep the cosmetic notes instead of failing the release.
+                schematic_clean = True
+                visual_notes.append(
+                    f"视觉建议 {count} 条未能自动修复，已记录为改进项"
+                )
             break
-        store.save_json(f"05_repair_erc{attempt}.json", payload)
+        store.save_json(f"05_repair{attempt}.json", payload)
         try:
             design = _design_from_payload(payload)
         except SchemaError as exc:
-            _log(f"      repair invalid: {exc}")
+            repairs.append(
+                {
+                    "round": attempt + 1,
+                    "stage": stage.replace("_repair", ""),
+                    "before": count,
+                    "after": count,
+                    "summary": f"修补 JSON 无效：{exc}",
+                }
+            )
             break
         diagnostics = validate(design, libs)
-        store.save_json(f"05_repair_erc{attempt}_diagnostics.json", [d.to_dict() for d in diagnostics])
+        store.save_json(
+            f"05_repair{attempt}_diagnostics.json",
+            [d.to_dict() for d in diagnostics],
+        )
+        pending_repair = {
+            "round": attempt + 1,
+            "stage": stage.replace("_repair", ""),
+            "before": count,
+            "after": 0,
+            "summary": f"按 {stage} 报告修补设计",
+        }
 
-    erc_diags = erc_to_diagnostics(erc_items)
-    erc_errors = [d for d in erc_diags if d.is_error]
-
-    _log("[3b/6] 几何审查（越界 / 重叠 / 标签堆叠）")
-    _event("stage", "几何审查", step=3, total=6)
-    geom_diags = audit_schematic(schematic, design.ir, libs)
-    geom_errors = [d for d in geom_diags if d.is_error]
-
-    if geom_errors:
-        _log(f"      几何问题 {len(geom_errors)} 个，尝试换布局引擎重画")
-        alternative = "elk-flat" if layout_info["engine"] != "elk-flat" else "classic"
-        try:
-            alt_emit = _emit_with(design, libs, emitter, alternative, schematic)
-            alt_diags = audit_schematic(schematic, design.ir, libs)
-            alt_errors = [d for d in alt_diags if d.is_error]
-            if len(alt_errors) < len(geom_errors):
-                _log(
-                    f"      {alternative}: {len(alt_errors)} 个几何问题（原 {len(geom_errors)}），采用"
-                )
-                emit_result = alt_emit
-                chosen_engine = alternative
-                layout_info["engine"] = alternative
-                geom_diags, geom_errors = alt_diags, alt_errors
-            else:
-                _log(f"      {alternative}: {len(alt_errors)} 个几何问题，回退原图")
-                emit_result = _emit_with(
-                    design, libs, emitter, layout_info["engine"], schematic
-                )
-        except Exception as exc:  # noqa: BLE001 - diagnostics must never kill a run
-            _log(f"      换引擎失败：{exc}")
-
-    store.save_json("05b_geom_diagnostics.json", [d.to_dict() for d in geom_diags])
-    _event(
-        "tool",
-        "几何审查",
-        tool="geom-audit",
-        summary=f"{len(geom_diags)} 个问题 / {len(geom_errors)} 个错误",
-        violations=[d.message for d in geom_diags[:8]],
+    _log(
+        f"      原理图门禁：{'通过（0 错误）' if schematic_clean else '未通过'}"
+        f"，返工 {len(repairs)} 轮"
     )
 
-    _log("[4/6] 导出 PDF / SVG / 网表 / BOM")
-    _event("stage", "导出图纸与网表", step=4, total=6)
     artifacts: dict[str, str] = {
-        "schematic": schematic.name,
         "erc": "erc.json",
         "prompt_trace": "prompt_trace.jsonl",
     }
     pdf = png = svg_path = None
-    try:
-        pdf = tools.export_pdf(schematic, store.path("schematic.pdf"))
-        artifacts["pdf"] = pdf.name
-    except KicadError as exc:
-        _log(f"      PDF export failed: {exc}")
-    try:
-        svg_path = tools.export_svg(schematic, store.path("svg"))
-        artifacts["svg"] = f"svg/{svg_path.name}"
-    except KicadError as exc:
-        _log(f"      SVG export failed: {exc}")
-    try:
-        png = tools.render_png(schematic, store.path("schematic.png"))
-        artifacts["png"] = png.name
-    except Exception as exc:  # MCP renderer and pymupdf both unavailable
-        _log(f"      render failed: {exc}")
-    if png is None and pdf:
+    analysis_summary = None
+    analyzer_diags: list[Diagnostic] = []
+    if not schematic_clean:
+        # The run is a diagnostic result, not a deliverable.  Withhold every
+        # drawing artifact so a schematic full of ERC errors cannot be opened
+        # or screenshotted as if it were the answer.
+        withheld = len(all_errors) or len(visual_blockers) or 1
+        # Remove drawings that an earlier interrupted attempt (or a reused run
+        # id) may have left here: a withheld run must not expose a board.
+        for stale in (
+            "schematic.pdf",
+            "schematic.png",
+            "pcb.kicad_pcb",
+            "pcb.png",
+            "pcb3d.png",
+            "bom.csv",
+            "netlist.net",
+        ):
+            try:
+                store.path(stale).unlink(missing_ok=True)
+            except OSError:
+                pass
+        for stale_dir in ("svg", "pcb"):
+            shutil.rmtree(store.path(stale_dir), ignore_errors=True)
+        artifacts["withheld"] = "schematic-not-clean"
+        _log(
+            "[4/6] 原理图未通过门禁：不导出 PDF/SVG/PNG/网表/BOM，"
+            f"仅保留错误报告（{withheld} 项）"
+        )
+        _event(
+            "gate",
+            "原理图未通过，已阻止交付",
+            reason="原理图返工后仍有错误；图纸与 PCB 均未生成，请查看错误报告",
+            remaining=withheld,
+        )
+    else:
+        artifacts["schematic"] = schematic.name
+        _log("[4/6] 导出 PDF / SVG / 网表 / BOM")
+        _event("stage", "导出图纸与网表", step=4, total=6)
         try:
-            png = pdf_to_png(pdf, store.path("schematic.png"))
+            pdf = tools.export_pdf(schematic, store.path("schematic.pdf"))
+            artifacts["pdf"] = pdf.name
+        except KicadError as exc:
+            _log(f"      PDF export failed: {exc}")
+        try:
+            svg_path = tools.export_svg(schematic, store.path("svg"))
+            artifacts["svg"] = f"svg/{svg_path.name}"
+        except KicadError as exc:
+            _log(f"      SVG export failed: {exc}")
+        try:
+            png = tools.render_png(schematic, store.path("schematic.png"))
             artifacts["png"] = png.name
-        except Exception as exc:  # pymupdf missing or broken
-            _log(f"      PDF->PNG failed: {exc}")
-    verify_diags: list[Diagnostic] = []
-    try:
-        net = tools.export_netlist(schematic, store.path("netlist.net"))
-        artifacts["netlist"] = net.name
-        verify_diags = check_netlist(design.ir, libs, net)
-        store.save_json("07_netlist_check.json", [d.to_dict() for d in verify_diags])
+        except Exception as exc:  # MCP renderer and pymupdf both unavailable
+            _log(f"      render failed: {exc}")
+        if png is None and pdf:
+            try:
+                png = pdf_to_png(pdf, store.path("schematic.png"))
+                artifacts["png"] = png.name
+            except Exception as exc:  # pymupdf missing or broken
+                _log(f"      PDF->PNG failed: {exc}")
+        artifacts["netlist"] = netlist_path.name
         problems = [d for d in verify_diags if d.is_error]
         _log(f"      netlist round-trip: {len(problems)} mismatch(es)")
         _event(
@@ -868,50 +1213,73 @@ def run(prompt: str, options: Options | None = None) -> dict:
             summary=f"{len(problems)} 处不一致",
             mismatches=[f"{d.code} {d.target}: {d.message}" for d in problems[:8]],
         )
-        for diag in problems[:4]:
-            _log(f"        {diag.code} {diag.target}: {diag.message}")
-    except KicadError as exc:
-        _log(f"      netlist export failed: {exc}")
-    try:
-        bom = tools.export_bom(schematic, store.path("bom.csv"))
-        artifacts["bom"] = bom.name
-    except KicadError as exc:
-        _log(f"      BOM export failed: {exc}")
-
-    analysis_summary = None
-    analyzer_diags: list[Diagnostic] = []
-    if options.analyzer:
-        _log("[4b/6] kicad-happy 独立分析（电源树/去耦/ESD/几何连通）")
-        _event("stage", "独立规则分析", step=4, total=6)
         try:
-            analysis = external.analyze_schematic(schematic, store.path("08_analyzer.json"))
-            analysis_summary = external.summary(analysis)
-            analyzer_diags = external.to_diagnostics(analysis, strict=options.strict_analyzer)
-            store.save_json("08_analyzer_summary.json", analysis_summary)
-            store.save_json(
-                "08_analyzer_diagnostics.json", [d.to_dict() for d in analyzer_diags]
-            )
-            _log(
-                f"      findings={analysis_summary.get('total_findings')} "
-                f"trust={analysis_summary.get('trust_level')} "
-                f"rails={len(analysis_summary.get('power_rails') or [])} "
-                f"geo_issues={len(analysis_summary.get('connectivity_issues') or [])}"
-            )
-        except Exception as exc:  # analyzer missing/broken must not kill a run
-            _log(f"      analyzer skipped: {exc}")
-    else:
-        _log("[4b/6] 跳过独立分析 (--no-analyzer)")
+            bom = tools.export_bom(schematic, store.path("bom.csv"))
+            artifacts["bom"] = bom.name
+        except KicadError as exc:
+            _log(f"      BOM export failed: {exc}")
+
+        if options.analyzer:
+            _log("[4b/6] kicad-happy 独立分析（电源树/去耦/ESD/几何连通）")
+            _event("stage", "独立规则分析", step=4, total=6)
+            try:
+                analysis = external.analyze_schematic(
+                    schematic, store.path("08_analyzer.json")
+                )
+                analysis_summary = external.summary(analysis)
+                analyzer_diags = external.to_diagnostics(
+                    analysis, strict=options.strict_analyzer
+                )
+                store.save_json("08_analyzer_summary.json", analysis_summary)
+                store.save_json(
+                    "08_analyzer_diagnostics.json",
+                    [d.to_dict() for d in analyzer_diags],
+                )
+                _log(
+                    f"      findings={analysis_summary.get('total_findings')} "
+                    f"trust={analysis_summary.get('trust_level')} "
+                    f"rails={len(analysis_summary.get('power_rails') or [])} "
+                    f"geo_issues={len(analysis_summary.get('connectivity_issues') or [])}"
+                )
+            except Exception as exc:  # analyzer missing/broken must not kill a run
+                _log(f"      analyzer skipped: {exc}")
+        else:
+            _log("[4b/6] 跳过独立分析 (--no-analyzer)")
 
     pcb_result = None
-    if options.pcb:
+    pcb_audit: dict | None = None
+    pcb_review = None
+    pcb_blocked = bool(options.pcb and not schematic_clean)
+    pcb_blocked_reason = (
+        f"视觉审查仍有 {len(visual_blockers)} 个 error，按流程不进入 PCB 绘制"
+        if pcb_blocked and visual_blockers
+        else "原理图仍有确定性错误（设计/几何/ERC/网表），按流程不进入 PCB 绘制"
+        if pcb_blocked
+        else None
+    )
+    if pcb_blocked:
+        _log("[4c/6] PCB 绘制已阻断：原理图未通过校验，先返工原理图")
+        _event(
+            "gate",
+            "PCB 已阻断",
+            reason=pcb_blocked_reason,
+            remaining=len(all_errors),
+        )
+    elif options.pcb:
         _log("[4c/6] PCB 封装、布局与布线（pcbnew + A* 正交走线）")
         _event("stage", "PCB 布局布线", step=4, total=6)
         try:
             from .pcb import build_pcb
+            from .pinmap import expand as _expand_pins, physical as _physical_pins
 
+            #: The schematic authorises hidden stacked pads (USB-C lists one
+            #: VBUS pin but exposes four).  The netlist keeps every alias, but
+            #: the board has one copper pad per coordinate, so routing and audit
+            #: both use the physical view.
+            board_design = _physical_pins(_expand_pins(design, libs).expanded, libs)
             pcb_dir = store.path("pcb")
             pcb_dir.mkdir(parents=True, exist_ok=True)
-            pcb_result = build_pcb(design, libs, pcb_dir)
+            pcb_result = build_pcb(board_design, libs, pcb_dir)
             # Keep the finished board next to the schematic so the run folder
             # can be opened directly from KiCad without hunting inside pcb/.
             board_file = Path(str(pcb_result.get("board") or ""))
@@ -938,15 +1306,68 @@ def run(prompt: str, options: Options | None = None) -> dict:
                 unconnected=drc.get("unconnected"),
                 preview=pcb_result.get("preview"),
             )
+            try:
+                from .pcb_audit import audit as _audit_board
+
+                pcb_audit = _audit_board(pcb_result, board_design, libs, pcb_dir)
+                store.save_json("11_pcb_audit.json", pcb_audit)
+                pcb_summary = (pcb_audit or {}).get("summary") or {}
+                pcb_finding_count = (
+                    (pcb_summary.get("failure_count") or 0)
+                    + (pcb_summary.get("warning_count") or 0)
+                    + (pcb_summary.get("info_count") or 0)
+                )
+                _log(
+                    "      PCB 审查 verdict={verdict} findings={findings} "
+                    "score={score}".format(
+                        verdict=pcb_summary.get("verdict"),
+                        findings=pcb_finding_count,
+                        score=pcb_summary.get("score"),
+                    )
+                )
+                _event(
+                    "tool",
+                    "PCB 深度审查",
+                    tool="nl2board.pcb_audit",
+                    summary=pcb_summary.get("headline")
+                    or f"{pcb_finding_count} 条发现",
+                    findings=[
+                        f"{f.get('severity')} {f.get('category')}: "
+                        f"{f.get('title') or f.get('message') or f.get('code')}"
+                        for f in (pcb_audit or {}).get("findings", [])[:8]
+                    ],
+                )
+            except Exception as exc:  # noqa: BLE001 - audit is advisory here
+                _log(f"      PCB audit failed: {exc}")
+            if options.review:
+                try:
+                    from .pcb_review import review_pcb
+
+                    preview_png = pcb_result.get("preview")
+                    pcb_review = review_pcb(
+                        client,
+                        model_prompt,
+                        design.to_dict(),
+                        pcb_audit or {},
+                        png_path=Path(preview_png) if preview_png else None,
+                        drc=drc,
+                    )
+                    store.save_json("11_pcb_review.json", pcb_review)
+                    _log(
+                        f"      PCB 评审 verdict={(pcb_review or {}).get('verdict')} "
+                        f"issues={len((pcb_review or {}).get('issues') or [])}"
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    _log(f"      PCB review failed: {exc}")
         except Exception as exc:  # PCB stage must never kill the schematic run
             _log(f"      PCB stage skipped: {exc}")
             _event("warning", "PCB 阶段失败", message=str(exc))
 
-    review2 = None
-    if options.review and png:
+    if options.review and png and review2 is None:
         _log("[5/6] 子智能体第二轮审批（渲染图视觉审查）")
         _event("stage", "渲染视觉审查", step=5, total=6)
         review2 = review_visual(client, model_prompt, design.to_dict(), png, analysis_summary)
+        visual_reviews += 1
         store.save_json("06_review_visual.json", review2.to_dict())
         _log(f"      verdict={review2.verdict} issues={len(review2.issues)}")
     elif options.review:
@@ -969,14 +1390,39 @@ def run(prompt: str, options: Options | None = None) -> dict:
     validation_errors = errors_of(diagnostics)
     verify_errors = [d for d in verify_diags if d.is_error]
     analyzer_errors = [d for d in analyzer_diags if d.is_error]
+    pcb_drc = (pcb_result or {}).get("drc") or {}
+    pcb_dirty = bool(
+        pcb_result
+        and (int(pcb_drc.get("errors") or 0) > 0 or int(pcb_drc.get("unconnected") or 0) > 0)
+    )
     deterministic_failed = bool(validation_errors or erc_errors or verify_errors or geom_errors)
     gated_analyzer = bool(options.strict_analyzer and analyzer_errors)
+    pcb_review_failed = bool(
+        pcb_review
+        and (
+            pcb_review.get("blocking")
+            or str(pcb_review.get("verdict") or "").lower() == "fail"
+        )
+    )
+    pcb_hidden = bool(pcb_result and (pcb_dirty or pcb_review_failed))
+    if pcb_hidden:
+        for _name in ("pcb.png", "pcb3d.png"):
+            _target = store.path(_name)
+            if _target.is_file():
+                _target.unlink()
+        pcb_result["preview"] = None
+        pcb_result["preview3d"] = None
+        _log("      PCB 未通过 DRC/评审：隐藏板图，仅保留源文件与审查报告")
     status = _final_status(
         deterministic_failed=deterministic_failed,
         gated_analyzer=gated_analyzer,
         reviews_enabled=options.review,
         review1=review1,
         review2=review2,
+        pcb_dirty=pcb_dirty,
+        pcb_review_failed=pcb_review_failed,
+        visual_failed=bool(visual_blockers),
+        visual_unavailable=visual_unavailable,
     )
     _event(
         "result",
@@ -989,6 +1435,87 @@ def run(prompt: str, options: Options | None = None) -> dict:
         erc_errors=len(erc_errors),
     )
 
+    gate = {
+        "schematic_clean": schematic_clean,
+        "schematic_errors": len(
+            list(validation_errors)
+            + list(erc_errors)
+            + list(verify_errors)
+            + list(geom_errors)
+        )
+        + len(visual_blockers),
+        "repair_rounds": len(repairs),
+        "pcb_drawn": pcb_result is not None,
+        "pcb_blocked": pcb_blocked,
+        "pcb_dirty": pcb_dirty,
+        "pcb_hidden": pcb_hidden,
+        "pcb_review_blocking": pcb_review_failed,
+        "pcb_drc_errors": (pcb_result or {}).get("drc", {}).get("errors") if pcb_result else None,
+        "reason": (
+            pcb_blocked_reason
+            if pcb_blocked
+            else "PCB 未通过 DRC/评审，板图已隐藏，仅保留审查报告"
+            if pcb_hidden
+            else "确定性检查 0 错误，但视觉审查不可用（未做视觉签核）"
+            if visual_unavailable
+            else "原理图 0 错误，已通过门禁"
+            if schematic_clean
+            else "视觉审查未通过"
+            if visual_blockers
+            else "原理图返工后仍有错误"
+        ),
+        "visual_unavailable": visual_unavailable,
+        "visual_notes": visual_notes,
+        "visual_reviews": visual_reviews,
+        "visual_adoptions": visual_adoptions,
+    }
+    pcb_audit_diags: list[dict] = []
+    if pcb_audit:
+        try:
+            from .pcb_audit import audit_to_diagnostics
+
+            pcb_audit_diags = audit_to_diagnostics(pcb_audit)
+        except Exception:  # noqa: BLE001 - advisory only
+            pcb_audit_diags = []
+    pipeline_info = {
+        "generation": {
+            "attempts": len(list(store.dir.glob("01_*attempt*.json"))) or 1,
+        },
+        "review_netlist": {
+            "verdict": review1.verdict if review1 else None,
+            "issues": len(review1.issues) if review1 else 0,
+        },
+        "schematic_gate": {
+            "rounds": rounds_used,
+            "clean": schematic_clean,
+            "errors": gate["schematic_errors"],
+            "design": len(validation_errors),
+            "geometry": len(geom_errors),
+            "erc": len(erc_errors),
+            "netlist": len(verify_errors),
+            "repairs": repairs,
+            "visual_reviews": visual_reviews,
+            "visual_adoptions": visual_adoptions,
+            "visual_unavailable": visual_unavailable,
+            "visual_warnings": len(visual_warnings),
+            "visual_notes": visual_notes,
+        },
+        "pcb": {
+            "drawn": pcb_result is not None,
+            "blocked": pcb_blocked,
+            "drc_errors": pcb_drc.get("errors"),
+            "unconnected": pcb_drc.get("unconnected"),
+            "footprints": (pcb_result or {}).get("footprints"),
+            "audit_verdict": ((pcb_audit or {}).get("summary") or {}).get("verdict")
+            or (pcb_audit or {}).get("verdict"),
+        },
+        "review_visual": {
+            "verdict": review2.verdict if review2 else None,
+            "issues": len(review2.issues) if review2 else 0,
+            "unavailable": visual_unavailable,
+            "adoptions": visual_adoptions,
+        },
+    }
     report = {
         "run_id": run_id,
         "prompt": prompt,
@@ -1003,6 +1530,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "analysis": analysis_summary,
         "analyzer_diagnostics": [d.to_dict() for d in analyzer_diags],
         "pcb": pcb_result,
+        "pcb_audit": pcb_audit,
         "erc": [d.to_dict() for d in erc_diags],
         "geom": [d.to_dict() for d in geom_diags],
         "problem_summary": summarize_problems(
@@ -1020,7 +1548,8 @@ def run(prompt: str, options: Options | None = None) -> dict:
             + [
                 {**item, "severity": "warning", "source": "pcb"}
                 for item in (pcb_result or {}).get("drc", {}).get("items", [])[:4]
-            ],
+            ]
+            + [{**item, "source": "pcb_audit"} for item in pcb_audit_diags],
             limit=8,
         ),
         "plan": plan.to_dict() if plan else None,
@@ -1028,6 +1557,10 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "reviews_enabled": options.review,
         "review1": localize_review(review1.to_dict()) if review1 else None,
         "review2": localize_review(review2.to_dict()) if review2 else None,
+        "gate": gate,
+        "repairs": repairs,
+        "pipeline": pipeline_info,
+        "pcb_review": pcb_review,
         "layout": layout_info,
         "emit": {
             "symbols": emit_result.symbols if emit_result else [],

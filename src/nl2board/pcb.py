@@ -15,6 +15,7 @@ Typical use::
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -22,12 +23,17 @@ import sys
 from pathlib import Path
 
 from .config import PROJECT_ROOT, find_kicad_cli, find_kicad_libs
+from .footprints import choose_footprint
 from .kicadlib import SymbolLibrary
+from .pcb_audit import audit_board
 from .schema import Design
 from .sexpr import parse
 
+# NOTE: footprint selection also honours each symbol's KiCad fp_filters.
+
 FOOTPRINT_DIR = Path(r"F:\KiCard\share\kicad\footprints")
 BUILDER = PROJECT_ROOT / "tools" / "kicad_pcb" / "build_board.py"
+VIA_REPAIR = PROJECT_ROOT / "tools" / "kicad_pcb" / "via_repair.py"
 
 
 def find_kicad_python() -> Path:
@@ -47,16 +53,22 @@ def find_kicad_python() -> Path:
     return Path("python")
 
 
-def footprint_for(comp, pins: list) -> tuple[str, str] | None:
+def footprint_for(
+    comp, pins: list, libs: SymbolLibrary | None = None
+) -> tuple[str, str] | None:
     """Pick a real library footprint for one component.
 
-    The IR does not carry footprints yet, so choose from the symbol identity
-    (library id / reference prefix / pin count).  Power symbols have no
-    physical package and return ``None``.
+    Symbols carry KiCad's own ``fp_filters``; those are authoritative and are
+    tried first (see :mod:`nl2board.footprints`).  Remaining cases fall back to
+    the symbol identity (library id / reference prefix / pin count).  Power
+    symbols have no physical package and return ``None``.
     """
     lib_id = comp.lib_id
     if lib_id.startswith("power:"):
         return None
+    chosen = choose_footprint(comp, pins, libs)
+    if chosen is not None:
+        return chosen
     table = (
         ("Device:R", "Resistor_SMD", "R_0805_2012Metric"),
         ("Device:C", "Capacitor_SMD", "C_0805_2012Metric"),
@@ -126,7 +138,7 @@ def make_plan(design: Design, libs: SymbolLibrary) -> tuple[dict, list[str]]:
         seen_refs.add(comp.ref)
         info = libs.resolve(comp.lib_id)
         pins = info.pins_of(comp.unit)
-        choice = footprint_for(comp, pins)
+        choice = footprint_for(comp, pins, libs)
         if choice is None:
             skipped.append(comp.ref)
             continue
@@ -195,8 +207,52 @@ def make_plan(design: Design, libs: SymbolLibrary) -> tuple[dict, list[str]]:
         "footprints": footprints,
         "nets": _net_pads(design, libs),
         "groups": groups,
+        "power_widths": power_widths(design),
     }
     return plan, skipped
+
+
+def _ipc_width_mm(current_a: float, delta_t: float = 10.0, oz: float = 1.0) -> float:
+    """IPC-2221 external-layer width for *current_a* at *delta_t* rise (1oz cu)."""
+    area_mil2 = (current_a / (0.048 * delta_t**0.44)) ** (1.0 / 0.725)
+    return area_mil2 / (oz * 1.378) * 0.0254
+
+
+_DEFAULT_POWER_CURRENT_A = 2.0
+_LOW_CURRENT_RAILS = ("+3V3", "+3.3V", "3V3", "VCC", "AVDD", "DVDD")
+#: Rails that must always get a power-class width, even when the design IR
+#: left ``cls`` empty (the model usually does).
+_FORCED_POWER_RAILS = {
+    "VBUS": 1.0,
+    "GND": 1.0,
+    "SYS": 1.0,
+    "BAT": 1.0,
+    "VIN": 1.0,
+    "VOUT": 1.0,
+    "+5V": 1.0,
+    "5V": 1.0,
+}
+
+
+def power_widths(design: Design) -> dict[str, float]:
+    """Per-net track width for power nets, rounded up to the 0.05mm grid.
+
+    The router feeds these back into ``pcb_plan.json`` so a 2A rail is not laid
+    down with the same 0.25mm track as a 3V3 signal.
+    """
+    widths: dict[str, float] = {}
+    for net in design.ir.nets:
+        upper = net.name.upper()
+        forced = _FORCED_POWER_RAILS.get(upper)
+        if net.cls != "power" and forced is None:
+            continue
+        if forced is not None:
+            current = forced
+        else:
+            current = 0.5 if upper in _LOW_CURRENT_RAILS else _DEFAULT_POWER_CURRENT_A
+        need = max(0.25, _ipc_width_mm(current))
+        widths[net.name] = float(math.ceil(need / 0.05) * 0.05)
+    return widths
 
 
 def _run(cmd: list[str], log: Path, cwd: Path | None = None) -> int:
@@ -209,6 +265,56 @@ def _run(cmd: list[str], log: Path, cwd: Path | None = None) -> int:
             stdin=subprocess.DEVNULL,
             cwd=str(cwd) if cwd else None,
         ).returncode
+
+
+def _write_project_rules(board_path: Path) -> None:
+    """KiCad keeps DRC constraints in the .kicad_pro, not in the board.
+
+    Write the 4/4mil (0.10mm) JLCPCB class the router targets, so the DRC
+    report judges the board by the rules that were actually used.
+    """
+    project = {
+        "board": {
+            "design_settings": {
+                "rules": {
+                    "min_clearance": 0.1,
+                    "min_track_width": 0.1,
+                    "min_via_diameter": 0.45,
+                    "min_through_hole_diameter": 0.2,
+                    "min_annular_width": 0.1,
+                    "min_hole_clearance": 0.15,
+                    "copper_edge_clearance": 0.3,
+                }
+            }
+        },
+        "net_settings": {
+            "classes": [
+                {
+                    "name": "Default",
+                    "clearance": 0.1,
+                    "track_width": 0.25,
+                    "via_diameter": 0.45,
+                    "via_drill": 0.2,
+                    "microvia_diameter": 0.3,
+                    "microvia_drill": 0.1,
+                    "diff_pair_width": 0.2,
+                    "diff_pair_gap": 0.25,
+                    "wire_width": 0.1524,
+                    "bus_width": 0.3048,
+                    "line_style": 0,
+                    "priority": 0,
+                    "schematic_color": "0000FF00",
+                    "pcb_color": "0000FF00",
+                }
+            ]
+        },
+    }
+    try:
+        board_path.with_suffix(".kicad_pro").write_text(
+            json.dumps(project, indent=2), encoding="utf-8"
+        )
+    except OSError:
+        pass
 
 
 def build_pcb(
@@ -243,8 +349,11 @@ def build_pcb(
         "drc": {"violations": None, "errors": None, "path": None},
         "preview": None,
         "log": str(workdir / "build_board.log"),
+        "audit": None,
+        "coverage": None,
     }
     if code != 0:
+        result["error"] = f"board build failed (exit code {code})"
         return result
     try:
         result["stats"] = json.loads(
@@ -253,26 +362,60 @@ def build_pcb(
     except Exception:
         result["stats"] = {}
 
+    _write_project_rules(board_path)
     drc_json = workdir / "pcb_drc.json"
-    _run(
-        [cli, "pcb", "drc", "--format", "json", "--exit-code-violations",
-         "-o", drc_json, board_path],
-        workdir / "pcb_drc.log",
-    )
-    try:
-        payload = json.loads(drc_json.read_text(encoding="utf-8"))
-        violations = payload.get("violations", [])
-        unconnected = payload.get("unconnected_items", [])
+    drc_payload: dict = {}
+    repairs: list[dict] = []
+    # The grid router cannot see the clearance of copper it did not lay, so a
+    # via can land next to a foreign track.  Repair those vias, then re-run
+    # DRC; bounded so a stubborn board cannot loop forever.
+    for attempt in range(3):
+        _run(
+            [python, VIA_REPAIR, board_path, "--target", "0.12"],
+            workdir / f"via_repair_{attempt}.log",
+            PROJECT_ROOT,
+        )
+        try:
+            line = (workdir / f"via_repair_{attempt}.log").read_text(
+                encoding="utf-8", errors="replace"
+            ).strip().splitlines()[-1]
+            repairs.append(json.loads(line))
+        except Exception:
+            repairs.append({})
+        _run(
+            [cli, "pcb", "drc", "--format", "json", "--exit-code-violations",
+             "-o", drc_json, board_path],
+            workdir / "pcb_drc.log",
+        )
+        try:
+            drc_payload = json.loads(drc_json.read_text(encoding="utf-8"))
+        except Exception as exc:  # pragma: no cover - diagnostic only
+            result["drc"]["error"] = str(exc)
+            break
+        violations = drc_payload.get("violations", [])
+        unconnected = drc_payload.get("unconnected_items", [])
+        errors = sum(1 for v in violations if v.get("severity") == "error") + len(unconnected)
+        if errors == 0 or repairs[-1].get("moved_vias", 0) == 0:
+            break
+    if drc_payload:
+        violations = drc_payload.get("violations", [])
+        unconnected = drc_payload.get("unconnected_items", [])
         result["drc"] = {
             "violations": len(violations) + len(unconnected),
             "errors": sum(1 for v in violations if v.get("severity") == "error")
             + len(unconnected),
             "unconnected": len(unconnected),
             "path": str(drc_json),
-            "items": (violations + unconnected)[:40],
+            "items": violations + unconnected,
+            "repairs": repairs,
         }
-    except Exception as exc:  # pragma: no cover - diagnostic only
-        result["drc"]["error"] = str(exc)
+
+    try:
+        audit = audit_board(design, board_path, drc_payload, result["stats"], libs)
+        result["audit"] = audit
+        result["coverage"] = audit.get("coverage")
+    except Exception as exc:  # pragma: no cover - audit must not break a build
+        result["audit_error"] = f"{type(exc).__name__}: {exc}"
 
     pdf = workdir / "pcb.pdf"
     _run(

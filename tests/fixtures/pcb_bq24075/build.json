@@ -1,0 +1,95 @@
+{
+  "board": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.kicad_pcb",
+  "footprints": 14,
+  "nets": 11,
+  "skipped": [
+    "U1"
+  ],
+  "built": true,
+  "stats": {
+    "footprints": 14,
+    "tracks": 94,
+    "nets": 11,
+    "outline": [
+      2.0,
+      2.0,
+      80.54,
+      92.85
+    ],
+    "routed_legs": 17,
+    "unrouted_legs": 0
+  },
+  "drc": {
+    "violations": 3,
+    "errors": 2,
+    "unconnected": 1,
+    "path": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb_drc.json",
+    "items": [
+      {
+        "description": "间距违规 ( 间距 0.2000 mm; 实际 0.1550 mm)",
+        "items": [
+          {
+            "description": "F.Cu 上 C6 的焊盘 2 [GND]",
+            "pos": {
+              "x": 29.455,
+              "y": 75.144999
+            },
+            "uuid": "4519f4dd-eb7f-4198-8724-dd8714499d63"
+          },
+          {
+            "description": "过孔 [+3V3] (F.Cu - B.Cu)",
+            "pos": {
+              "x": 28.5,
+              "y": 75.0
+            },
+            "uuid": "dc104b1d-055f-4d04-8205-589b546f7cbf"
+          }
+        ],
+        "severity": "error",
+        "type": "clearance"
+      },
+      {
+        "description": "Track has unconnected end",
+        "items": [
+          {
+            "description": "走线 [GND] (B.Cu), 长度: 0.1751 mm",
+            "pos": {
+              "x": 12.5,
+              "y": 49.0
+            },
+            "uuid": "c2e08fcc-3050-43d3-a32b-5da7a0eab897"
+          }
+        ],
+        "severity": "warning",
+        "type": "track_dangling"
+      },
+      {
+        "description": "Missing connection between items",
+        "items": [
+          {
+            "description": "走线 [GND] (F.Cu), 长度: 0.3250 mm",
+            "pos": {
+              "x": 12.675,
+              "y": 48.995
+            },
+            "uuid": "e965ec96-e056-4c61-9ce8-b78573c60692"
+          },
+          {
+            "description": "走线 [GND] (B.Cu), 长度: 0.1751 mm",
+            "pos": {
+              "x": 12.5,
+              "y": 49.0
+            },
+            "uuid": "c2e08fcc-3050-43d3-a32b-5da7a0eab897"
+          }
+        ],
+        "severity": "error",
+        "type": "unconnected_items"
+      }
+    ]
+  },
+  "preview": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.png",
+  "log": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\build_board.log",
+  "preview3d": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb3d.png",
+  "board_workspace": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb.kicad_pcb"
+}

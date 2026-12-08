@@ -101,6 +101,25 @@ CONCEPTS: dict[str, list[str]] = {
     "陀螺仪": ["MPU-6050"],
     "传感器模块": ["Sensor"],
     "i2c": ["PCF8574", "OLED", "LM75"],
+    # --- battery charging / power path ---
+    # The library does ship charger ICs, but no keyword ever reached them: a
+    # "Li-ion charging board" request came back with bare connectors.  BQ2407x
+    # are resistor-set ~1A chargers with power path; BQ25895 is the I2C charger
+    # with power path and the closest stock sibling of an absent BQ24295.
+    "充电": [
+        "Battery_Management:BQ24075RGT",
+        "Battery_Management:BQ24072RGT",
+        "Battery_Management:BQ25895RTW",
+        "bq2407",
+    ],
+    "锂电": ["Battery_Management:BQ24075RGT", "Battery_Management:BQ24072RGT"],
+    "锂离子": ["Battery_Management:BQ24075RGT", "Battery_Management:BQ25895RTW"],
+    "电源路径": ["Battery_Management:BQ25895RTW", "Battery_Management:BQ24075RGT"],
+    "电池管理": ["battery_management", "bq24"],
+    # USB input and a fixed 3.3V rail: an adjustable LDO is not the "stable
+    # 3.3V" a request asks for, and a 5V USB board needs a USB receptacle.
+    "usb": ["usb_c_receptacle", "usb_a", "usb3_b_micro"],
+    "3.3v": ["ams1117-3.3", "ld1117s33", "ap2112k-3.3"],
 }
 
 DEFAULT_IDS = [
@@ -196,6 +215,23 @@ def _pin_table(info: SymbolInfo, limit: int = 16) -> str:
     return "; ".join(chunks)
 
 
+def _nearest_part_ids(libs: SymbolLibrary, term: str, limit: int = 3) -> list[str]:
+    """Closest library matches for a part number the library does not carry.
+
+    Requests can name a device that is absent from the installed library
+    (BQ24295 is not in KiCad's Battery_Management lib).  Searching shorter and
+    shorter prefixes surfaces the nearest sibling (BQ24230RGT) instead of
+    leaving the catalog with no charger at all.
+    """
+    if len(term) < 5 or not re.search(r"\d", term):
+        return []
+    for cut in range(len(term) - 1, 3, -1):
+        hits = libs.search([term[:cut]], limit=limit)
+        if hits:
+            return hits
+    return []
+
+
 def build_catalog(libs: SymbolLibrary, prompt: str, limit: int = 34) -> str:
     # Parts the request actually names come first: defaults alone made a
     # "ESP32 + OLED + temperature sensor" board fall back to bare connectors.
@@ -209,7 +245,10 @@ def build_catalog(libs: SymbolLibrary, prompt: str, limit: int = 34) -> str:
     for term in concepts:
         if ":" in term:
             continue
-        for lib_id in libs.search([term], limit=2):
+        hits = libs.search([term], limit=2)
+        if not hits:
+            hits = _nearest_part_ids(libs, term)
+        for lib_id in hits:
             if lib_id not in ids:
                 ids.append(lib_id)
     for lib_id in DEFAULT_IDS:
@@ -306,7 +345,10 @@ Hard rules:
     catalog lib_id that matches it. Never replace a named module with a bare
     connector, and never leave the "brain" of the board as a placeholder: an
     ESP32 sensor board without the ESP32 module is not a valid answer.
-16. Output JSON only, no markdown, no comments.
+16. Every component must carry a short functional block name in "block"
+    (Chinese, e.g. 充电管理 / 稳压输出 / USB 输入 / 对外接口). Components that
+    cooperate belong to the same block; schematic frames and placement use it.
+17. Output JSON only, no markdown, no comments.
 
 IR JSON shape:
 {"spec": {"title": str, "board_type": str, "supply": str,
@@ -469,23 +511,47 @@ def review2_text(user_prompt: str, design_dict: dict, analysis: dict | None = No
     )
 
 
-REPAIR_SYSTEM = """You repair a circuit design that failed deterministic validation or review.
-You receive the current design JSON and a list of issues (code, message, hint/fix).
-Return the COMPLETE corrected design JSON in the same shape (spec + ir + blocks_used).
+REPAIR_SYSTEM = """You are the repair engineer for a generated KiCad schematic.
+You receive the current design JSON and the complete issue list from the
+deterministic checks (schema, geometry, ERC, netlist round-trip) and/or the
+independent visual reviewer. Every issue has a code, target, message and often
+evidence and a concrete fix.
+
+Return the COMPLETE corrected design JSON in the same shape (spec + ir +
+blocks_used). Never return a diff and never return prose.
+
 Rules:
-- Fix every error. Keep everything that was already correct.
-- Use only lib_ids and pin names from the catalog you were given originally.
-- Do not add unrelated circuitry.
-- Output JSON only.
+- Address EVERY issue in the list. Do not stop after the first few.
+- For each changed net/pin, keep the electrical intent of the user request and
+  the existing refdes; do not renumber parts or rename nets without a reason.
+- Fix the root cause, not the symptom: a missing pin means add the pin to the
+  right net; a merged net means separate the two nets and reconnect each pin.
+- Do not delete a component or a net just to make an error disappear. If a part
+  genuinely must change, use an equivalent part from the catalog and state why
+  in that component's notes field.
+- Use only lib_ids and exact pin names from the catalog. Never invent a pin.
+- Do not add unrelated circuitry. Do not touch nets that no issue mentions.
+- Keep decoupling, power-class and series-resistor rules from the original
+  design intact unless an issue proves they are wrong.
+- The repaired design must validate again: every component has a known lib_id,
+  every net pin exists, power nets are driven, and every non-power net has at
+  least two pins.
+- Output JSON only, no markdown fence.
 """
 
 
 def repair_messages(design_dict: dict, issues: list[dict], catalog: str) -> list[dict]:
+    header = (
+        f"ISSUE COUNT: {len(issues)}. Every one must be addressed.\n"
+        "Group them by root cause if several entries share one wiring mistake, "
+        "but do not skip any target.\n"
+    )
     return [
         {"role": "system", "content": REPAIR_SYSTEM + "\n\nCATALOG:\n" + catalog},
         {
             "role": "user",
-            "content": "CURRENT DESIGN:\n"
+            "content": header
+            + "CURRENT DESIGN:\n"
             + json.dumps(design_dict, ensure_ascii=False, indent=1)
             + "\n\nISSUES:\n"
             + json.dumps(issues, ensure_ascii=False, indent=1),

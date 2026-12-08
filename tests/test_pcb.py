@@ -56,6 +56,41 @@ class NetPadsTest(unittest.TestCase):
         self.assertNotIn("+5V", names)
 
 
+class RealPartFootprintTest(unittest.TestCase):
+    """Symbols carry KiCad's own package filters; the PCB must not invent a
+    pin header for a USB-C socket or a DIP-8 for a SOT-23 regulator."""
+
+    def test_usb_c_gets_usb_c_receptacle(self):
+        lib, name = footprint_for(
+            _comp("J1", "Connector:USB_C_Receptacle_PowerOnly_24P"), [], _libs()
+        )
+        self.assertEqual(lib, "Connector_USB")
+        self.assertIn("USB_C_Receptacle", name)
+
+    def test_charger_gets_qfn(self):
+        lib, name = footprint_for(_comp("U1", "Battery_Management:BQ24075RGT"), [], _libs())
+        self.assertEqual(lib, "Package_DFN_QFN")
+        self.assertTrue(name.startswith("QFN-16"))
+
+    def test_ldo_gets_sot23_5(self):
+        lib, name = footprint_for(_comp("U2", "Regulator_Linear:AP2112K-3.3"), [], _libs())
+        self.assertEqual(lib, "Package_TO_SOT_SMD")
+        self.assertEqual(name, "SOT-23-5")
+
+    def test_socket_stays_a_socket(self):
+        lib, name = footprint_for(_comp("J3", "Connector:Conn_01x02_Socket"), [], _libs())
+        self.assertEqual(lib, "Connector_PinSocket_2.54mm")
+        self.assertIn("PinSocket", name)
+
+    def test_passives_are_chip_packages(self):
+        for ref, lib_id, expect in (
+            ("R1", "Device:R", "R_0805"),
+            ("C1", "Device:C", "C_0805"),
+        ):
+            lib, name = footprint_for(_comp(ref, lib_id), [], _libs())
+            self.assertIn(expect, name)
+
+
 class PlanTest(unittest.TestCase):
     def test_plan_has_one_footprint_per_ref(self):
         design = Design.from_dict(LED)

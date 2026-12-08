@@ -20,7 +20,7 @@ from pathlib import Path
 from . import sexpr
 from .kicadlib import LibraryError, Pin, SymbolInfo, SymbolLibrary
 from .layout import Placement, Placer, pin_abs, pin_outward
-from .router import Rect, Router
+from .router import Rect, Router, segment_cells, to_cell
 from .schema import IR, Spec
 from .sexpr import Str, Sym
 
@@ -106,9 +106,12 @@ class EmitError(RuntimeError):
 
 
 class SchematicEmitter:
-    def __init__(self, libs: SymbolLibrary, project: str = "nl2board"):
+    def __init__(self, libs: SymbolLibrary, project: str = "nl2board", label_mode: bool = False):
         self.libs = libs
         self.project = project
+        #: Connect each pin with a named label instead of drawing wires.  Used
+        #: as the deterministic fallback when wires would merge unrelated nets.
+        self.label_mode = label_mode
 
     # ------------------------------------------------------------------ public
     def emit(self, spec: Spec, ir: IR, out_path: Path) -> EmitResult:
@@ -121,6 +124,11 @@ class SchematicEmitter:
         obstacles: list[Rect] = []
         self._obstacles: list[Rect] = obstacles
         self._bodies: list[Rect] = []
+        #: Set while a net is being routed; the geometry helpers consult it to
+        #: keep different nets off each other's copper and pins.
+        self._router: Router | None = None
+        self._pin_owner: dict[tuple[int, int], int] = {}
+        self._active_owner = 0
 
         placer = Placer(ir, self.libs)
         self._bands = []
@@ -219,6 +227,17 @@ class SchematicEmitter:
         drawn = [(token, loc) for token, loc in pin_locations if _is_connected(loc)]
         self._separate_pin_stubs(drawn, pin_net)
         self._check_pin_coordinates(drawn, pin_net)
+        #: Stable net ids: index into the IR nets, independent of routing order.
+        net_owner = {id(net): index for index, net in enumerate(ir.nets, 1)}
+        self._net_owner = net_owner
+        #: schematic cell -> owning net id for every pin anchor / stub end.  A
+        #: wire may only end here when it belongs to that net (0 = unconnected).
+        self._pin_owner = {}
+        for token, loc in drawn:
+            net = pin_net.get(token)
+            owner = net_owner.get(id(net), 0) if net is not None else 0
+            for point in ((loc.ax, loc.ay), (loc.ex, loc.ey)):
+                self._pin_owner[to_cell(*point)] = owner
         for _token, loc in drawn:
             body.append(self._wire(loc.ax, loc.ay, loc.ex, loc.ey))
         power_only: set[tuple[str, int]] = set()
@@ -235,9 +254,14 @@ class SchematicEmitter:
             ) and len(tokens) > 1 and len(connected_nets) == 1:
                 power_only.add((comp.ref, comp.unit))
 
-        router = Router(obstacles)
-        for _token, loc in pin_locations:
-            router.mark(loc.ax, loc.ay, loc.ex, loc.ey)
+        # Classic routing isolates nets: a foreign wire or pin is impassable,
+        # while this net's own copper stays reusable (star trunks share a pin).
+        router = Router(obstacles, isolate_nets=True)
+        self._router = router
+        for token, loc in pin_locations:
+            net = pin_net.get(token)
+            owner = net_owner.get(id(net), 0) if net is not None else 0
+            router.mark(loc.ax, loc.ay, loc.ex, loc.ey, owner=owner)
         taken: list[tuple[float, float]] = list(pin_points)
         flagged: set[str] = set()
         stats = {"wires": 0, "junctions": 0, "labels": 0}
@@ -260,11 +284,18 @@ class SchematicEmitter:
                 continue
             for loc in resolved:
                 emitted.append(EmittedPin(loc.ref, loc.pin, net.name, loc.ax, loc.ay, loc.ex, loc.ey))
+            # A net that is already driven by a regulator's power output does
+            # not need a PWR_FLAG: two power outputs on one net trip ERC
+            # pin_to_pin ("power output vs power output").
+            driven = any(getattr(loc.pin, "etype", "") == "power_out" for loc in resolved)
 
-            if self._is_power_net(net.name, net.cls):
+            # Power nets without a matching library symbol (SYS, VBAT, ...) must
+            # still be drawn: falling through to the signal path keeps them on a
+            # wire or a label instead of silently dropping the whole net.
+            if self._is_power_net(net.name, net.cls) and self._power_lib(net.name):
                 lib_id = self._power_lib(net.name)
                 if lib_id:
-                    router.begin_net()
+                    router.begin_net(net_owner.get(id(net), 0))
                     ground = lib_id.split(":")[-1] in GROUND_LIB
                     anchor_point = None
                     bus_locs = [loc for loc in resolved if (loc.ref, loc.unit) in power_only]
@@ -284,6 +315,7 @@ class SchematicEmitter:
                             stats,
                             router,
                             taken,
+                            with_flag=not driven,
                         )
                     for loc in resolved:
                         if (loc.ref, loc.unit) in power_only:
@@ -307,7 +339,7 @@ class SchematicEmitter:
                         router.mark(rx, ry, rx, ry)
                         if anchor_point is None:
                             anchor_point = (rx, ry, loc, ground)
-                    if net.name not in flagged and anchor_point is not None:
+                    if not driven and net.name not in flagged and anchor_point is not None:
                         flagged.add(net.name)
                         rx, ry, loc, ground = anchor_point
                         flag = self._symbol(used, PWR_FLAG)
@@ -328,8 +360,11 @@ class SchematicEmitter:
                 continue
 
             for (px, py) in taken:
-                router.mark(px, py, px, py)
-            paths = self._route_net(router, resolved)
+                # Reserve the point without claiming it: it may belong to a net
+                # routed earlier, and ownership must not be rewritten.
+                router.mark(px, py, px, py, claim=False)
+            owner = net_owner.get(id(net), 0)
+            paths = None if self.label_mode else self._route_net(router, resolved, owner)
             if paths is None:
                 for loc in resolved:
                     body.append(self._label(net.name, loc.ex, loc.ey, loc.ox, loc.oy))
@@ -662,7 +697,8 @@ class SchematicEmitter:
                         break
                 if not ok:
                     break
-            if ok:
+            router = getattr(self, "_router", None)
+            if ok and (router is None or not router.isolate_nets or self._path_clear(path)):
                 return path
         return None
 
@@ -745,9 +781,8 @@ class SchematicEmitter:
             return None
         _cost, lane_x, path = best
         self._use_lane(lane_x, ay, by)
-        router = getattr(self, "_router", None)
-        if router is not None:
-            router.mark(lane_x, min(ay, by), lane_x, max(ay, by))
+        # The caller claims the whole path once it is accepted; marking only the
+        # lane left the horizontal legs invisible to later nets.
         return path
 
     def _path_crossings(self, path) -> int:
@@ -777,6 +812,10 @@ class SchematicEmitter:
             self._wire_segments.extend(zip(path, path[1:]))
 
     def _path_clear(self, path) -> bool:
+        router = getattr(self, "_router", None)
+        isolate = router is not None and router.isolate_nets
+        owner = getattr(self, "_active_owner", 0)
+        pin_owner = getattr(self, "_pin_owner", {})
         for (px1, py1), (px2, py2) in zip(path, path[1:]):
             lo_x, hi_x = sorted((px1, px2))
             lo_y, hi_y = sorted((py1, py2))
@@ -788,35 +827,57 @@ class SchematicEmitter:
                     and lo_y < rect.y2 + 1.27
                 ):
                     return False
+            if not isolate:
+                continue
+            for cell in segment_cells(px1, py1, px2, py2):
+                # A cell holds a pin of another net, or copper already owned by
+                # another net: crossing or ending there would short them.
+                if pin_owner.get(cell, owner) != owner:
+                    return False
+                used_owner = router.used.get(cell)
+                if used_owner is not None and used_owner != owner:
+                    return False
         return True
 
     def _detour_path(self, a, b):
         """Route between functional blocks through the free channel between them."""
         (ax, ay), (bx, by) = a, b
-        def clear(path) -> bool:
-            for (px1, py1), (px2, py2) in zip(path, path[1:]):
-                lo_x, hi_x = sorted((px1, px2))
-                lo_y, hi_y = sorted((py1, py2))
-                for rect in self._bodies:
-                    if rect.x1 - 1.27 < hi_x and lo_x < rect.x2 + 1.27 and rect.y1 - 1.27 < hi_y and lo_y < rect.y2 + 1.27:
-                        return False
-            return True
-
         best = None
         for cy in self._channel_ys():
             path = [(ax, ay), (ax, cy), (bx, cy), (bx, by)]
-            if clear(path):
+            if self._path_clear(path):
                 cost = abs(ay - cy) + abs(by - cy) + abs(ax - bx)
                 if best is None or cost < best[0]:
                     best = (cost, path)
         return best[1] if best else None
 
-    def _route_net(self, router: Router, resolved: list[Loc]) -> list[list[tuple[float, float]]] | None:
+    def _mark_path(self, path) -> None:
+        """Commit every cell of an accepted path to the current net."""
+        router = getattr(self, "_router", None)
+        if router is None:
+            return
+        owner = getattr(self, "_active_owner", router.net)
+        for (x1, y1), (x2, y2) in zip(path, path[1:]):
+            router.mark(x1, y1, x2, y2, owner=owner)
+
+    def _route_net(
+        self, router: Router, resolved: list[Loc], owner: int = 0
+    ) -> list[list[tuple[float, float]]] | None:
         self._router = router
+        self._active_owner = owner
         points = [(loc.ex, loc.ey) for loc in resolved]
-        router.begin_net()
+        router.begin_net(owner)
         if len(points) == 1:
             return None
+        # Never start or stop on copper / a pin that belongs to another net;
+        # falling back to labels is safer than a short.
+        for point in points:
+            cell = to_cell(*point)
+            if self._pin_owner.get(cell, owner) != owner:
+                return None
+            used = router.used.get(cell)
+            if used is not None and used != owner:
+                return None
         if len(points) == 2:
             band_a = self._band_of(points[0])
             band_b = self._band_of(points[1])
@@ -833,22 +894,27 @@ class SchematicEmitter:
             if path is None:
                 path = self._l_path(points[0], points[1], self._obstacles)
             if path:
+                self._mark_path(path)
                 self._remember([path])
                 return [path]
             return None
 
         # Star routing around a trunk point: the pin nearest the centroid is the
-        # anchor and every other pin is routed to it.
+        # anchor and every other pin is routed to it.  A failed branch rolls the
+        # whole net back so a half-drawn star never blocks later nets.
         cx = sum(p[0] for p in points) / len(points)
         cy = sum(p[1] for p in points) / len(points)
         anchor = min(points, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+        state = router.snapshot()
         paths: list[list[tuple[float, float]]] = []
         for point in points:
             if point == anchor:
                 continue
             path = router.route(anchor, point)
             if path is None:
+                router.restore(state)
                 return None
+            self._mark_path(path)
             paths.append(path)
         self._remember(paths)
         return paths
@@ -898,6 +964,7 @@ class SchematicEmitter:
         stats: dict,
         router: Router,
         taken: list[tuple[float, float]],
+        with_flag: bool = True,
     ) -> None:
         """One trunk line + one symbol for a group of supply-only parts.
 
@@ -942,6 +1009,8 @@ class SchematicEmitter:
         taken.append((x0, trunk_y))
         router.mark(x0, trunk_y, x0, trunk_y)
 
+        if not with_flag:
+            return
         flag = self._symbol(used, PWR_FLAG)
         fx = snap(x0 - 5.08)
         body.append(self._wire(x0, trunk_y, fx, trunk_y))
