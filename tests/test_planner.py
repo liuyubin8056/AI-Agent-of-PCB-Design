@@ -65,3 +65,17 @@ class PlannerRetryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlanFailureTest(unittest.TestCase):
+    def test_transport_error_becomes_plan_error(self) -> None:
+        from nl2board.llm import LLMError
+        from nl2board.planner import PlanError, generate_plan
+
+        class Boom:
+            def chat(self, *args, **kwargs):
+                raise LLMError("HTTP 400: expired key")
+
+        with self.assertRaises(PlanError) as ctx:
+            generate_plan(Boom(), "led", "catalog", "")
+        self.assertIn("expired key", str(ctx.exception))
