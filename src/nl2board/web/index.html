@@ -213,23 +213,49 @@ details.block > .block-body { padding: 2px 14px 14px; }
 
 /* 一轮对话 = 一个气泡，内部输出各自可折叠 */
 .turn {
-  width: 100%; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg);
-  background: var(--panel); overflow: hidden;
+  width: 100%; max-width: 100%; display: flex; flex-direction: column; gap: 10px;
+  border: 0; background: transparent; overflow: visible;
 }
-.turn-user { padding: 12px 18px; background: #13232e; border-bottom: 1px solid var(--line); }
+.turn-user {
+  align-self: flex-end; max-width: min(760px, 82%);
+  padding: 10px 15px; background: #12232e; border: 1px solid #274a5f;
+  border-radius: 16px 16px 4px 16px;
+}
 .turn-user .meta { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
 .turn-prompt { white-space: pre-wrap; line-height: 1.6; }
-.turn-agent { padding: 14px 18px 16px; }
-.turn-head {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  font-size: 14px; color: var(--text-2); margin-bottom: 10px;
+.turn-agent {
+  align-self: flex-start; width: 100%; max-width: min(980px, 100%);
+  padding: 14px 16px 15px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 16px 16px 16px 4px;
 }
+.turn-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 13px; color: var(--text-2); margin-bottom: 6px;
+}
+.turn-head .turn-role { color: var(--accent); font-weight: 650; letter-spacing: .02em; }
 .turn-head .turn-state { font-weight: 600; color: var(--text); }
-.turn-head .turn-elapsed { color: var(--muted); font-size: 13px; }
+.turn-head .turn-elapsed { color: var(--muted); font-size: 12.5px; }
+.turn-summary { color: var(--text-2); line-height: 1.65; font-size: 14.5px; margin: 0 0 10px; }
+.turn-summary:empty { display: none; }
+.turn-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 2px; }
+.turn-btn {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 29px;
+  padding: 4px 11px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: #0f1721; color: var(--text-2);
+  font: inherit; font-size: 12.5px; line-height: 1.3;
+}
+.turn-btn:hover { color: var(--text); border-color: var(--line-strong); background: #13202b; }
+.turn-btn[aria-expanded="true"] { color: #c4e4ff; border-color: var(--info-line); background: var(--info-bg); }
+.turn-btn[hidden] { display: none; }
+.turn-badge {
+  min-width: 17px; padding: 0 5px; border-radius: 999px; text-align: center;
+  background: #1a2a38; color: var(--muted); font-size: 11.5px;
+}
 .turn-sec { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #0d151d; margin-top: 8px; }
+.turn-sec:not([open]) { display: none; }
 .turn-sec > summary {
   padding: 9px 12px; min-height: 38px; cursor: pointer; font-size: 13.5px; color: var(--text-2);
-  display: flex; align-items: center; gap: 8px; list-style: none; user-select: none;
+  display: none; align-items: center; gap: 8px; list-style: none; user-select: none;
 }
 .turn-sec > summary::-webkit-details-marker { display: none; }
 .turn-sec > summary::before {
@@ -237,7 +263,7 @@ details.block > .block-body { padding: 2px 14px 14px; }
 }
 .turn-sec[open] > summary::before { transform: rotate(90deg); }
 .turn-sec > summary:hover { color: var(--text); }
-.turn-sec > .turn-sec-body { padding: 0 12px 12px; }
+.turn-sec > .turn-sec-body { padding: 12px; }
 .turn-sec .trace-list { max-height: 460px; }
 .turn-sec pre.runlog { max-height: 320px; }
 .turn-error { color: #ffc4c4; white-space: pre-wrap; line-height: 1.6; }
@@ -727,20 +753,44 @@ function makeTurn(prompt, assistantText) {
   const agent = document.createElement("div");
   agent.className = "turn-agent";
   agent.innerHTML =
-    '<div class="turn-head"><span class="spinner" aria-hidden="true"></span>' +
+    '<div class="turn-head"><span class="turn-role">orchestrator</span>' +
+    '<span class="spinner mini" aria-hidden="true"></span>' +
     '<span class="turn-state">排队中…</span><span class="turn-elapsed"></span></div>' +
+    '<div class="turn-summary"></div>' +
+    '<div class="turn-tools">' +
+    '<button type="button" class="turn-btn" data-toggle="result" hidden><span class="turn-btn-label">查看运行结果</span></button>' +
+    '<button type="button" class="turn-btn" data-toggle="trace" hidden><span class="turn-btn-label">智能体轨迹</span> <span class="turn-badge">0</span></button>' +
+    '<button type="button" class="turn-btn" data-toggle="log" hidden><span class="turn-btn-label">运行日志</span> <span class="turn-count">0</span></button>' +
+    '</div>' +
     '<details class="turn-sec" data-sec="result" hidden><summary>结果与校验</summary>' +
     '<div class="turn-sec-body"></div></details>' +
-    '<details class="turn-sec" data-sec="log"><summary>运行日志 · <span class="turn-count">0</span> 行</summary>' +
+    '<details class="turn-sec" data-sec="log" hidden><summary>运行日志 · <span class="turn-count">0</span> 行</summary>' +
     '<div class="turn-sec-body"><pre class="runlog"></pre></div></details>' +
-    '<details class="turn-sec" data-sec="trace"><summary>智能体轨迹</summary>' +
+    '<details class="turn-sec" data-sec="trace" hidden><summary>智能体轨迹</summary>' +
     '<div class="turn-sec-body"><div class="trace-list"></div></div></details>';
+  agent.querySelectorAll('.turn-btn[data-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sec = turnSection(turn, btn.dataset.toggle);
+      if (!sec) return;
+      const open = sec.hidden || !sec.open;
+      sec.hidden = false;
+      sec.open = open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (btn.dataset.toggle === 'result') {
+        btn.querySelector('.turn-btn-label').textContent = open ? '收起运行结果' : '查看运行结果';
+      }
+    });
+  });
   turn.append(user, agent);
-  const resultBody = agent.querySelector('[data-sec="result"] .turn-sec-body');
-  if (assistantText) {
-    resultBody.textContent = assistantText;
-  }
+  if (assistantText) setTurnSummary(turn, assistantText);
+  else setTurnSummary(turn, "正在生成：准备中…");
   return turn;
+}
+
+function setTurnSummary(turn, text) {
+  if (!turn) return;
+  const el = turn.querySelector('.turn-summary');
+  if (el) el.textContent = text || '';
 }
 
 function turnSection(turn, name) {
@@ -761,9 +811,13 @@ function renderTurnLog(turn, lines) {
   const sec = turnSection(turn, "log");
   if (!sec) return;
   const rows = Array.isArray(lines) ? lines.filter((line) => line !== null && line !== undefined && line !== "") : [];
-  sec.querySelector(".turn-count").textContent = String(rows.length);
-  if (!rows.length) { sec.hidden = true; return; }
-  sec.hidden = false;
+  const count = String(rows.length);
+  sec.querySelector(".turn-count").textContent = count;
+  const btn = turn.querySelector('[data-toggle="log"]');
+  const btnCount = btn && btn.querySelector(".turn-count");
+  if (btnCount) btnCount.textContent = count;
+  if (!rows.length) { sec.hidden = true; if (btn) btn.hidden = true; return; }
+  if (btn) btn.hidden = false;
   const pre = sec.querySelector("pre.runlog");
   const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
   pre.textContent = rows.join(NL);
@@ -777,7 +831,11 @@ function renderTurnTrace(turn, events) {
   const rows = Array.isArray(events) ? events : [];
   list.innerHTML = rows.map((event, index) => renderTraceItem(event, index)).join("");
   sec.querySelector("summary").textContent = "智能体轨迹 · " + rows.length + " 条";
-  sec.hidden = !rows.length;
+  const btn = turn.querySelector('[data-toggle="trace"]');
+  const badge = btn && btn.querySelector('.turn-badge');
+  if (badge) badge.textContent = String(rows.length);
+  if (btn) btn.hidden = !rows.length;
+  if (!rows.length) sec.hidden = true;
 }
 
 function renderTurnResult(turn, report, logLines) {
@@ -789,7 +847,17 @@ function renderTurnResult(turn, report, logLines) {
   renderResult(report, body);
   const state = report && report.status ? statusText(report.status) : "完成";
   sec.querySelector("summary").textContent = "结果与校验 · " + state;
-  sec.open = true;
+  const btn = turn.querySelector('[data-toggle="result"]');
+  if (btn) {
+    btn.hidden = false;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.querySelector('.turn-btn-label').textContent = '查看运行结果';
+  }
+  const raw = String((report && (report.title || report.prompt)) || "电路设计").replace(/\s+/g, " ").trim();
+  const head = (raw.split(/[，,。;；]/)[0] || raw).trim();
+  const title = head.length > 44 ? head.slice(0, 44) + "…" : head;
+  const code = report && report.status ? String(report.status) : "done";
+  setTurnSummary(turn, "生成完成：" + title + "，状态 " + code + "。");
   if (Array.isArray(logLines) && logLines.length) renderTurnLog(turn, logLines);
 }
 
@@ -814,6 +882,7 @@ async function hydrateTurn(turn, runId) {
   setTurnState(turn, report && !report.error ? "已完成" : "结果不可用", false,
     report && report.status === "fail" ? "bad" : undefined);
   if (report && !report.error) renderTurnResult(turn, report, logLines);
+  else setTurnSummary(turn, "结果不可用，请打开运行日志或智能体轨迹。");
 }
 
 /* ------------------------------------------------------------------ sessions */
@@ -967,17 +1036,14 @@ function renderMessages(messages, opts) {
     const turn = makeTurn(pending === null ? "（继续上一次运行）" : pending, message.content || "");
     host.appendChild(turn);
     if (message.run_id) hydrateTurn(turn, message.run_id);
-    else {
-      setTurnState(turn, "未生成结果", false, "bad");
-      const sec = turnSection(turn, "result");
-      if (sec) {
-        sec.hidden = false;
-        sec.open = true;
-        sec.querySelector(".turn-sec-body").innerHTML =
-          '<div class="turn-error">' + escapeHtml(message.content || "生成失败") + "</div>";
-      }
+    else if (message.content) {
+      setTurnState(turn, "已记录", false);
+      setTurnSummary(turn, message.content);
       turnSection(turn, "trace").hidden = true;
       turnSection(turn, "log").hidden = true;
+    } else {
+      setTurnState(turn, "未生成结果", false, "bad");
+      setTurnSummary(turn, "这一轮没有生成可展示的结果。");
     }
     pending = null;
   });
@@ -1974,11 +2040,9 @@ function updateProgress(events, turn) {
   if (!stages.length || !turn) return;
   const last = stages[stages.length - 1];
   const detail = last.detail || last;
-  setTurnState(
-    turn,
-    (detail.step ? detail.step + "/" + (detail.total || 6) + " · " : "") + (last.title || "运行中"),
-    true
-  );
+  const label = (detail.step ? detail.step + "/" + (detail.total || 6) + " · " : "") + (last.title || "运行中");
+  setTurnState(turn, label, true);
+  setTurnSummary(turn, "正在生成：" + (last.title || "处理中") + "…");
 }
 
 /* -------------------------------------------------------------------- jobs *//* -------------------------------------------------------------------- jobs */
@@ -2116,9 +2180,12 @@ function pollJob(jobId, turn, sessionId) {
       } else if (job.state === "error") {
         if (onScreen) {
           setTurnState(turn, "生成失败", false, "bad");
+          setTurnSummary(turn, "生成失败：" + String(job.error || "未知错误").slice(0, 160));
           const sec = turnSection(turn, "result");
           sec.hidden = false;
           sec.open = true;
+          const ebtn = turn.querySelector('[data-toggle="result"]');
+          if (ebtn) { ebtn.hidden = false; ebtn.querySelector('.turn-btn-label').textContent = '查看错误'; }
           sec.querySelector(".turn-sec-body").innerHTML =
             '<div class="turn-error">' + escapeHtml(job.error || "未知错误") + "</div>";
         }
