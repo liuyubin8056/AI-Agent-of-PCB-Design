@@ -211,6 +211,38 @@ details.block > .block-body { padding: 2px 14px 14px; }
 .message .meta { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .message .body { white-space: pre-wrap; line-height: 1.65; }
 
+/* 一轮对话 = 一个气泡，内部输出各自可折叠 */
+.turn {
+  width: 100%; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--panel); overflow: hidden;
+}
+.turn-user { padding: 12px 18px; background: #13232e; border-bottom: 1px solid var(--line); }
+.turn-user .meta { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+.turn-prompt { white-space: pre-wrap; line-height: 1.6; }
+.turn-agent { padding: 14px 18px 16px; }
+.turn-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 14px; color: var(--text-2); margin-bottom: 10px;
+}
+.turn-head .turn-state { font-weight: 600; color: var(--text); }
+.turn-head .turn-elapsed { color: var(--muted); font-size: 13px; }
+.turn-sec { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #0d151d; margin-top: 8px; }
+.turn-sec > summary {
+  padding: 9px 12px; min-height: 38px; cursor: pointer; font-size: 13.5px; color: var(--text-2);
+  display: flex; align-items: center; gap: 8px; list-style: none; user-select: none;
+}
+.turn-sec > summary::-webkit-details-marker { display: none; }
+.turn-sec > summary::before {
+  content: "▸"; color: var(--muted); font-size: 11px; transition: transform .15s ease;
+}
+.turn-sec[open] > summary::before { transform: rotate(90deg); }
+.turn-sec > summary:hover { color: var(--text); }
+.turn-sec > .turn-sec-body { padding: 0 12px 12px; }
+.turn-sec .trace-list { max-height: 460px; }
+.turn-sec pre.runlog { max-height: 320px; }
+.turn-error { color: #ffc4c4; white-space: pre-wrap; line-height: 1.6; }
+.spinner.mini { width: 11px; height: 11px; border-width: 1.5px; }
+
 /* 卡片与徽标 */
 .card {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg);
@@ -558,28 +590,6 @@ pre.runlog { margin: 0; max-height: 220px; }
       </div>
       <div class="messages" id="messages"></div>
 
-      <section class="card" id="progressCard" hidden>
-        <div class="progress-head">
-          <span class="spinner" aria-hidden="true"></span>
-          <span class="progress-text" id="progressText">准备中…</span>
-        </div>
-        <div class="runlog-wrap" id="runLogWrap" hidden>
-          <details class="logbox" open>
-            <summary>运行日志 · <span id="runLogCount">0</span> 行</summary>
-            <div class="logbody"><pre class="runlog" id="runLog"></pre></div>
-          </details>
-        </div>
-      </section>
-
-      <section class="card" id="resultCard" hidden aria-live="polite"></section>
-
-      <section class="card" id="traceCard" hidden>
-        <div class="chips" style="margin-bottom:12px">
-          <span class="chip">智能体轨迹</span>
-          <span class="hint" id="traceHint">阶段、模型思考、工具调用与审查结论</span>
-        </div>
-        <div id="trace" class="trace-list"></div>
-      </section>
     </div>
 
     <div class="composer">
@@ -612,11 +622,10 @@ const state = {
   sessions: [],
   session: null,
   run: null,
-  running: false,
-  jobId: null,
-  events: [],
+  activeJobs: {},      // jobId -> {sessionId, prompt, started}
+  sessionJob: {},      // sessionId -> jobId
+  polls: {},           // jobId -> interval id
   lastRunLog: [],
-  pollTimer: null,
 };
 
 function toast(message) {
@@ -698,6 +707,115 @@ function statusText(status) {
   return ({ pass: "通过", warning: "有建议", incomplete: "待补测", fail: "未通过" })[status] || "未完成";
 }
 
+
+
+/* -------------------------------------------------------------------- turns */
+
+function makeTurn(prompt, assistantText) {
+  const turn = document.createElement("div");
+  turn.className = "turn";
+  const user = document.createElement("div");
+  user.className = "turn-user";
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = "你";
+  const body = document.createElement("div");
+  body.className = "turn-prompt";
+  body.textContent = prompt || "";
+  user.append(meta, body);
+
+  const agent = document.createElement("div");
+  agent.className = "turn-agent";
+  agent.innerHTML =
+    '<div class="turn-head"><span class="spinner" aria-hidden="true"></span>' +
+    '<span class="turn-state">排队中…</span><span class="turn-elapsed"></span></div>' +
+    '<details class="turn-sec" data-sec="result" hidden><summary>结果与校验</summary>' +
+    '<div class="turn-sec-body"></div></details>' +
+    '<details class="turn-sec" data-sec="log"><summary>运行日志 · <span class="turn-count">0</span> 行</summary>' +
+    '<div class="turn-sec-body"><pre class="runlog"></pre></div></details>' +
+    '<details class="turn-sec" data-sec="trace"><summary>智能体轨迹</summary>' +
+    '<div class="turn-sec-body"><div class="trace-list"></div></div></details>';
+  turn.append(user, agent);
+  const resultBody = agent.querySelector('[data-sec="result"] .turn-sec-body');
+  if (assistantText) {
+    resultBody.textContent = assistantText;
+  }
+  return turn;
+}
+
+function turnSection(turn, name) {
+  return turn && turn.querySelector('[data-sec="' + name + '"]');
+}
+
+function setTurnState(turn, text, spinning, tone) {
+  if (!turn) return;
+  const stateEl = turn.querySelector(".turn-state");
+  const spinner = turn.querySelector(".turn-head .spinner");
+  if (stateEl) stateEl.textContent = text;
+  if (spinner) spinner.style.display = spinning === false ? "none" : "inline-block";
+  const head = turn.querySelector(".turn-head");
+  if (head && tone) head.dataset.tone = tone;
+}
+
+function renderTurnLog(turn, lines) {
+  const sec = turnSection(turn, "log");
+  if (!sec) return;
+  const rows = Array.isArray(lines) ? lines.filter((line) => line !== null && line !== undefined && line !== "") : [];
+  sec.querySelector(".turn-count").textContent = String(rows.length);
+  if (!rows.length) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const pre = sec.querySelector("pre.runlog");
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  pre.textContent = rows.join(NL);
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+function renderTurnTrace(turn, events) {
+  const sec = turnSection(turn, "trace");
+  if (!sec) return;
+  const list = sec.querySelector(".trace-list");
+  const rows = Array.isArray(events) ? events : [];
+  list.innerHTML = rows.map((event, index) => renderTraceItem(event, index)).join("");
+  sec.querySelector("summary").textContent = "智能体轨迹 · " + rows.length + " 条";
+  sec.hidden = !rows.length;
+}
+
+function renderTurnResult(turn, report, logLines) {
+  const sec = turnSection(turn, "result");
+  if (!sec) return;
+  sec.hidden = false;
+  const body = sec.querySelector(".turn-sec-body");
+  body.innerHTML = "";
+  renderResult(report, body);
+  const state = report && report.status ? statusText(report.status) : "完成";
+  sec.querySelector("summary").textContent = "结果与校验 · " + state;
+  sec.open = true;
+  if (Array.isArray(logLines) && logLines.length) renderTurnLog(turn, logLines);
+}
+
+async function hydrateTurn(turn, runId) {
+  setTurnState(turn, "读取结果…", false);
+  const [report, job, trace] = await Promise.all([
+    api("/api/run/" + encodeURIComponent(runId)),
+    api("/api/run/" + encodeURIComponent(runId) + "/job"),
+    api("/api/run/" + encodeURIComponent(runId) + "/prompt-trace"),
+  ]);
+  const logLines = job && !job.error ? (job.log || []) : [];
+  renderTurnLog(turn, logLines);
+  const events = job && !job.error && (job.events || []).length
+    ? job.events
+    : (trace && !trace.error ? (trace.calls || []).map((call) => ({
+        kind: "llm",
+        title: call.stage || "模型调用",
+        detail: call,
+        ts: call.ts,
+      })) : []);
+  renderTurnTrace(turn, events);
+  setTurnState(turn, report && !report.error ? "已完成" : "结果不可用", false,
+    report && report.status === "fail" ? "bad" : undefined);
+  if (report && !report.error) renderTurnResult(turn, report, logLines);
+}
+
 /* ------------------------------------------------------------------ sessions */
 
 async function loadSessions() {
@@ -716,7 +834,10 @@ function renderSessions() {
   }
   box.innerHTML = state.sessions.map((session) => {
     const active = state.session && state.session.id === session.id;
-    const status = session.last_status ? '<span class="chip ' + statusClass(session.last_status) + '">' + statusText(session.last_status) + '</span>' : "";
+    const running = session.running_job || state.sessionJob[session.id];
+    const status = running
+      ? '<span class="chip info"><span class="spinner mini" aria-hidden="true"></span> 生成中</span>'
+      : (session.last_status ? '<span class="chip ' + statusClass(session.last_status) + '">' + statusText(session.last_status) + '</span>' : "");
     const meta = [
       session.message_count ? session.message_count + " 条" : "空会话",
       status,
@@ -755,12 +876,11 @@ async function renderOrphans() {
       ' <span class="chip ' + statusClass(run.status) + '">' + statusText(run.status) + '</span>' +
     '</div>').join("");
   $("orphanRuns").querySelectorAll("[data-run]").forEach((item) => {
-    item.onclick = () => showRun(item.dataset.run);
+    item.onclick = () => showRun(item.dataset.run, { inline: true });
   });
 }
 
 async function createSession() {
-  if (state.running) { toast("正在生成，完成后再新建会话"); return; }
   if (state.session && state.session.messages && state.session.messages.length === 0) {
     toast("当前已经是空会话，直接输入需求即可");
     $("prompt").focus();
@@ -785,7 +905,6 @@ async function createSession() {
 }
 
 async function selectSession(sessionId) {
-  if (state.running) { toast("正在生成，无法切换会话"); return; }
   clearCanvas();
   const session = await api("/api/sessions/" + encodeURIComponent(sessionId));
   if (session.error) { toast("会话读取失败：" + session.error); return; }
@@ -798,47 +917,83 @@ async function selectSession(sessionId) {
   $("deleteSession").disabled = false;
   $("sessionContext").value = session.context || "";
   renderReferences(session.references || []);
-  renderMessages(session.messages || []);
-  $("empty").hidden = Boolean((session.messages || []).length);
-  await loadSessions();
-  const runs = session.runs || [];
-  if (runs.length) {
-    await showRun(runs[runs.length - 1].run_id, { keepMessages: true });
-  } else {
-    $("instruction").disabled = true;
-    $("apply").disabled = true;
+
+  let job = null;
+  if (session.running_job) {
+    const active = await api("/api/jobs");
+    job = ((active && active.jobs) || []).find((item) => item.id === session.running_job) || null;
   }
+  const messages = session.messages || [];
+  renderMessages(messages, { skipLastUser: Boolean(job) });
+  $("empty").hidden = Boolean(messages.length) || Boolean(job);
+  await loadSessions();
+
+  if (job) {
+    const turn = makeTurn(job.prompt || "生成中…");
+    $("messages").appendChild(turn);
+    state.sessionJob[session.id] = job.id;
+    pollJob(job.id, turn, session.id);
+  } else {
+    const runs = session.runs || [];
+    if (runs.length) {
+      const report = await api("/api/run/" + encodeURIComponent(runs[runs.length - 1].run_id));
+      if (!report.error) state.run = report;
+    }
+  }
+  setBusy(false);
+  updateInstructionState();
 }
 
 function clearCanvas() {
   $("messages").innerHTML = "";
-  $("resultCard").hidden = true;
-  $("resultCard").innerHTML = "";
-  $("traceCard").hidden = true;
-  $("trace").innerHTML = "";
-  $("progressCard").hidden = true;
   $("instruction").value = "";
   $("instruction").disabled = true;
   $("apply").disabled = true;
   $("empty").hidden = true;
   state.run = null;
-  state.events = [];
 }
 
-function renderMessages(messages) {
-  $("messages").innerHTML = (messages || []).map((message) =>
-    '<div class="message ' + (message.role === "user" ? "user" : "") + '">' +
-      '<div class="meta">' + (message.role === "user" ? "你" : escapeHtml(message.agent_role || "智能体")) + '</div>' +
-      '<div class="body">' + escapeHtml(message.content || "") + '</div>' +
-      (message.run_id ? '<div class="actions"><a href="#" data-open-run="' + escapeHtml(message.run_id) + '">查看运行结果</a></div>' : "") +
-    '</div>').join("");
-  $("messages").querySelectorAll("[data-open-run]").forEach((link) => {
-    link.onclick = (event) => { event.preventDefault(); showRun(link.dataset.openRun); };
+function renderMessages(messages, opts) {
+  const host = $("messages");
+  host.innerHTML = "";
+  const list = Array.isArray(messages) ? messages.slice() : [];
+  if (opts && opts.skipLastUser && list.length && list[list.length - 1].role === "user") list.pop();
+  let pending = null;
+  list.forEach((message) => {
+    if (message.role === "user") {
+      pending = String(message.content || "");
+      return;
+    }
+    const turn = makeTurn(pending === null ? "（继续上一次运行）" : pending, message.content || "");
+    host.appendChild(turn);
+    if (message.run_id) hydrateTurn(turn, message.run_id);
+    else {
+      setTurnState(turn, "未生成结果", false, "bad");
+      const sec = turnSection(turn, "result");
+      if (sec) {
+        sec.hidden = false;
+        sec.open = true;
+        sec.querySelector(".turn-sec-body").innerHTML =
+          '<div class="turn-error">' + escapeHtml(message.content || "生成失败") + "</div>";
+      }
+      turnSection(turn, "trace").hidden = true;
+      turnSection(turn, "log").hidden = true;
+    }
+    pending = null;
   });
+  if (pending !== null) {
+    const turn = makeTurn(pending);
+    host.appendChild(turn);
+    setTurnState(turn, "等待生成结果", false);
+  }
 }
 
 async function deleteSession(sessionId) {
-  if (state.running) { toast("正在生成，无法删除会话"); return; }
+  const listed = (state.sessions || []).find((item) => item.id === sessionId);
+  if (state.sessionJob[sessionId] || (listed && listed.running_job)) {
+    toast("该会话正在生成，暂不能删除");
+    return;
+  }
   if (!confirm("删除该会话及其上下文、引用和对话记录？运行产物不会被删除。")) return;
   const removed = await api("/api/sessions/" + encodeURIComponent(sessionId), undefined, "DELETE");
   if (removed.error) { toast("删除失败：" + removed.error); return; }
@@ -903,44 +1058,12 @@ async function showRun(runId, opts) {
   state.run = report;
   state.lastRunLog = [];
   $("empty").hidden = true;
-  renderResult(report);
-  $("instruction").disabled = false;
-  $("apply").disabled = false;
-  await renderHistoryTrace(report);
-  if (!opts || !opts.keepMessages) await loadHistoryTraceMessages(report);
-}
-
-async function loadHistoryTraceMessages(report) {
-  if (report.session_id && (!state.session || state.session.id !== report.session_id)) {
-    const session = await api("/api/sessions/" + encodeURIComponent(report.session_id));
-    if (!session.error) {
-      state.session = session;
-      renderMessages(session.messages || []);
-    }
+  updateInstructionState();
+  if (opts && opts.inline) {
+    const turn = makeTurn(report.prompt || "历史运行");
+    $("messages").appendChild(turn);
+    await hydrateTurn(turn, runId);
   }
-}
-
-async function renderHistoryTrace(report) {
-  const data = await api("/api/run/" + encodeURIComponent(report.run_id) + "/prompt-trace");
-  if (data.error || !data.calls || !data.calls.length) {
-    $("traceCard").hidden = true;
-    return;
-  }
-  const events = data.calls.map((call) => ({
-    kind: "llm",
-    title: "模型调用 · " + (call.stage || "unknown"),
-    ts: call.ts,
-    detail: {
-      model: call.model,
-      cached: Boolean(call.cached),
-      usage: call.usage || {},
-      reasoning: call.reasoning || "",
-      finish_reason: call.finish_reason || "",
-    },
-  }));
-  $("traceCard").hidden = false;
-  $("traceHint").textContent = "历史运行：来自 prompt_trace.jsonl 的模型调用（旧运行不保存阶段事件）";
-  $("trace").innerHTML = events.map((event, index) => renderTraceItem(event, index)).join("");
 }
 
 /* ------------------------------------------------------------------- render */
@@ -1630,7 +1753,39 @@ function renderPcbLegacy(report) {
 
 /* ------------------------------------------------------------------ 结果页 */
 
-function renderResult(report) {
+function bindResultActions(report, card) {
+  if (!card) return;
+
+  card.querySelectorAll("[data-copy]").forEach((button) => {
+    button.onclick = async () => {
+      const raw = button.dataset.copy || "";
+      const value = raw.charAt(0) === "/" ? location.origin + raw : raw;
+      const ok = await copyText(value);
+      toast(ok ? "已复制路径" : "复制失败，请手动选择路径");
+    };
+  });
+
+  const openPcb = card.querySelector("[data-open-pcb]");
+  if (openPcb) {
+    openPcb.onclick = async () => {
+      const result = await api("/api/open", { run_id: report.run_id, artifact: "pcb.kicad_pcb" });
+      toast(result.ok ? "已交给系统打开 PCB" : "无法打开：" + (result.error || "未知错误"));
+    };
+  }
+
+  const openSch = card.querySelector("[data-open-sch]");
+  if (openSch) {
+    openSch.onclick = async () => {
+      const result = await api("/api/open", { run_id: report.run_id, artifact: "schematic.kicad_sch" });
+      toast(result.ok ? "已交给系统打开" : "无法打开：" + (result.error || "未知错误"));
+    };
+  }
+}
+
+/* -------------------------------------------------------------------- trace */
+
+
+function renderResult(report, host) {
   const gate = gateOf(report);
   const hero = heroState(report, gate);
   const pcb = report.pcb || {};
@@ -1679,10 +1834,9 @@ function renderResult(report) {
       netRows + "</tbody></table></div></div></details>"
     : "";
 
-  const logLines = arr(state.lastRunLog);
-
-  $("resultCard").hidden = false;
-  $("resultCard").innerHTML =
+  const card = host || document.createElement("div");
+  card.hidden = false;
+  card.innerHTML =
     '<section class="hero ' + hero.cls + '">' +
       '<div class="hero-icon" aria-hidden="true">' + hero.icon + "</div>" +
       '<div class="hero-main">' +
@@ -1738,14 +1892,9 @@ function renderResult(report) {
       "</div>" +
     "</section>" +
 
-    (gate.pcb_blocked ? "" : renderPcbAudit(report, gate)) +
+    (gate.pcb_blocked ? "" : renderPcbAudit(report, gate));
 
-    (logLines.length
-      ? '<details class="panel" style="margin-top:24px"><summary>本次运行日志（' + logLines.length + " 行）</summary>" +
-        '<div class="block-body"><pre class="runlog">' + esc(logLines.join(NL)) + "</pre></div></details>"
-      : "");
-
-  bindResultActions(report);
+  bindResultActions(report, card);
 }
 
 async function copyText(value) {
@@ -1770,52 +1919,6 @@ async function copyText(value) {
     return false;
   }
 }
-
-function renderRunLog(lines) {
-  const box = $("runLog");
-  const wrap = $("runLogWrap");
-  const count = $("runLogCount");
-  if (!box || !wrap) return;
-  const rows = Array.isArray(lines) ? lines.filter((line) => line !== null && line !== undefined && line !== "") : [];
-  state.logLines = rows;
-  if (!rows.length) { wrap.hidden = true; box.textContent = ""; if (count) count.textContent = "0"; return; }
-  wrap.hidden = false;
-  box.textContent = rows.join(NL);
-  if (count) count.textContent = String(rows.length);
-  box.scrollTop = box.scrollHeight;
-}
-
-function bindResultActions(report) {
-  const card = $("resultCard");
-  if (!card) return;
-
-  card.querySelectorAll("[data-copy]").forEach((button) => {
-    button.onclick = async () => {
-      const raw = button.dataset.copy || "";
-      const value = raw.charAt(0) === "/" ? location.origin + raw : raw;
-      const ok = await copyText(value);
-      toast(ok ? "已复制路径" : "复制失败，请手动选择路径");
-    };
-  });
-
-  const openPcb = card.querySelector("[data-open-pcb]");
-  if (openPcb) {
-    openPcb.onclick = async () => {
-      const result = await api("/api/open", { run_id: report.run_id, artifact: "pcb.kicad_pcb" });
-      toast(result.ok ? "已交给系统打开 PCB" : "无法打开：" + (result.error || "未知错误"));
-    };
-  }
-
-  const openSch = card.querySelector("[data-open-sch]");
-  if (openSch) {
-    openSch.onclick = async () => {
-      const result = await api("/api/open", { run_id: report.run_id, artifact: "schematic.kicad_sch" });
-      toast(result.ok ? "已交给系统打开" : "无法打开：" + (result.error || "未知错误"));
-    };
-  }
-}
-
-/* -------------------------------------------------------------------- trace */
 
 function renderTraceItem(event, index) {
   const key = index + ":" + (event.kind || "info");
@@ -1858,142 +1961,178 @@ function renderTraceItem(event, index) {
     '<div class="trace-body">' + escapeHtml(summary) + details.join("") + "</div></div>";
 }
 
-function renderTrace(events) {
-  state.events = events || [];
-  if (!state.events.length) { $("traceCard").hidden = true; return; }
-  const open = Array.from($("trace").querySelectorAll("details[open]"))
-    .map((node) => node.dataset.k).filter(Boolean);
-  $("traceCard").hidden = false;
-  $("traceHint").textContent = "阶段、模型思考、工具调用与审查结论";
-  $("trace").innerHTML = state.events.map((event, index) => renderTraceItem(event, index)).join("");
-  if (open.length) {
-    const wanted = new Set(open);
-    $("trace").querySelectorAll("details[data-k]").forEach((node) => {
-      if (wanted.has(node.dataset.k)) node.open = true;
-    });
-  }
+
+function renderTrace(events, host) {
+  const list = host || $("trace");
+  if (!list) return;
+  const rows = Array.isArray(events) ? events : [];
+  list.innerHTML = rows.map((event, index) => renderTraceItem(event, index)).join("");
 }
 
-function updateProgress(events) {
+function updateProgress(events, turn) {
   const stages = (events || []).filter((event) => event.kind === "stage");
-  if (!stages.length) return;
+  if (!stages.length || !turn) return;
   const last = stages[stages.length - 1];
   const detail = last.detail || last;
-  $("progressCard").hidden = false;
-  $("progressText").textContent = (detail.step ? detail.step + "/" + (detail.total || 6) + " · " : "") + (last.title || "运行中");
+  setTurnState(
+    turn,
+    (detail.step ? detail.step + "/" + (detail.total || 6) + " · " : "") + (last.title || "运行中"),
+    true
+  );
 }
 
-/* -------------------------------------------------------------------- jobs */
+/* -------------------------------------------------------------------- jobs *//* -------------------------------------------------------------------- jobs */
 
 async function startRun() {
   const prompt = $("prompt").value.trim();
   if (!prompt) { toast("请先输入电路需求"); $("prompt").focus(); return; }
   if (!state.session) { toast("请先新建会话"); return; }
-  if (state.running) return;
-  state.running = true;
-  state.events = [];
-  clearCanvas();
+  if (state.sessionJob[state.session.id]) { toast("本会话正在生成，可切换到其他会话并行运行"); return; }
+
+  const turn = makeTurn(prompt);
+  $("messages").appendChild(turn);
   $("empty").hidden = true;
-  $("messages").innerHTML = '<div class="message user"><div class="meta">你</div><div class="body">' +
-    escapeHtml(prompt) + '</div></div>';
-  $("progressCard").hidden = false;
-  $("progressText").textContent = "排队中…";
+  setTurnState(turn, "排队中…", true);
   setBusy(true);
-  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", { prompt, pcb: $("pcbToggle").checked });
+  scrollToBottom();
+
+  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", {
+    prompt, pcb: $("pcbToggle").checked,
+  });
   if (created.error || !created.job_id) {
-    setBusy(false);
-    state.running = false;
-    setBanner("启动失败：" + (created.error || "没有返回任务 id"), "重试", () => startRun(), true);
+    setTurnState(turn, "启动失败", false, "bad");
+    const sec = turnSection(turn, "result");
+    sec.hidden = false;
+    sec.open = true;
+    sec.querySelector(".turn-sec-body").innerHTML =
+      '<div class="turn-error">' + escapeHtml(created.error || "没有返回任务 id") + "</div>";
     return;
   }
-  state.jobId = created.job_id;
-  pollJob(created.job_id);
+  state.sessionJob[state.session.id] = created.job_id;
+  state.activeJobs[created.job_id] = { sessionId: state.session.id, prompt, started: Date.now() / 1000 };
+  setBusy(false);
+  await loadSessions();
+  pollJob(created.job_id, turn, state.session.id);
 }
 
 async function startModify() {
   const instruction = $("instruction").value.trim();
   if (!instruction) { toast("请输入修改指令"); return; }
   if (!state.run) { toast("请先生成或选择一次运行"); return; }
-  if (state.running) return;
-  state.running = true;
-  $("progressCard").hidden = false;
-  $("progressText").textContent = "应用修改…";
+  if (!state.session) { toast("请先新建会话"); return; }
+  if (state.sessionJob[state.session.id]) { toast("本会话正在生成，可切换到其他会话并行运行"); return; }
+
+  const turn = makeTurn("修改：" + instruction);
+  $("messages").appendChild(turn);
+  setTurnState(turn, "应用修改…", true);
   setBusy(true);
+  scrollToBottom();
   const created = await api("/api/modify", {
     pcb: $("pcbToggle").checked,
     run_id: state.run.run_id,
     instruction: instruction,
-    session_id: state.session ? state.session.id : null,
+    session_id: state.session.id,
   });
   if (created.error || !created.job_id) {
-    setBusy(false);
-    state.running = false;
-    setBanner("启动修改失败：" + (created.error || "没有返回任务 id"), "重试", () => startModify(), true);
+    setTurnState(turn, "启动失败", false, "bad");
+    const sec = turnSection(turn, "result");
+    sec.hidden = false;
+    sec.open = true;
+    sec.querySelector(".turn-sec-body").innerHTML =
+      '<div class="turn-error">' + escapeHtml(created.error || "没有返回任务 id") + "</div>";
     return;
   }
   $("instruction").value = "";
-  state.jobId = created.job_id;
-  pollJob(created.job_id);
+  state.sessionJob[state.session.id] = created.job_id;
+  state.activeJobs[created.job_id] = { sessionId: state.session.id, prompt: instruction, started: Date.now() / 1000 };
+  setBusy(false);
+  await loadSessions();
+  pollJob(created.job_id, turn, state.session.id);
 }
 
 function setBusy(busy) {
-  $("generate").disabled = busy;
-  $("generate").textContent = busy ? "生成中…" : "生成电路";
-  $("newSession").disabled = busy;
-  $("apply").disabled = busy || !state.run;
-  $("instruction").disabled = busy || !state.run;
+  const active = Boolean(state.session && state.sessionJob[state.session.id]);
+  $("generate").disabled = active || Boolean(busy);
+  $("generate").textContent = busy ? "启动中…" : (active ? "本会话生成中…" : "生成电路");
+  $("newSession").disabled = false;
+  updateInstructionState();
 }
 
-function pollJob(jobId) {
-  clearInterval(state.pollTimer);
+function updateInstructionState() {
+  const active = Boolean(state.session && state.sessionJob[state.session.id]);
+  $("apply").disabled = active || !state.run;
+  $("instruction").disabled = active || !state.run;
+}
+
+function scrollToBottom() {
+  const scroller = $("scroll");
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
+function pollJob(jobId, turn, sessionId) {
+  if (state.polls[jobId]) clearInterval(state.polls[jobId]);
   let failures = 0;
-  state.pollTimer = setInterval(async () => {
-    const job = await api("/api/jobs/" + encodeURIComponent(jobId));
-    if (job.error && !job.state) {
-      failures += 1;
-      if (failures >= 5) {
-        clearInterval(state.pollTimer);
-        finishRun();
-        setBanner("任务轮询失败：" + job.error, "重试", () => pollJob(jobId), true);
-      }
-      return;
-    }
-    failures = 0;
-    renderTrace(job.events || []);
-    updateProgress(job.events || []);
-    renderRunLog(job.log || []);
-    if (job.state === "done") {
-      clearInterval(state.pollTimer);
-      finishRun();
-      if (job.report) {
-        state.lastRunLog = Array.isArray(job.log) ? job.log.slice() : [];
-        state.run = job.report;
-        renderResult(job.report);
-        await loadSessions();
-        if (state.session) {
-          const session = await api("/api/sessions/" + encodeURIComponent(state.session.id));
-          if (!session.error) {
-            state.session = session;
-            renderMessages(session.messages || []);
-          }
-        }
-      }
-      toast("生成完成");
-      clearBanner();
-    } else if (job.state === "error") {
-      clearInterval(state.pollTimer);
-      finishRun();
-      setBanner("运行失败：" + job.error, "重试", () => { if (state.run) startModify(); else startRun(); }, true);
-      toast("生成失败");
-    }
-  }, 900);
-}
+  let inFlight = false;
 
-function finishRun() {
-  state.running = false;
-  state.jobId = null;
-  setBusy(false);
-  $("progressCard").hidden = true;
+  const tick = async () => {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const job = await api("/api/jobs/" + encodeURIComponent(jobId));
+      if (job.error && !job.state) {
+        failures += 1;
+        if (failures >= 5) {
+          clearInterval(state.polls[jobId]);
+          delete state.polls[jobId];
+          setTurnState(turn, "轮询失败", false, "bad");
+        }
+        return;
+      }
+      failures = 0;
+      const onScreen = turn && document.body.contains(turn) && state.session && state.session.id === sessionId;
+      if (job.state === "queued" || job.state === "running") {
+        if (onScreen) {
+          updateProgress(job.events || [], turn);
+          renderTurnTrace(turn, job.events || []);
+          renderTurnLog(turn, job.log || []);
+        }
+        return;
+      }
+
+      clearInterval(state.polls[jobId]);
+      delete state.polls[jobId];
+      delete state.sessionJob[sessionId];
+      delete state.activeJobs[jobId];
+
+      if (job.state === "done") {
+        if (onScreen && job.report) {
+          setTurnState(turn, "已完成", false);
+          renderTurnResult(turn, job.report, job.log || []);
+          state.run = job.report;
+          updateInstructionState();
+        }
+        await loadSessions();
+        if (onScreen) toast("生成完成");
+      } else if (job.state === "error") {
+        if (onScreen) {
+          setTurnState(turn, "生成失败", false, "bad");
+          const sec = turnSection(turn, "result");
+          sec.hidden = false;
+          sec.open = true;
+          sec.querySelector(".turn-sec-body").innerHTML =
+            '<div class="turn-error">' + escapeHtml(job.error || "未知错误") + "</div>";
+        }
+        await loadSessions();
+        if (onScreen) toast("生成失败");
+      }
+      if (onScreen) setBusy(false);
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  tick();
+  state.polls[jobId] = setInterval(tick, 900);
 }
 
 /* --------------------------------------------------------------------- boot */

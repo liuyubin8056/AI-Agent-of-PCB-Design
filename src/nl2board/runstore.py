@@ -15,15 +15,25 @@ def slugify(text: str, limit: int = 32) -> str:
 
 
 def new_run_id(prompt: str, base: Path) -> str:
+    """Reserve a run id atomically.
+
+    Concurrent jobs can start in the same second; ``exists()`` followed by a
+    later directory creation would let two runs pick the same id and overwrite
+    each other.  Creating the directory here is the reservation.
+    """
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    candidate = f"{stamp}-{slugify(prompt)}"
-    path = Path(base) / candidate
-    index = 2
-    while path.exists():
-        candidate = f"{stamp}-{slugify(prompt)}-{index}"
+    slug = slugify(prompt)
+    index = 1
+    while True:
+        suffix = "" if index == 1 else f"-{index}"
+        candidate = f"{stamp}-{slug}{suffix}"
         path = Path(base) / candidate
-        index += 1
-    return candidate
+        try:
+            path.mkdir(parents=True)
+        except FileExistsError:
+            index += 1
+            continue
+        return candidate
 
 
 @dataclass

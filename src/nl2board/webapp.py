@@ -29,7 +29,6 @@ SESSION_STORE = SessionStore(RUNS_DIR / "sessions")
 
 _JOBS: dict[str, dict] = {}
 _JOBS_LOCK = threading.Lock()
-_RUN_LOCK = threading.Lock()  # one generation at a time keeps the LLM cache sane
 
 
 def _new_job(
@@ -130,58 +129,109 @@ def _run_job(
     def sink(line: str) -> None:
         _append(job_id, line)
 
-    with _RUN_LOCK:
-        pipeline.LOGGER = sink
-        pipeline.EVENT_SINK = lambda event: _append_event(job_id, event)
-        try:
-            options = pipeline.Options(
-                session_id=session_id,
-                session_context=session_context,
-                reference_files=reference_files,
-                pcb=bool(pcb),
+    def event_sink(event: dict) -> None:
+        _append_event(job_id, event)
+
+    try:
+        options = pipeline.Options(
+            session_id=session_id,
+            session_context=session_context,
+            reference_files=reference_files,
+            pcb=bool(pcb),
+            logger=sink,
+            event_sink=event_sink,
+        )
+        if parent_run:
+            seed = _load_seed(parent_run)
+            options.seed_design = seed
+            options.instruction = instruction or ""
+            options.parent_run = parent_run
+        report = pipeline.run(prompt, options)
+        if session_id:
+            SESSION_STORE.append_message(
+                session_id,
+                role="assistant",
+                content=(
+                    f"生成完成：{report.get('spec', {}).get('title', '未命名')}，"
+                    f"状态 {report.get('status', 'unknown')}。"
+                ),
+                run_id=report.get("run_id"),
+                agent_role="orchestrator",
             )
-            if parent_run:
-                seed = _load_seed(parent_run)
-                options.seed_design = seed
-                options.instruction = instruction or ""
-                options.parent_run = parent_run
-            report = pipeline.run(prompt, options)
-            if session_id:
+        with _JOBS_LOCK:
+            job["report"] = report
+            job["run_id"] = report.get("run_id")
+            job["state"] = "done"
+    except Exception as exc:  # surface the error in the page instead of crashing
+        traceback.print_exc()
+        if isinstance(exc, json.JSONDecodeError):
+            _append_event(job_id, {"kind": "error", "title": "模型 JSON 解析失败",
+                                   "detail": str(exc)})
+        error = f"{type(exc).__name__}: {exc}"
+        if session_id:
+            try:
                 SESSION_STORE.append_message(
                     session_id,
                     role="assistant",
-                    content=(
-                        f"生成完成：{report.get('spec', {}).get('title', '未命名')}，"
-                        f"状态 {report.get('status', 'unknown')}。"
-                    ),
-                    run_id=report.get("run_id"),
+                    content=f"生成失败：{error}",
                     agent_role="orchestrator",
                 )
-            with _JOBS_LOCK:
-                job["report"] = report
-                job["state"] = "done"
-        except Exception as exc:  # surface the error in the page instead of crashing
-            traceback.print_exc()
-            if isinstance(exc, json.JSONDecodeError):
-                _append_event(job_id, {"kind": "error", "title": "模型 JSON 解析失败",
-                                       "detail": str(exc)})
-            error = f"{type(exc).__name__}: {exc}"
-            if session_id:
-                try:
-                    SESSION_STORE.append_message(
-                        session_id,
-                        role="assistant",
-                        content=f"生成失败：{error}",
-                        agent_role="orchestrator",
-                    )
-                except SessionError as store_exc:
-                    error += f"; could not save session result: {store_exc}"
-            with _JOBS_LOCK:
-                job["state"] = "error"
-                job["error"] = error
-        finally:
-            pipeline.LOGGER = None
-            pipeline.EVENT_SINK = None
+            except SessionError as store_exc:
+                error += f"; could not save session result: {store_exc}"
+        with _JOBS_LOCK:
+            job["state"] = "error"
+            job["error"] = error
+    finally:
+        _persist_job(job_id)
+
+
+def _persist_job(job_id: str) -> None:
+    """Save log + agent events beside the run so history bubbles can replay them."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job is None:
+            return
+        run_id = job.get("run_id")
+        payload = {
+            "job_id": job_id,
+            "session_id": job.get("session_id"),
+            "state": job.get("state"),
+            "error": job.get("error"),
+            "started": job.get("started"),
+            "log": list(job.get("log") or [])[-800:],
+            "events": list(job.get("events") or [])[-600:],
+        }
+    if not run_id:
+        return
+    path = RUNS_DIR / run_id / "web_job.json"
+    try:
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _active_jobs() -> dict[str, dict]:
+    with _JOBS_LOCK:
+        return {
+            job_id: {
+                "id": job_id,
+                "session_id": job.get("session_id"),
+                "state": job.get("state"),
+                "started": job.get("started"),
+                "prompt": job.get("prompt"),
+            }
+            for job_id, job in _JOBS.items()
+            if job.get("state") in ("queued", "running")
+        }
+
+
+def _session_active_job(session_id: str | None) -> dict | None:
+    if not session_id:
+        return None
+    for item in _active_jobs().values():
+        if item.get("session_id") == session_id:
+            return item
+    return None
 
 
 def _load_seed(run_id: str) -> dict:
@@ -309,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                         "POST /api/sessions/<id>/run",
                         "GET /api/jobs/<id>",
                     ],
-                    "features": {"events": True, "sessions": True},
+                    "features": {"events": True, "sessions": True, "concurrent": True},
                     "cwd": str(RUNS_DIR.parent),
                 },
             )
@@ -320,11 +370,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sessions":
             try:
                 sessions = SESSION_STORE.list()
+                active = _active_jobs()
+                by_session = {
+                    job["session_id"]: job
+                    for job in active.values()
+                    if job.get("session_id")
+                }
                 for item in sessions:
                     summary = _run_summary(item.get("last_run") or "")
                     if summary:
                         item["last_status"] = summary.get("status")
                         item["last_title"] = summary.get("title")
+                    job = by_session.get(item.get("id"))
+                    if job:
+                        item["running_job"] = job["id"]
+                        item["running_state"] = job["state"]
                 self._json(200, {"sessions": sessions})
             except SessionError as exc:
                 self._json(500, {"error": str(exc)})
@@ -339,10 +399,17 @@ class Handler(BaseHTTPRequestHandler):
                     if rid and rid not in run_ids:
                         run_ids.append(rid)
                 session["runs"] = [_run_summary(rid) for rid in run_ids if _run_summary(rid)]
+                active = _session_active_job(session.get("id"))
+                if active:
+                    session["running_job"] = active["id"]
+                    session["running_state"] = active["state"]
                 self._json(200, session)
             except SessionError as exc:
                 code = 404 if "not found" in str(exc) else 400
                 self._json(code, {"error": str(exc)})
+            return
+        if path == "/api/jobs":
+            self._json(200, {"jobs": list(_active_jobs().values())})
             return
         if path.startswith("/api/jobs/"):
             job_id = path.rsplit("/", 1)[-1]
@@ -358,7 +425,21 @@ class Handler(BaseHTTPRequestHandler):
                     "events": job["events"][-400:],
                     "error": job["error"],
                     "report": job["report"],
+                    "run_id": job.get("run_id"),
+                    "session_id": job.get("session_id"),
                 }
+            self._json(200, payload)
+            return
+        if path.startswith("/api/run/") and path.endswith("/job"):
+            run_id = path.split("/")[3]
+            job_path = _safe_run_file(run_id, "web_job.json")
+            if job_path is None:
+                self._json(200, {"log": [], "events": [], "missing": True})
+                return
+            try:
+                payload = json.loads(job_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                payload = {"log": [], "events": [], "missing": True}
             self._json(200, payload)
             return
         if path.startswith("/api/run/") and path.endswith("/prompt-trace"):

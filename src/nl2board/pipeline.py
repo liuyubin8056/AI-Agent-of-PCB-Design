@@ -6,6 +6,7 @@ import json
 import shutil
 import time
 import traceback
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -37,14 +38,19 @@ from .verify import check_netlist
 from . import external
 from .validate import Diagnostic, erc_to_diagnostics, errors_of, format_diagnostics, validate
 
-#: Optional sink for progress lines (the web app streams these to the browser).
-LOGGER: Callable[[str], None] | None = None
-EVENT_SINK: Callable[[dict], None] | None = None
+#: Per-run sinks.  ``ContextVar`` keeps concurrent web jobs from stealing each
+#: other's log lines while still allowing plain CLI use (both default to None).
+_LOGGER: ContextVar[Callable[[str], None] | None] = ContextVar("nl2board_logger", default=None)
+_EVENT_SINK: ContextVar[Callable[[dict], None] | None] = ContextVar(
+    "nl2board_event_sink", default=None
+)
+LOGGER: Callable[[str], None] | None = None  # legacy alias, not used by runs
+EVENT_SINK: Callable[[dict], None] | None = None  # legacy alias, not used by runs
 
 
 def _event(kind: str, title: str, **detail) -> None:
     """Publish one agent-trace event (stage / thought / llm / tool / review)."""
-    sink = EVENT_SINK
+    sink = _EVENT_SINK.get()
     if sink is None:
         return
     payload = {"kind": kind, "title": title}
@@ -97,6 +103,9 @@ class Options:
     session_id: str | None = None
     session_context: str = ""
     reference_files: list[dict] = field(default_factory=list)
+    #: Streaming callbacks; the web server passes one pair per background job.
+    logger: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
+    event_sink: Callable[[dict], None] | None = field(default=None, repr=False, compare=False)
 
 
 def _soften_plan_review(review: PlanReview) -> PlanReview:
@@ -474,9 +483,10 @@ def _make_tools(options: "Options", cli: Path | None) -> KicadTools:
 
 def _log(message: str) -> None:
     print(message, flush=True)
-    if LOGGER is not None:
+    logger = _LOGGER.get()
+    if logger is not None:
         try:
-            LOGGER(message)
+            logger(message)
         except Exception:  # a broken sink must never kill a run
             pass
 
@@ -698,6 +708,8 @@ def apply_change(
 
 def run(prompt: str, options: Options | None = None) -> dict:
     options = options or Options()
+    _LOGGER.set(options.logger)
+    _EVENT_SINK.set(options.event_sink)
     model_prompt = _with_session_context(prompt, options)
     model_instruction = _with_session_context(options.instruction or prompt, options)
     started = time.time()

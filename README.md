@@ -4,10 +4,10 @@
 >
 > | 项 | 值 |
 > | --- | --- |
-> | 交接状态 | 原理图返工门禁已收紧：确定性错误/视觉 error 未清零时不导出、不画 PCB；PCB 增加独立审计+专家评审，未通过时隐藏板图。最新 BQ24295 run 原理图 0 错误，PCB 仍有 2 个网络未布通，详见 §2.3.1 |
-> | 最后更新 | 2026-12-08 |
-> | 分支 / 最新提交 | `dev`；`65ace90` 之后有 2026-12-08 工作树变更；`main` 未读写 |
-> | 验证基线 | `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **133 passed**（danger-full-access 下运行） |
+> | 交接状态 | 原理图门禁、PCB 审计/评审、多会话并行与“单轮气泡”均已落地；最新 BQ24295 run 原理图 0 错误，PCB 仍有 2 个网络未布通，详见 §2.3.1 |
+> | 最后更新 | 2026-12-09 |
+> | 分支 / 最新提交 | `dev`；本轮提交见文末变更记录；`main` 未读写 |
+> | 验证基线 | `python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp` → **136 passed**（danger-full-access 下运行） |
 > | 运行环境 | Windows 11 · Python 3.13.7 · KiCad 10.0.7（`F:\KiCard`）· Node 22.19 |
 
 ---
@@ -124,7 +124,7 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 
 ---
 
-## 2. 当前进度快照（2026-12-08）
+## 2. 当前进度快照（2026-12-09）
 
 ### 2.1 能力矩阵
 
@@ -140,7 +140,7 @@ LED 应在 1~3 分钟内产出 `status=pass` 的原理图；555 提示词约 3~6
 | 网表回读 | ✅ | 导出网表与输入 IR 逐网比对（V040/V041），候选闸门的一部分 |
 | 独立分析 | ⚠️ | kicad-happy 分析器已接（电源树/去耦/ESD/几何近失），默认只作旁证 |
 | 视觉审查 | ⚠️ | 已明确「不裁决连通性」；仍会产生排版类 warning |
-| 网页应用 | ✅ | 本地会话 / 上下文与文本引用 / 实时日志 / 修改指令 / 历史 / Prompt trace |
+| 网页应用 | ✅ | 多会话并行 / 单轮可折叠气泡（日志·轨迹·结果）/ 上下文与文本引用 / 修改指令 / 历史 / Prompt trace |
 | PCB 布局布线 | ⚠️ | `src/nl2board/pcb.py` + `tools/kicad_pcb/build_board.py`：真实库封装、按功能组逐行摆放（75mm 换行）、0.5mm 网格 A* 双层布线（换层 via）。LED 板 DRC 全 0；555/加法器仍有残留（多次运行有 ±1 抖动），见 2.3 |
 | PCB DRC 闭环 | ⚠️ | `kicad-cli pcb drc --format json` 解析 `violations`+`unconnected_items`，写 `10_pcb.json`、出 `pcb.png`/`pcb3d.png`；尚不能自动回灌修复 |
 | 多 Agent 三角色 | ⚠️ | 已有四个审查者，但未拆成显式三 Agent |
@@ -332,13 +332,38 @@ python -m nl2board.cli run '做一个产生方波、可调节幅值、频率和�
 
 LED、NE555、历史加法器与 pin-stub 碰撞场景均有固定 IR 回归；多单元 74 系列和多针连接器也覆盖在网表回读测试中。12-04 方波真实生成已通过计划评审、网表回读和 ERC；视觉审查现为建议，不会覆盖确定性失败。当前尚未用真实 LLM 验证网页端的完整交互流程；根因与回归细节见 §6.1。
 
+### 2.3.5 2026-12-09：多会话并行与“单轮一个气泡”
+
+**问题**：网页一次只能跑一个任务，生成期间切换/新建会话被前端拦截；运行日志、智能体轨迹、结果分别挂在三个全局卡片里，历史消息只有一句摘要。用户要求“可以同时跑多个任务”，且“一轮对话的全部输出合并到一个对话气泡，各自可折叠”。
+
+**后端**：
+
+- `webapp.py` 删除全局 `_RUN_LOCK`，`ThreadingHTTPServer` 的每个任务线程真正并行；任务注册表继续用 `_JOBS_LOCK` 只保护短临界区。
+- `pipeline.py` 把进程级 `LOGGER/EVENT_SINK` 改成 `ContextVar`（`_LOGGER/_EVENT_SINK`），`Options` 新增 `logger/event_sink`，每个任务线程写自己的日志与事件，不再串台。
+- 会话列表/详情返回 `running_job`；任务完成后把 `log/events` 持久化到 `runs/<run_id>/web_job.json`，`GET /api/run/<id>/job` 供历史气泡回放。
+- `runstore.new_run_id()` 改为 `mkdir` 原子占位：同一秒启动的多个任务不会再选到同一个 run_id 互相覆盖。
+
+**前端**（`web/index.html`）：
+
+- 每个“用户消息 + 助手结果”渲染成一个 `.turn` 气泡；气泡内三个 `<details>`：结果与校验（默认展开）、运行日志、智能体轨迹，均可折叠。
+- 删除 `#progressCard/#traceCard/#resultCard` 三张全局卡片；运行中的阶段、日志、轨迹实时写入当前气泡。
+- 生成期间允许切换/新建会话：切走时任务继续在后台跑，侧栏显示“生成中”spinner；切回时按 `running_job` 重新挂上轮询并续渲染。
+- 只有同一会话内阻止重复启动；不同会话可同时提交。结果写入气泡后，修改框才可用。
+
+**验证**：
+
+- 新增 `tests/test_webapp_concurrency.py`：两个任务用 `threading.Barrier(2)` 证明同时在跑、线程不同、日志/事件不交叉；并验证会话详情带 `running_job`，刷新页面后能重新挂上运行中的任务。
+- 新增 `tests/test_runstore.py`：同一秒连续申请 8 个 run id，目录互不重复。
+- 全量 `python -m pytest tests -q -p no:cacheprovider` → **136 passed**。
+- Playwright 无头浏览器（mock API）验证：任务运行中切到另一会话 → 再切回 → 实时状态续上 → 完成后结果在气泡内展开；无 console 错误。
+
 ### 2.4 代码与测试规模
 
 | 指标 | 数值 |
 | --- | --- |
 | Python 源码 | `src/nl2board/` 35 个 Python 模块 + `knowledge/` 与 `web/` 资源 |
-| 单元测试 | 19 个测试文件、**133 个用例**（collected）；本地 **133 passed** |
-| 提交 | **35 个**（截至 2026-12-08 修复提交，全部在 `dev`） |
+| 单元测试 | 21 个测试文件、**135 个用例**（collected）；本地 **136 passed** |
+| 提交 | **36 个**（截至 2026-12-09 多会话提交，全部在 `dev`） |
 | 运行产物 | `runs/` 下累计 100+ 次运行，可逐次回溯 |
 
 ---
@@ -381,7 +406,7 @@ PYTHONPATH=src python -m nl2board.cli run "5V 电源供电，用限流电阻点�
 PYTHONPATH=src python -m nl2board.cli web --port 8765
 ```
 
-页面左侧可新建、切换和删除会话，并查看历史运行；会话可保存上下文、引用本地文本/源码/KiCad 文件。右侧可输入自然语言、看实时日志、查看本轮真实 Prompt/模型响应/知识来源，在结果卡里打开原理图，底部输入框可下达修改指令。
+页面左侧可新建、切换和删除会话；不同会话可同时生成，切换不会中断后台任务。右侧每轮对话是一个气泡，气泡内“结果与校验 / 运行日志 / 智能体轨迹”各自折叠；会话可保存上下文、引用本地文本/源码/KiCad 文件，底部输入框可下达修改指令。
 
 会话和引用内容保存在本机 `runs/sessions/`，不会提交到模型以外的第三方存储；运行时会随提示词发送给 `.env` 配置的 LLM。单个引用文件最多 50,000 字符，每会话最多 8 个文件。Prompt trace 保存在对应运行目录的 `prompt_trace.jsonl`；视觉请求仅记录图片类型与长度，不保存 base64 图片。
 
