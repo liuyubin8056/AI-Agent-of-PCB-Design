@@ -29,6 +29,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import rules as rule_engine
+from .constraints_ledger import build_ledger
+from .functional import build_contract
+from .facts import build_facts
 from .sexpr import find, find_all, parse
 
 __all__ = [
@@ -967,6 +971,19 @@ def _touches_pad(segment: _Segment, pads: list[_Pad], tol: float = 0.35) -> bool
     return False
 
 
+def _rule_matrix(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    for finding in findings:
+        row = rows.setdefault(
+            finding["code"],
+            {"code": finding["code"], "severity": finding["severity"], "count": 0},
+        )
+        row["count"] += 1
+        if _SEVERITY_ORDER.get(finding["severity"], 3) < _SEVERITY_ORDER.get(row["severity"], 3):
+            row["severity"] = finding["severity"]
+    return sorted(rows.values(), key=lambda r: (_SEVERITY_ORDER.get(r["severity"], 3), r["code"]))
+
+
 def _build_audit(
     design: Any,
     board: _Board,
@@ -974,6 +991,7 @@ def _build_audit(
     ignored_checks: list[str],
     stats: dict[str, Any] | None,
     libs: Any,
+    board_text: str = "",
 ) -> dict[str, Any]:
     stats = stats or {}
     ir = _ir_of(design)
@@ -984,6 +1002,7 @@ def _build_audit(
     segments = board.segments
     vias = board.vias
     board_by_ref = {comp.ref: comp for comp in comps}
+    facts = build_facts(design, board, libs=libs, board_text=board_text)
 
     # ---- design -> board pad coverage -----------------------------------
     net_specs: list[dict[str, Any]] = []
@@ -1051,6 +1070,26 @@ def _build_audit(
         for pad in pads
         if str(pad.number).strip() and (pad.ref, pad.number) not in extra_claimed
     ]
+    # "Extra" used to lump three different situations together: a pad the
+    # symbol intentionally leaves unconnected, a duplicate/thermal pad, and
+    # a genuine footprint mismatch.  Split them so coverage is actionable.
+    pin_numbers_by_ref = {
+        comp.ref: {str(n).lstrip("~") for n in comp.pin_numbers}
+        for comp in facts.components.values()
+    }
+    seen_extra: dict[str, int] = {}
+    duplicate_pads: list[str] = []
+    unused_pins: list[str] = []
+    genuine_extra: list[str] = []
+    for label in extra_pads:
+        seen_extra[label] = seen_extra.get(label, 0) + 1
+        ref, _, number = label.partition(":")
+        if seen_extra[label] > 1:
+            duplicate_pads.append(label)
+        elif number.lstrip("~") in pin_numbers_by_ref.get(ref, set()):
+            unused_pins.append(label)
+        else:
+            genuine_extra.append(label)
     board_net_names = {pad.net for pad in pads if pad.net}
     all_net_names: list[str] = []
     for spec in net_specs:
@@ -1379,37 +1418,7 @@ def _build_audit(
             )
         )
 
-    # A104 pad numbers incompatible with symbol pin tokens
-    for comp in comps:
-        spec_tokens = [
-            _split_pin(str(pin))[1]
-            for net in info["nets"]
-            for pin in (_get(net, "pins") or [])
-            if _split_pin(str(pin))[0] == comp.ref
-        ]
-        if not spec_tokens:
-            continue
-        pad_numbers = {pad.number for pad in comp.pads}
-        unmatched = [token for token in spec_tokens if token not in pad_numbers]
-        unassigned = [pad.number for pad in comp.pads if not pad.net]
-        if unmatched and len(unmatched) >= max(2, len(spec_tokens) // 2) and len(unassigned) >= 2:
-            findings.append(
-                _finding(
-                    "A104",
-                    "error",
-                    "connectivity",
-                    comp.ref,
-                    f"{comp.ref} 的封装焊盘编号与符号引脚完全对不上："
-                    f"设计引脚 {'/'.join(sorted(set(unmatched)))[:80]}，"
-                    f"封装只有焊盘 {_pad_range(comp.pads)}，其中 {len(unassigned)}/{len(comp.pads)} 个未分配网络",
-                    f"封装「{comp.footprint}」{len(comp.pads)} 焊盘 {_pad_range(comp.pads)}；"
-                    f"未匹配设计引脚 {len(set(unmatched))} 个；空网络焊盘 {','.join(unassigned[:12])}",
-                    f"给 {comp.ref} 换成与符号引脚编号一致的封装（不能只按引脚数量凑 PinHeader），"
-                    "再把每个焊盘分配到对应网络",
-                )
-            )
-
-    # A105/A107 package family / pad-count mismatch
+    # A105 package family mismatch
     for comp in comps:
         design_comp = info["comps_by_ref"].get(comp.ref)
         if design_comp is None:
@@ -1423,28 +1432,6 @@ def _build_audit(
             key in lib_l or key in fp_l
             for key in ("connector", "usb", "header", "socket")
         )
-        # Unnumbered pads are mechanical/shield pads; one EP/stub pad is normal
-        # for QFN/DFN packages, so do not call that a pin-count mismatch.
-        electrical = [p for p in comp.pads if str(p.number).strip()]
-        tolerance = 1 if any(k in fp_l for k in ("qfn", "dfn")) else 0
-        if (
-            symbol_pins is not None
-            and not connector_like
-            and abs(symbol_pins - len(electrical)) > tolerance
-        ):
-            findings.append(
-                _finding(
-                    "A107",
-                    "error",
-                    "manufacturing",
-                    comp.ref,
-                    f"{comp.ref} 的符号有 {symbol_pins} 个引脚，封装「{comp.footprint}」却有 {len(electrical)} 个电气焊盘，"
-                    f"存在 {abs(symbol_pins - len(electrical))} 个多余/缺失焊盘",
-                    f"lib_id={lib_id} symbol_pins={symbol_pins} footprint_pads={len(electrical)} (未编号焊盘 {len(comp.pads) - len(electrical)} 个)",
-                    f"换成 {symbol_pins} 焊盘的封装（或核对符号/封装是否同一器件），并删除悬空焊盘",
-                )
-            )
-            continue
         mismatch, expected = _package_mismatch(lib_id, comp.footprint)
         if mismatch:
             findings.append(
@@ -1479,37 +1466,6 @@ def _build_audit(
                     "改用 Connector_*_Socket 或 JST 对应母座封装，确认插接方向后再出 Gerber",
                 )
             )
-
-    # A110 unconnected
-    unconnected_items = [item for item in drc_items if item.get("type") == "unconnected_items"]
-    if unconnected_items:
-        pairs: list[str] = []
-        nets: set[str] = set()
-        for entry in unconnected_items:
-            bits: list[str] = []
-            for sub in entry.get("items") or []:
-                text = str(sub.get("description", "")).strip()
-                text = re.sub(r"\s*\((?:F|B)\.Cu[^)]*\)", "", text)
-                text = re.sub(r"^(F\.Cu|B\.Cu)\s*(上\s*)?", "", text).strip()
-                m = re.search(r"\[([^\]]+)\]", text)
-                if m:
-                    nets.add(m.group(1))
-                if text and text not in bits:
-                    bits.append(text)
-            if len(bits) >= 2:
-                pairs.append(f"{bits[0]} ↔ {bits[1]}")
-        evidence = "；".join(pairs[:10]) or "；".join(n for n in list(nets)[:10])
-        findings.append(
-            _finding(
-                "A110",
-                "error",
-                "connectivity",
-                "未连接网络",
-                f"DRC 报 {len(unconnected_items)} 处未连接，涉及 {len(nets) or '多'} 个网络，板子不能直接投板",
-                evidence,
-                "0.5mm pitch QFN/USB-C 同侧焊盘间隙只有 0.25mm：0.3mm 线加两侧 0.1mm 间隙需要 0.5mm 通道，同侧第二个引脚无通道。改法：0.2mm 钻孔/0.45mm 焊盘 via-in-pad（JLC 树脂塞孔），QFN 内侧引脚改走内层（4 层），或线宽降到 0.15mm；逐条补线后重跑 DRC 直到 unconnected=0",
-            )
-        )
 
     # A111 (clearance): one finding per physical violation, with its own numbers
     # (grouping 24 clearance items would mix up their measured gaps).
@@ -1708,8 +1664,18 @@ def _build_audit(
                 )
             )
 
-    # A134 edge clearance
-    if edge["value"] is not None and edge["value"] < float(RULES["edge_clearance_mm"]):
+    # A134 edge clearance: DRC already reports every copper_edge_clearance
+    # item (A111 groups them).  Re-deriving the same fact here duplicated one
+    # violation into two findings, so only fall back to the geometric check
+    # when the DRC report does not cover edge clearance at all.
+    has_drc_edge = any(
+        str(item.get("type", "")) == "copper_edge_clearance" for item in drc_items
+    )
+    if (
+        not has_drc_edge
+        and edge["value"] is not None
+        and edge["value"] < float(RULES["edge_clearance_mm"])
+    ):
         findings.append(
             _finding(
                 "A134",
@@ -1865,6 +1831,30 @@ def _build_audit(
             )
         )
 
+    # ---- declarative rule engine ----------------------------------------
+    board_spec = None
+    raw_board = _get(ir, "board")
+    if raw_board:
+        try:
+            from .board_contract import BoardSpec
+
+            board_spec = BoardSpec.from_dict(raw_board) if isinstance(raw_board, dict) else raw_board
+        except Exception:
+            board_spec = None
+    contract = build_contract(design, libs)
+    ledger = build_ledger(facts, design, board_spec)
+    rule_report = rule_engine.evaluate(
+        rule_engine.RuleContext(
+            facts=facts,
+            design=design,
+            board_spec=board_spec,
+            drc=drc_items,
+            stats=stats,
+            params={"contract": contract, "ledger": ledger},
+        )
+    )
+    findings.extend(finding.to_dict() for finding in rule_report)
+
     # ---- strengths (only measured positives) -----------------------------
     if board.outline and board.edge_segments >= 4 and board.width > 0:
         strengths.insert(
@@ -1915,7 +1905,10 @@ def _build_audit(
         "design_pads": total_design_pads,
         "board_pads": len(pads),
         "missing_pads": missing_pads,
-        "extra_pads": extra_pads,
+        "extra_pads": genuine_extra,
+        "duplicate_pads": duplicate_pads,
+        "unused_pins": unused_pins,
+        "mechanical_pads": sum(1 for pad in pads if not str(pad.number).strip()),
         "design_components": len(info["components"]),
         "placed_components": len(comps),
         "missing_components": missing_components,
@@ -1963,6 +1956,15 @@ def _build_audit(
             "ignored_checks": ignored,
         },
         "rules": dict(RULES),
+        "rule_matrix": _rule_matrix(findings),
+        "functional": contract.to_dict(),
+        "constraints": ledger.to_dict(),
+        "facts": {
+            "components": len(facts.components),
+            "missing_pin_numbers": sum(len(v) for v in facts.missing_pin_numbers.values()),
+            "orphan_pad_numbers": sum(len(v) for v in facts.orphan_pad_numbers.values()),
+            "keepouts": len(facts.keepouts),
+        },
         "assumptions": {
             "rules": dict(RULES),
             "ipc2221": "external layer, 1oz copper, ΔT=10°C",
@@ -2134,7 +2136,7 @@ def audit_board(
     if not board.pads and not board.segments:
         return _empty_audit(design, "no pads or tracks in board file")
     items = _as_drc_items(drc)
-    return _build_audit(design, board, items, _drc_ignored_checks(drc), stats, libs)
+    return _build_audit(design, board, items, _drc_ignored_checks(drc), stats, libs, text)
 
 
 def audit(
@@ -2233,6 +2235,24 @@ def format_audit(audit: dict[str, Any], limit: int = 40) -> str:
         f"缺 {len(coverage.get('missing_pads') or [])}，"
         f"多余/未分配 {len(coverage.get('extra_pads') or [])}"
     )
+    functional = audit.get("functional") or {}
+    failed_checks = [c for c in (functional.get("checks") or []) if c.get("status") != "pass"]
+    if failed_checks:
+        lines.append("功能契约：")
+        for check in failed_checks[:8]:
+            lines.append(
+                f"- {check.get('id')} {check.get('status')}: {check.get('target')} "
+                f"{check.get('message')}（证据：{check.get('evidence')}）"
+            )
+    ledger = audit.get("constraints") or {}
+    failed_constraints = [c for c in (ledger.get("entries") or []) if c.get("status") == "fail"]
+    if failed_constraints:
+        lines.append("显式约束：")
+        for entry in failed_constraints[:8]:
+            lines.append(
+                f"- {entry.get('id')} {entry.get('target')}: "
+                f"要求 {entry.get('limit')}，实测 {entry.get('measured')}"
+            )
     power = [row for row in nets if row.get("current_estimate_a")]
     if power:
         lines.append("电源：")

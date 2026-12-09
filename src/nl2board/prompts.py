@@ -294,6 +294,32 @@ def blocks_text(limit: int = 6, prompt: str | None = None) -> str:
     return "\n".join(lines)
 
 
+# Knowledge packs are loaded on demand by the caller (``nl2board.knowledge``)
+# and injected as plain text.  The prompt only advertises which ids exist, so
+# the same system prompt stays short and the detailed PCB norms live outside it.
+KNOWLEDGE_PACK_IDS: dict[str, tuple[str, ...]] = {
+    "design": ("principles", "pcb-layout", "pcb-power", "pcb-usb", "pcb-rf", "pcb-dfm"),
+    "plan": ("principles", "pcb-layout", "pcb-dfm"),
+    "repair": ("principles", "pcb-layout", "pcb-power", "pcb-usb", "pcb-dfm"),
+    "modify": ("principles", "pcb-layout", "pcb-power", "pcb-usb", "pcb-dfm"),
+    "review": ("principles", "pcb-review", "pcb-dfm", "pcb-usb", "pcb-rf"),
+}
+
+
+def knowledge_section(stage: str, knowledge: str = "") -> str:
+    """Render the available-pack hint plus optional retrieved knowledge text."""
+    ids = KNOWLEDGE_PACK_IDS.get(stage, ())
+    section = "AVAILABLE KNOWLEDGE PACKS: " + (
+        ", ".join(ids) if ids else "(none)"
+    )
+    if knowledge and knowledge.strip():
+        section += (
+            "\n\nREFERENCE KNOWLEDGE (advisory; the hard rules and the JSON "
+            "contract above win on any conflict):\n" + knowledge.strip()
+        )
+    return "\n\n" + section
+
+
 DESIGN_SYSTEM = """You are the design engine of nl2board, a natural-language to KiCad schematic compiler.
 
 You DO NOT draw anything. You output ONE JSON object describing the circuit:
@@ -336,15 +362,12 @@ Hard rules:
    branches that the request did not ask for (for example a second LED with its
    own resistor when the user asked for one blinking LED). If the plan already
    implements a function, do not implement it again with spare parts.
-14. Do not invent numeric performance ranges or claim controls are independent
-    unless the user asked for them and the topology supports them. State
-    assumptions honestly; a bipolar NE555 output is not rail-to-rail, so do not
-    claim a 0-to-VCC output without a suitable buffer.
-15. Use the exact device the request names. If the request says ESP32-S3, STM32,
-    OLED, LM75/DS18B20/SHT31/BME280, put that component in the design with the
-    catalog lib_id that matches it. Never replace a named module with a bare
-    connector, and never leave the "brain" of the board as a placeholder: an
-    ESP32 sensor board without the ESP32 module is not a valid answer.
+14. Do not invent performance numbers or claim controls are independent unless
+    the request asks and the topology supports it; state assumptions honestly
+    (a bipolar NE555 output is not rail-to-rail without a buffer).
+15. Use the exact device the request names (ESP32-S3, STM32, OLED, LM75/DS18B20/
+    SHT31/BME280) with the matching catalog lib_id; never replace a named module
+    with a bare connector or leave the board's brain as a placeholder.
 16. Every component must carry a short functional block name in "block"
     (Chinese, e.g. 充电管理 / 稳压输出 / USB 输入 / 对外接口). Components that
     cooperate belong to the same block; schematic frames and placement use it.
@@ -377,7 +400,11 @@ Output:
 
 
 def design_messages(
-    user_prompt: str, catalog: str, blocks: str, plan_brief: str = ""
+    user_prompt: str,
+    catalog: str,
+    blocks: str,
+    plan_brief: str = "",
+    knowledge: str = "",
 ) -> list[dict]:
     system = (
         DESIGN_SYSTEM
@@ -386,6 +413,7 @@ def design_messages(
         + "\n\nOPTIONAL BLOCKS (reuse and renumber; do not copy refs blindly):\n"
         + (blocks or "(none)")
         + (("\n\n" + plan_brief) if plan_brief else "")
+        + knowledge_section("design", knowledge)
     )
     return [
         {"role": "system", "content": system},
@@ -437,10 +465,18 @@ def fact_sheet(libs: SymbolLibrary, design_dict: dict) -> str:
     return "\n".join(lines)
 
 
-def review1_messages(user_prompt: str, design_dict: dict, facts: str) -> list[dict]:
+def review1_messages(
+    user_prompt: str, design_dict: dict, facts: str, knowledge: str = ""
+) -> list[dict]:
     payload = json.dumps(design_dict, ensure_ascii=False, indent=1)
     return [
-        {"role": "system", "content": REVIEWER1_SYSTEM + "\n\nAUTHORITATIVE PIN TABLES:\n" + facts},
+        {
+            "role": "system",
+            "content": REVIEWER1_SYSTEM
+            + "\n\nAUTHORITATIVE PIN TABLES:\n"
+            + facts
+            + knowledge_section("review", knowledge),
+        },
         {
             "role": "user",
             "content": f"USER REQUEST:\n{user_prompt}\n\nDESIGN TO REVIEW:\n{payload}",
@@ -536,12 +572,11 @@ Rules:
 - The repaired design must validate again: every component has a known lib_id,
   every net pin exists, power nets are driven, and every non-power net has at
   least two pins.
-- LAYOUT INTENT (optional): you may include ir.layout to guide the deterministic
-  placer/router. Allowed blocks: {"name","order","side"}; constraints:
-  near/edge/keepout/fixed; nets: {"route_first","layer":"F.Cu|B.Cu","width_mm"}.
-  Never output component x/y coordinates or wire paths. Use at most 12 entries,
-  reference only existing refdes/nets, and keep fixed coordinates inside the
-  board. If a layout hint conflicts with an issue, fix the hint or drop it.
+- LAYOUT INTENT (optional): ir.layout guides the deterministic placer/router.
+  Blocks {"name","order","side"}; constraints near/edge/keepout/fixed; nets
+  {"route_first","layer":"F.Cu|B.Cu","width_mm"}. At most 12 entries, only
+  existing refdes/nets, no component x/y or wire paths; keep fixed coordinates
+  on the board and drop hints that conflict with an issue.
 - Output the design object itself at the TOP LEVEL. Never wrap it in an
   envelope such as {"type": "json_object"}, never return a function-call
   wrapper, and never place blocks_used or any other key outside the root
@@ -551,14 +586,22 @@ Rules:
 """
 
 
-def repair_messages(design_dict: dict, issues: list[dict], catalog: str) -> list[dict]:
+def repair_messages(
+    design_dict: dict, issues: list[dict], catalog: str, knowledge: str = ""
+) -> list[dict]:
     header = (
         f"ISSUE COUNT: {len(issues)}. Every one must be addressed.\n"
         "Group them by root cause if several entries share one wiring mistake, "
         "but do not skip any target.\n"
     )
     return [
-        {"role": "system", "content": REPAIR_SYSTEM + "\n\nCATALOG:\n" + catalog},
+        {
+            "role": "system",
+            "content": REPAIR_SYSTEM
+            + "\n\nCATALOG:\n"
+            + catalog
+            + knowledge_section("repair", knowledge),
+        },
         {
             "role": "user",
             "content": header
@@ -586,13 +629,18 @@ Output the design object itself at the TOP LEVEL, with no envelope, no
 
 
 def modify_messages(
-    design_dict: dict, instruction: str, catalog: str, blocks: str = ""
+    design_dict: dict,
+    instruction: str,
+    catalog: str,
+    blocks: str = "",
+    knowledge: str = "",
 ) -> list[dict]:
     system = (
         MODIFY_SYSTEM
         + "\n\nCATALOG (authoritative lib_id and pin names):\n"
         + catalog
         + ("\n\nOPTIONAL BLOCKS (reuse and renumber):\n" + blocks if blocks else "")
+        + knowledge_section("modify", knowledge)
     )
     return [
         {"role": "system", "content": system},

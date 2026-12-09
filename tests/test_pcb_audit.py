@@ -115,8 +115,9 @@ def test_a2_clean_board_passes_power_audit() -> None:
 def test_findings_carry_evidence_and_actionable_fix(audit_result: dict) -> None:
     findings = audit_result["findings"]
     assert findings
+    families = ("A1", "CONN-", "KEEP-", "PAD-MAP-", "BOARD-", "FUNC-", "CONSTRAINT-", "PWR-", "BUS-", "USB-", "IO-")
     for finding in findings:
-        assert finding["code"].startswith("A1")
+        assert finding["code"].startswith(families), finding["code"]
         assert finding["severity"] in ("error", "warning", "info")
         assert finding["target"]
         assert finding["evidence"], finding

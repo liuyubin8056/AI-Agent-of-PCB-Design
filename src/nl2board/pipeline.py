@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 import traceback
@@ -515,6 +516,19 @@ def _design_from_payload(payload: dict) -> Design:
     return _strip_power_symbols(Design.from_dict(payload))
 
 
+def _knowledge(stage: str, prompt: str, budget: int = 1200) -> str:
+    """Load only the knowledge packs relevant to this stage and prompt.
+
+    The packs are advisory prose; a missing or broken pack must never stop a run.
+    """
+    try:
+        from .knowledge import select
+
+        return select(stage, prompt=prompt, budget_tokens=budget).text
+    except Exception:
+        return ""
+
+
 def _repair(
     client: LLMClient,
     catalog: str,
@@ -535,6 +549,104 @@ def _repair(
         return None
 
 
+def _contract_diagnostics(design: Design, libs: SymbolLibrary) -> list[Diagnostic]:
+    """Turn functional-contract failures into design diagnostics.
+
+    These are behavioural checks (feedback divider, enable polarity, bus
+    pull-ups, CC resistors, decoupling), not geometry, so they must block the
+    design before a PCB is ever built.
+    """
+    from .functional import build_contract
+
+    try:
+        contract = build_contract(design, libs)
+    except Exception as exc:  # never let an optional check kill a run
+        return [
+            Diagnostic(
+                "FUNC-000",
+                "warning",
+                "design",
+                f"functional contract unavailable: {exc}",
+                source="functional",
+            )
+        ]
+    out: list[Diagnostic] = []
+    for check in contract.checks:
+        if check.status not in ("fail", "warning"):
+            continue
+        out.append(
+            Diagnostic(
+                check.id,
+                "error" if check.status == "fail" else "warning",
+                check.target,
+                check.message,
+                hint=check.evidence,
+                source="functional",
+            )
+        )
+    return out
+
+
+def _name_diagnostics(design: Design, libs: SymbolLibrary) -> list[Diagnostic]:
+    """Surface symbol/net naming problems while the schematic can still change."""
+    from .names import check_names
+
+    try:
+        issues = check_names(design, libs)
+    except Exception as exc:  # optional check, never kill a run
+        return [
+            Diagnostic(
+                "NAME-000",
+                "warning",
+                "design",
+                f"name check unavailable: {exc}",
+                source="names",
+            )
+        ]
+    return [
+        Diagnostic(
+            issue.code,
+            issue.severity,
+            issue.target,
+            issue.message,
+            hint=issue.evidence,
+            source="names",
+        )
+        for issue in issues
+    ]
+
+
+def _record_behavior(
+    store: RunStore, design: Design, libs: SymbolLibrary
+) -> "BehaviorReport | None":
+    """Run the built-in DC operating-point check and persist its artifacts."""
+    from .behavior import simulate
+
+    try:
+        report = simulate(design, libs)
+    except Exception as exc:
+        _log(f"  behaviour simulation unavailable: {exc}")
+        return None
+    store.save_json("07_behavior.json", report.to_dict())
+    if report.spice:
+        store.save_text("07_behavior.cir", report.spice)
+    return report
+
+
+def _behavior_diagnostics(report: "BehaviorReport") -> list[Diagnostic]:
+    return [
+        Diagnostic(
+            check.id,
+            check.severity if check.severity in {"error", "warning"} else "error",
+            check.target,
+            check.message,
+            hint=check.evidence,
+            source="simulation",
+        )
+        for check in report.failed
+    ]
+
+
 def generate_design(
     client: LLMClient,
     libs: SymbolLibrary,
@@ -545,11 +657,13 @@ def generate_design(
     mode: str = "block",
     plan_brief: str = "",
 ) -> tuple[Design, list[Diagnostic], dict]:
+    knowledge = _knowledge("design", prompt)
     messages = design_messages(
         prompt,
         catalog,
         blocks_text(prompt=prompt) if mode == "block" else "",
         plan_brief,
+        knowledge,
     )
     design: Design | None = None
     diagnostics: list[Diagnostic] = []
@@ -586,9 +700,13 @@ def generate_design(
                 "hint": "return the exact JSON shape from the contract",
             }
             _log(f"  attempt {attempt}: schema error: {exc}")
-            messages = repair_messages(payload if isinstance(payload, dict) else {}, [issue], catalog)
+            messages = repair_messages(
+                payload if isinstance(payload, dict) else {}, [issue], catalog, knowledge
+            )
             continue
         diagnostics = validate(design, libs)
+        diagnostics.extend(_contract_diagnostics(design, libs))
+        diagnostics.extend(_name_diagnostics(design, libs))
         bad = errors_of(diagnostics)
         missing = missing_named_parts(prompt, design.ir.components)
         if missing and attempt < max_repairs:
@@ -601,13 +719,26 @@ def generate_design(
                 + " but the design has no such component",
                 "hint": "add the named device from the catalog and wire it to power, ground and its bus",
             }
-            messages = repair_messages(design.to_dict(), [issue], catalog)
+            messages = repair_messages(design.to_dict(), [issue], catalog, knowledge)
             continue
         if not bad:
+            report = _record_behavior(store, design, libs)
+            if report is not None:
+                behavior_bad = _behavior_diagnostics(report)
+                if behavior_bad:
+                    diagnostics.extend(behavior_bad)
+                    _log(f"  attempt {attempt}: {len(behavior_bad)} behaviour error(s)")
+                    messages = repair_messages(
+                        design.to_dict(),
+                        [d.to_dict() for d in behavior_bad],
+                        catalog,
+                        knowledge,
+                    )
+                    continue
             return design, diagnostics, payload
         _log(f"  attempt {attempt}: {len(bad)} validation error(s)")
         messages = repair_messages(
-            design.to_dict(), [d.to_dict() for d in diagnostics], catalog
+            design.to_dict(), [d.to_dict() for d in diagnostics], catalog, knowledge
         )
     if design is None:
         raise PipelineError(
@@ -809,6 +940,13 @@ def run(prompt: str, options: Options | None = None) -> dict:
             plan_review = _soften_plan_review(plan_review)
             store.save_json("01_plan_review.json", plan_review.to_dict())
         plan_brief = plan.brief()
+
+    from .design_brief import build_brief
+
+    brief = build_brief(model_prompt)
+    store.save_json("00_design_brief.json", brief.to_dict())
+    if brief.text():
+        plan_brief = "\n\n".join(part for part in (plan_brief, brief.text()) if part)
 
     design, diagnostics, payload = (
         apply_change(
@@ -1261,6 +1399,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
     pcb_result = None
     pcb_audit: dict | None = None
     pcb_review = None
+    pcb_schematic_change = False
     pcb_blocked = bool(options.pcb and not schematic_clean)
     pcb_blocked_reason = (
         f"视觉审查仍有 {len(visual_blockers)} 个 error，按流程不进入 PCB 绘制"
@@ -1269,6 +1408,37 @@ def run(prompt: str, options: Options | None = None) -> dict:
         if pcb_blocked
         else None
     )
+    if options.pcb and not pcb_blocked:
+        #: Functional contract, DC behaviour and name hygiene are cheaper to
+        #: fix on the schematic than after copper exists.  This gate is the
+        #: "catch it before the PCB" half of the rebuild policy.
+        try:
+            from .pcb_rebuild import pre_pcb_gate
+
+            gate = pre_pcb_gate(design, libs)
+            store.save_json("09_pre_pcb_gate.json", gate.to_dict())
+            if not gate.ok:
+                pcb_blocked = True
+                pcb_blocked_reason = (
+                    "功能契约/行为仿真/命名检查未通过，按流程不进入 PCB；"
+                    "请先在原理图阶段修正"
+                )
+                _event(
+                    "gate",
+                    "PCB 已阻断（原理图级问题）",
+                    reason=pcb_blocked_reason,
+                    violations=[
+                        f"{e.get('code')} {e.get('target')}: {e.get('message')}"
+                        for e in gate.errors[:8]
+                    ],
+                )
+                _log(
+                    f"[4c/6] PCB 已阻断：{len(gate.errors)} 个原理图级问题，"
+                    "先修原理图再重跑"
+                )
+        except Exception as exc:  # noqa: BLE001 - gate is advisory, not fatal
+            _log(f"[4c/6] pre-PCB gate skipped: {exc}")
+
     if pcb_blocked:
         _log("[4c/6] PCB 绘制已阻断：原理图未通过校验，先返工原理图")
         _event(
@@ -1282,13 +1452,15 @@ def run(prompt: str, options: Options | None = None) -> dict:
         _event("stage", "PCB 布局布线", step=4, total=6)
         try:
             from .pcb import build_pcb
-            from .pinmap import expand as _expand_pins, physical as _physical_pins
+            from .pinmap import expand as _expand_pins
 
-            #: The schematic authorises hidden stacked pads (USB-C lists one
-            #: VBUS pin but exposes four).  The netlist keeps every alias, but
-            #: the board has one copper pad per coordinate, so routing and audit
-            #: both use the physical view.
-            board_design = _physical_pins(_expand_pins(design, libs).expanded, libs)
+            #: Keep every alias pad in the board view.  A symbol may stack
+            #: several *distinct* footprint pads on one drawing coordinate
+            #: (MSOP-8 OUT = 1/2/3); collapsing them to a canonical pin would
+            #: leave pads 2/3 floating.  ``pcb._net_pads`` already expands a
+            #: symbol pin name to every pad number and de-duplicates, so the
+            #: physical view is only needed by netlist comparison, not here.
+            board_design = _expand_pins(design, libs).expanded
             pcb_dir = store.path("pcb")
             pcb_dir.mkdir(parents=True, exist_ok=True)
             pcb_result = build_pcb(board_design, libs, pcb_dir)
@@ -1365,10 +1537,114 @@ def run(prompt: str, options: Options | None = None) -> dict:
                         drc=drc,
                     )
                     store.save_json("11_pcb_review.json", pcb_review)
+                    try:
+                        from .review_policy import design_repair_issues
+
+                        feedback_issues = list((pcb_review or {}).get("issues") or [])
+                        store.save_json(
+                            "11_pcb_feedback.json",
+                            {
+                                "blocking": bool((pcb_review or {}).get("blocking")),
+                                "design_repair": design_repair_issues(feedback_issues),
+                                "layout_repair": [
+                                    issue
+                                    for issue in feedback_issues
+                                    if str(issue.get("failure_mode") or "")
+                                    in {"unrouted", "dfm", "unmet_constraint"}
+                                ],
+                            },
+                        )
+                    except Exception as exc:  # noqa: BLE001 - feedback is advisory
+                        _log(f"      PCB feedback classification failed: {exc}")
                     _log(
                         f"      PCB 评审 verdict={(pcb_review or {}).get('verdict')} "
                         f"issues={len((pcb_review or {}).get('issues') or [])}"
                     )
+                    try:
+                        from .pcb_rebuild import decide_rebuild
+
+                        rebuild = decide_rebuild(pcb_review, pcb_audit, drc)
+                        store.save_json("12_pcb_rebuild.json", rebuild.to_dict())
+                        if rebuild.action == "schematic_change":
+                            pcb_schematic_change = True
+                            _log(
+                                "      PCB 审查要求修改原理图：已停止自动改图，"
+                                "保留原理图/PCB 一致性"
+                            )
+                            _event(
+                                "warning",
+                                "PCB 审查要求修改原理图",
+                                message=rebuild.message,
+                                issues=[
+                                    f"{i.get('code')} {i.get('message')}"
+                                    for i in rebuild.design_issues[:8]
+                                ],
+                            )
+                        elif rebuild.action == "relayout" and pcb_result:
+                            old_order = os.environ.get("NL2BOARD_ROUTE_ORDER")
+                            os.environ["NL2BOARD_ROUTE_ORDER"] = rebuild.retry_order
+                            try:
+                                candidate = build_pcb(
+                                    board_design, libs, pcb_dir / "retry"
+                                )
+                            finally:
+                                if old_order is None:
+                                    os.environ.pop("NL2BOARD_ROUTE_ORDER", None)
+                                else:
+                                    os.environ["NL2BOARD_ROUTE_ORDER"] = old_order
+                            new_drc = candidate.get("drc") or {}
+                            old_score = int(drc.get("errors") or 0) * 10 + int(
+                                drc.get("unconnected") or 0
+                            )
+                            new_score = int(new_drc.get("errors") or 0) * 10 + int(
+                                new_drc.get("unconnected") or 0
+                            )
+                            store.save_json("12_pcb_retry.json", candidate)
+                            if new_score < old_score:
+                                pcb_result = candidate
+                                drc = new_drc
+                                board_file = Path(str(candidate.get("board") or ""))
+                                if board_file.is_file():
+                                    shutil.copyfile(
+                                        board_file, store.path("pcb.kicad_pcb")
+                                    )
+                                    pcb_result["board_workspace"] = str(
+                                        store.path("pcb.kicad_pcb")
+                                    )
+                                for key, name in (
+                                    ("preview", "pcb.png"),
+                                    ("preview3d", "pcb3d.png"),
+                                ):
+                                    src = Path(str(candidate.get(key) or ""))
+                                    if src.is_file():
+                                        shutil.copyfile(src, store.path(name))
+                                pcb_audit = _audit_board(
+                                    candidate, board_design, libs, pcb_dir / "retry"
+                                )
+                                store.save_json("10_pcb.json", candidate)
+                                store.save_json("11_pcb_audit.json", pcb_audit)
+                                _event(
+                                    "tool",
+                                    "PCB 自动重建",
+                                    tool="nl2board.pcb",
+                                    summary=(
+                                        f"网序 {rebuild.retry_order}："
+                                        f"{old_score} -> {new_score}（越小越好）"
+                                    ),
+                                    errors=new_drc.get("errors"),
+                                    unconnected=new_drc.get("unconnected"),
+                                )
+                                _log(
+                                    "      PCB 自动重建已采用更优布局："
+                                    f"{old_score} -> {new_score}"
+                                )
+                            else:
+                                _log(
+                                    "      PCB 自动重建未优于原板，保留原板："
+                                    f"{old_score} <= {new_score}"
+                                )
+                    except Exception as exc:  # noqa: BLE001 - rebuild is best effort
+                        _log(f"      PCB rebuild decision failed: {exc}")
                 except Exception as exc:  # noqa: BLE001
                     _log(f"      PCB review failed: {exc}")
         except Exception as exc:  # PCB stage must never kill the schematic run
@@ -1410,10 +1686,13 @@ def run(prompt: str, options: Options | None = None) -> dict:
     deterministic_failed = bool(validation_errors or erc_errors or verify_errors or geom_errors)
     gated_analyzer = bool(options.strict_analyzer and analyzer_errors)
     pcb_review_failed = bool(
-        pcb_review
-        and (
-            pcb_review.get("blocking")
-            or str(pcb_review.get("verdict") or "").lower() == "fail"
+        pcb_schematic_change
+        or (
+            pcb_review
+            and (
+                pcb_review.get("blocking")
+                or str(pcb_review.get("verdict") or "").lower() == "fail"
+            )
         )
     )
     pcb_hidden = bool(pcb_result and (pcb_dirty or pcb_review_failed))
@@ -1462,6 +1741,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         "pcb_dirty": pcb_dirty,
         "pcb_hidden": pcb_hidden,
         "pcb_review_blocking": pcb_review_failed,
+        "pcb_schematic_change_required": pcb_schematic_change,
         "pcb_drc_errors": (pcb_result or {}).get("drc", {}).get("errors") if pcb_result else None,
         "reason": (
             pcb_blocked_reason

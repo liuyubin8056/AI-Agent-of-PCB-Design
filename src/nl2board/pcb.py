@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .board_contract import BoardSpec
+from .dru import write_dru
 from .config import PROJECT_ROOT, find_kicad_cli, find_kicad_libs
 from .footprints import choose_footprint
 from .kicadlib import SymbolLibrary
@@ -94,12 +96,32 @@ def footprint_for(
     return None
 
 
+def _pin_numbers(info, pin_name: str, unit: int) -> list[str]:
+    """All pad numbers carrying *pin_name* on one unit.
+
+    KiCad symbols may stack several physical pins under one name (a regulator's
+    OUT is often pins 1/2/3).  ``SymbolInfo.pin`` deliberately returns the first
+    match for token resolution, but a net token names the *pin*, so every
+    stacked pad must join that net or the package is left half-connected.
+    """
+    want = pin_name.strip().strip("~{}").upper()
+    numbers: list[str] = []
+    for pin in info.pins_of(unit):
+        name = (pin.name or "").strip().strip("~{}").upper()
+        if name and name == want:
+            numbers.append(str(pin.number))
+    if not numbers:
+        numbers.append(str(info.pin(pin_name, unit).number))
+    return list(dict.fromkeys(numbers))
+
+
 def _net_pads(design: Design, libs: SymbolLibrary) -> list[dict]:
     """Translate ``REF:PINNAME`` tokens into ``REF:PINNUMBER`` pads.
 
     Multi-unit packages share one footprint, so a pin token may be a plain pad
     number ("U1:3") or a symbol pin name ("U1:CLK") that belongs to one unit.
-    Both forms resolve to the same physical pad.
+    Both forms resolve to the same physical pad; a name shared by stacked pins
+    resolves to every one of those pads.
     """
     units: dict[str, list] = {}
     for comp in design.ir.components:
@@ -115,14 +137,19 @@ def _net_pads(design: Design, libs: SymbolLibrary) -> list[dict]:
             if pin_name.isdigit():
                 pads.append(f"{ref}:{pin_name}")
                 continue
+            resolved = False
             for comp in units.get(ref, []):
                 try:
                     info = libs.resolve(comp.lib_id)
-                    pin = info.pin(pin_name, comp.unit)
+                    numbers = _pin_numbers(info, pin_name, comp.unit)
                 except Exception:
                     continue
-                pads.append(f"{ref}:{pin.number}")
+                pads.extend(f"{ref}:{number}" for number in numbers)
+                resolved = True
                 break
+            if not resolved:
+                continue
+        pads = list(dict.fromkeys(pads))
         if len(pads) >= 2:
             nets.append({"name": net.name, "pads": pads})
     return nets
@@ -212,6 +239,7 @@ def make_plan(design: Design, libs: SymbolLibrary) -> tuple[dict, list[str]]:
     layout = design.ir.layout.to_dict()
     if layout:
         plan["layout"] = layout
+    plan["board"] = BoardSpec.from_design(design).to_dict()
     return plan, skipped
 
 
@@ -287,6 +315,8 @@ def _write_project_rules(board_path: Path) -> None:
                     "min_annular_width": 0.1,
                     "min_hole_clearance": 0.15,
                     "copper_edge_clearance": 0.3,
+                    "min_copper_edge_clearance": 0.3,
+                    "solder_mask_min_width": 0.1,
                 }
             }
         },
@@ -367,6 +397,7 @@ def build_pcb(
     result["intent_failures"] = list(result["stats"].get("intent_failures") or [])
 
     _write_project_rules(board_path)
+    write_dru(board_path, BoardSpec.from_dict(plan.get("board") or {}))
     drc_json = workdir / "pcb_drc.json"
     drc_payload: dict = {}
     repairs: list[dict] = []

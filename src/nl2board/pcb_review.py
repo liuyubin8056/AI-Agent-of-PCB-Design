@@ -23,86 +23,63 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from .review_policy import apply_evidence_policy
 from typing import Any
 
 from .llm import LLMError, image_message, repair_json_text
+from .knowledge import select as select_knowledge
 from .pcb_audit import format_audit
 
-REVIEW_SYSTEM = '''你是一位有 15 年经验的资深 PCB 评审工程师，负责对自动生成的 KiCad 板做第三方评审，标准参照量产板厂的 DFM/DRC、IPC-2221 与硬件设计规范。评审结论会直接决定板子能否投产，必须像第三方分析报告一样逐项给证据，不能泛泛而谈。
+REVIEW_SYSTEM = '''你是一位有 15 年经验的资深 PCB 评审工程师，对自动生成的 KiCad 板做第三方评审，标准参照量产板厂 DFM/DRC、IPC-2221 与硬件设计规范。结论直接决定板子能否投产，必须逐项给证据。
 
 【证据规则（最重要）】
-1. 唯一可信来源：确定性 audit（pcb_audit 的 board/metrics/nets/components/findings/coverage）、DRC、设计 IR（spec/BOM/网络/引脚/约束）；板图只用于确认丝印、极性、布局等肉眼可见事实。
-2. 每条 issue 必须能落到具体对象：ref、pad 编号、net 名、坐标、线宽、孔径、间距、数量、封装名或参数值。evidence 必须摘录 audit/DRC/BOM 中的原始数字或网络/引脚，例如「U1 pad 12 (VBUS) 不在 nets[].pads，connected_pads=0/3」。
-3. 禁止编造 audit 中不存在的数字，禁止用「可能/建议检查/需确认」代替证据。没有证据的判断不要写成 issue；确实要提示，只能 P2，并在 evidence 里写明「假设/待确认」。
-4. 同一问题只写一条，合并同一根因的多个焊盘/网络；不要为凑数拆条。若问题来自 audit finding，code 直接用 audit 的 A10x/A11x/A12x 编号，target 保持一致，便于与确定性结论去重。
+1. 唯一可信来源：确定性 audit（board/metrics/nets/components/findings/coverage）、DRC、设计 IR；板图只确认丝印、极性、布局等肉眼可见事实。
+2. 每条 issue 落到具体对象：ref、pad、net、坐标、线宽、孔径、间距、数量、封装或参数值。evidence 摘录 audit/DRC/BOM 原始数字，例如「U1 pad 12 (VBUS) 不在 nets[].pads，connected_pads=0/3」。
+3. 不编造 audit 中不存在的数字，不用「可能/建议检查/需确认」代替证据。无证据的判断不写 issue；确需提示只写 P2，并在 evidence 注明「假设/待确认」。
+4. 同一根因合并一条；引用 audit finding 时 code 直接用 A10x/A11x/A12x，target 保持一致。
+5. 线宽/载流/间距/去耦/DFM/RF/USB 的查表口径见 REFERENCE KNOWLEDGE；knowledge 与 audit 冲突时以 audit 为准。
 
-【优先级（priority）与 severity 必须严格对应】
-- P0（阻断）：板子不可投产或核心功能不成立。例：主芯片/关键器件缺失；A101 缺件；A103 孤岛；A110 未布通；A111 短路/间距违规；A120 电源线宽不足；电源链任一段断开；需求要求的主芯片被替换且关键功能（如 I2C 充电控制）缺失。severity=error，blocking=true。
-- P1（重要）：功能可成立但可靠性、可制造性或需求一致性有明确缺陷。例：去耦电容离电源脚过远；TS/TMR/ILIM/ISET 取值与目标电流/温度不符；I2C/STAT/PG 未按需求处理；丝印/极性/测试点缺失；连接器个别 pad 未接。severity=warning。
-- P2（改进）：不影响功能与投产的优化项。例：丝印可读性、铺铜美观、多余过孔、文档缺失。severity=info。
-- 有 P0 时 verdict 必须 fail；只有 P1 时 verdict=warning；全部通过且 checklist 无 fail 才 pass。
+【优先级与 severity 必须对应】
+- P0：板子不可投产或核心功能不成立（主芯片缺失/被替换且关键功能丢失、A101 缺件、A103 孤岛、A110 未布通、A111 短路/间距、A120 电源线宽不足）。severity=error，blocking=true。
+- P1：功能可成立但可靠性、可制造性或需求一致性有明确缺陷（去耦过远、配置电阻取值不符、状态脚未处理、丝印/极性/测试点缺失）。severity=warning。
+- P2：不影响功能与投产的优化项（丝印可读性、铺铜美观、多余过孔）。severity=info。
+- 有 P0 时 verdict=fail；仅 P1 时 verdict=warning；全部通过且 checklist 无 fail 才 pass。
 
-【评审流程：先 checklist，后 issues】
-第一步：需求一致性核对。把「原始设计需求」与 spec/BOM/网络逐条对照：主芯片型号、封装、关键功能（I2C、STAT、充电电流、电源路径）、连接器类型/引脚数。若需求与实现不一致（如需求 BQ24295 + I2C，实际 BQ24075RGT 且无 I2C 控制），必须单列 issue，写清「需求要求 X，实际 Y，导致 Z」，按影响定 P0/P1；即使 spec.constraints 已说明替代原因，也要评价替代后是否满足原始需求。
-第二步：输出 checklist，逐项给 status（pass/fail/na）和 evidence。必须覆盖以下 12 项（name 用固定名称）：
-1. 主芯片/关键器件与需求一致性
-2. BOM/封装/焊盘匹配
-3. 连接器逐 pad 网络
-4. 电源链逐段（VBUS→充电器→SYS→LDO→3V3→BAT）
-5. 充电参数与配置网络（TS/TMR/ILIM/ISET/EN/CE/STAT/PG）
-6. I2C/状态/中断引脚处理
-7. 去耦电容与电源脚距离
-8. 电源/大电流走线宽度与过孔
-9. 铺铜/接地/回流路径
-10. 板框/安装孔/丝印/极性
-11. DRC/短路/间距/孔径环宽
-12. 可制造性与测试点
-- pass/fail 必须有 evidence；na 必须说明为什么不适用。checklist 的 fail 必须对应至少一条 issue；不能 checklist 全 pass 却给出 P0/P1 issue。
-第三步：输出 issues，按 P0→P2 排序，最多 16 条。每条字段：
-- code：P101 起编号，或直接引用 audit 的 A10x/A11x/A12x；
-- priority：P0/P1/P2；
-- severity：error/warning/info，必须与 priority 对应；
-- category：connectivity/power/drc/dfm/placement/thermal/emc/documentation；
-- target：具体 ref 或 net（可带 pad，如 U1 pad 12 / VBUS）；
-- message：问题本身；
-- evidence：实测证据（数字、网络、引脚、坐标、封装、参数值）；
-- impact：对功能/可靠性/可制造性的具体影响；
-- fix：可执行修复，包含目标值（如「VBUS 主干线宽从 0.25mm 提到 ≥0.78mm，或改用 2 层 1oz 铺铜+6 个 0.3mm 过孔」）。
+【流程】
+- 需求核对：把原始需求与 spec/BOM/网络逐条对照（主芯片型号/封装、关键功能、连接器类型与引脚数）；不一致必须单列 issue：「需求要求 X，实际 Y，导致 Z」。
+- checklist 固定 12 项，逐项 id（1..12）、status（pass/fail/na）+ evidence：1 主芯片/关键器件与需求一致性；2 BOM/封装/焊盘匹配；3 连接器逐 pad 网络；4 电源链逐段；5 充电参数与配置网络；6 I2C/状态/中断引脚；7 去耦电容与电源脚距离；8 电源/大电流走线与过孔；9 铺铜/接地/回流；10 板框/安装孔/丝印/极性；11 DRC/短路/间距/孔径环宽；12 可制造性与测试点。
+- pass/fail 必须有 evidence；na 说明原因；checklist 的 fail 必须对应至少一条 issue（issue 带 checklist_id），不能全 pass 却给 P0/P1。
+- issues 按 P0→P2 排序，最多 16 条。字段：code（P101 起或 audit A10x）、priority、severity、category（connectivity/power/drc/dfm/placement/thermal/emc/documentation）、target、message、evidence、impact、fix（含目标值）。
 
-【必须重点核对的内容】
-- 主芯片是否存在、型号/封装是否与需求一致，是否被替换后丢失关键功能；
-- 每条 net 的 pins 是否都能在板上找到 pad，是否存在只连 1 个 pad 的孤岛/配置网络；
-- 连接器 J1/J2 每个 pad 的 net 名与方向（VBUS/GND/D+/D-/SYS/BAT/按键/指示灯），是否有悬空；
-- 电源链逐段：VBUS→充电器输入→SYS→LDO 输入→3V3→BAT，逐段检查 net、线宽、过孔、铺铜和回流；不能只说「电源链正常」；
-- BOM 的 value/lib_id/footprint 是否匹配：封装焊盘数与 pin 数、极性、间距、hand-solder 可行性；
-- 去耦电容到 IC 电源脚的距离（用 audit components[].decoupling 的数字，没有数字就说明无法确认并给 na/P2，不要猜）；
-- 电源/大电流走线宽度、过孔数量、铺铜连接；引用 audit 的 min_width_mm/recommended_width_mm/current_estimate_a；
-- 板框、安装孔、丝印、极性标记、连接器方向；
-- TS/TMR/ILIM/ISET/EN/CE/STAT/PG 的取值/接法是否与目标充电电流、温度保护、终止方式一致；引用 BOM 值和 net；
-- I2C（SDA/SCL）、STAT/PG/INT 等状态脚是否按需求上拉/接 LED/接 MCU/留测试点，是否有孤岛；
-- DRC 的每条 error/warning：clearance、short、unconnected、hole、annular ring 等。
-
-【数值与结论口径】
-- 电源线宽以 audit 的 recommended_width_mm 与 min_width_mm 为准；audit 没给推荐值时才用 IPC-2221，并写出假设（1oz、10°C 温升）。
-- DRC/audit 已判定 error 的，不得降级为 P1/P2；必须 P0。
-- score 为 0-100 的总体可投产评分：90-100 仅 P2；75-89 有 P1；40-74 有可修复 P0；0-39 方案/主芯片级错误。score 必须与 checklist/issues 自洽。
-- blocking 表示「不修复就不能投产」：存在 P0 或 verdict=fail 时必须 true。
+【结论口径】
+- audit 已判 error 的不得降级为 P1/P2。score 0-100：90-100 仅 P2；75-89 有 P1；40-74 有可修复 P0；0-39 方案/主芯片级错误。score 与 checklist/issues 自洽；有 P0 或 verdict=fail 时 blocking=true。
 
 【输出】
-只输出一个 JSON 对象，不要 Markdown 代码围栏，不要前后解释。JSON 结构：
-{
-  "verdict": "pass|fail|warning",
-  "score": 0,
-  "blocking": false,
-  "summary": "2-4 句：板框/层数、布通与电源链结论、最严重 1-2 个问题及数字",
-  "checklist": [
-    {"name": "主芯片/关键器件与需求一致性", "status": "pass|fail|na", "evidence": "..."}
-  ],
-  "issues": [
-    {"code": "P101", "priority": "P0", "severity": "error", "category": "power", "target": "VBUS", "message": "...", "evidence": "...", "impact": "...", "fix": "..."}
-  ]
-}
+只输出一个 JSON 对象，不要 Markdown 围栏，不要前后解释。结构：
+{"verdict": "pass|fail|warning", "score": 0, "blocking": false,
+ "summary": "2-4 句：板框/层数、布通与电源链结论、最严重 1-2 个问题及数字",
+ "checklist": [{"id": 1, "name": "...", "status": "pass|fail|na", "evidence": "..."}],
+ "issues": [{"code": "P101", "priority": "P0", "severity": "error", "category": "power", "target": "VBUS", "checklist_id": 4, "message": "...", "evidence": "...", "impact": "...", "fix": "..."}]}
 '''
+
+REVIEW_KNOWLEDGE_IDS = (
+    "principles",
+    "pcb-review",
+    "pcb-dfm",
+    "pcb-usb",
+    "pcb-rf",
+)
+
+
+def _knowledge_for(prompt: str, knowledge: str | None) -> str:
+    """Load review knowledge on demand; ``""`` disables, a string overrides."""
+    if knowledge is not None:
+        return knowledge
+    try:
+        return select_knowledge("review", prompt=prompt, budget_tokens=1200).text
+    except Exception:  # pragma: no cover - knowledge must never break a review
+        return ""
 
 _FAIL_CODES = frozenset({"A101", "A103", "A110", "A111", "A120"})
 _PRIORITIES = ("P0", "P1", "P2")
@@ -148,6 +125,7 @@ def _issue(
     fix: str,
     impact: str = "",
     priority: str = "",
+    checklist_id: int | None = None,
 ) -> dict[str, str]:
     priority = priority.strip().upper()
     if priority not in _PRIORITIES:
@@ -162,17 +140,18 @@ def _issue(
         "fix": fix,
         "impact": impact.strip(),
         "priority": priority,
+        "checklist_id": checklist_id,
     }
 
 
 def deterministic_issues(audit: dict[str, Any] | None) -> list[dict[str, str]]:
     """Issues the audit already proved; used to overrule a lenient model.
 
-    Error findings become P0 blockers.  Warning findings on the same codes (for
-    example an A120 power trace that is narrow but not below the hard limit) are
-    surfaced as P1 so they are never silently dropped.  The old ``_FAIL_CODES``
-    overrule mechanism is kept and now also covers A101/A103, which are just as
-    fatal as an unrouted net.
+    Any ``error`` finding is a proven blocker, whatever its rule id: facts are
+    the authority, not a hard-coded list of legacy check names.  Warnings only
+    overrule the model on the legacy hard-fail codes (for example an A120 power
+    trace that is narrow but not below the hard limit), so advisory geometry
+    warnings do not drown the review.
     """
     issues: list[dict[str, str]] = []
     for finding in (audit or {}).get("findings", []) or []:
@@ -180,7 +159,11 @@ def deterministic_issues(audit: dict[str, Any] | None) -> list[dict[str, str]]:
             continue
         code = str(finding.get("code", ""))
         severity = str(finding.get("severity", "")).lower()
-        if code not in _FAIL_CODES or severity not in ("error", "warning"):
+        if severity == "error":
+            pass
+        elif severity == "warning" and code in _FAIL_CODES:
+            pass
+        else:
             continue
         priority = "P0" if severity == "error" else "P1"
         issues.append(
@@ -344,17 +327,63 @@ def _parse_checklist(payload: Any) -> list[dict[str, str]]:
         name = str(item.get("name") or item.get("item") or "").strip()
         if not name:
             continue
+        try:
+            item_id = int(item.get("id"))
+        except (TypeError, ValueError):
+            item_id = None
         status = _CHECKLIST_STATUS.get(
             str(item.get("status") or "").strip().lower(), "na"
         )
         checklist.append(
             {
+                "id": item_id,
                 "name": name[:200],
                 "status": status,
                 "evidence": str(item.get("evidence") or "").strip()[:800],
             }
         )
     return checklist
+
+
+_CHECKLIST_IDS = frozenset(range(1, 13))
+
+
+def _enforce_checklist(
+    checklist: list[dict[str, Any]], issues: list[dict[str, str]]
+) -> None:
+    """A checklist that can be skipped is not a review.
+
+    The old prompt asked for 12 items but nothing verified that they arrived.
+    Missing ids, pass/fail without evidence, or a fail with no matching issue
+    all make the review invalid (P0) instead of silently passing.
+    """
+
+    problems: list[str] = []
+    by_id = {item.get("id"): item for item in checklist if item.get("id")}
+    missing = sorted(_CHECKLIST_IDS - set(by_id))
+    if missing:
+        problems.append("缺少 checklist 项 " + ",".join(str(i) for i in missing))
+    for item_id, item in sorted(by_id.items()):
+        if item["status"] in ("pass", "fail") and not item["evidence"]:
+            problems.append(f"checklist {item_id} 为 {item['status']} 但无 evidence")
+        if item["status"] == "fail" and not any(
+            issue.get("checklist_id") == item_id for issue in issues
+        ):
+            problems.append(f"checklist {item_id} fail 但没有对应 issue")
+    if not problems:
+        return
+    issues.append(
+        _issue(
+            "P100",
+            "error",
+            "documentation",
+            "review-checklist",
+            "审查清单不完整或不可追溯，审查结论无效",
+            "；".join(problems[:8]),
+            "按 1..12 补齐 12 项；pass/fail 必须带 audit/DRC/网络/引脚证据；fail 必须对应 issue 的 checklist_id；无法判断的项写 na 并说明原因。",
+            priority="P0",
+        )
+    )
 
 
 def _parse_issues(payload: Any) -> list[dict[str, str]]:
@@ -372,6 +401,10 @@ def _parse_issues(payload: Any) -> list[dict[str, str]]:
         if category not in _CATEGORIES:
             category = "drc"
         evidence = str(item.get("evidence") or "").strip()
+        try:
+            checklist_id = int(item.get("checklist_id"))
+        except (TypeError, ValueError):
+            checklist_id = None
 
         explicit = str(item.get("priority") or "").strip().upper()
         if explicit in _PRIORITIES:
@@ -397,6 +430,7 @@ def _parse_issues(payload: Any) -> list[dict[str, str]]:
                 str(item.get("fix") or "").strip(),
                 impact=str(item.get("impact") or "").strip(),
                 priority=priority,
+                checklist_id=checklist_id,
             )
         )
     return [issue for issue in issues if issue["message"]]
@@ -425,6 +459,9 @@ def _normalise_full(payload: Any, audit: dict[str, Any] | None) -> dict[str, Any
     if not isinstance(payload, dict):
         raise ValueError("review payload is not an object")
     issues = _parse_issues(payload)
+    checklist = _parse_checklist(payload)
+    if not payload.get("offline") and isinstance(payload.get("checklist"), list) and payload["checklist"]:
+        _enforce_checklist(checklist, issues)
     forced = deterministic_issues(audit)
     by_key = {(issue["code"], issue["target"]): issue for issue in issues}
     for issue in forced:
@@ -447,6 +484,8 @@ def _normalise_full(payload: Any, audit: dict[str, Any] | None) -> dict[str, Any
         current["impact"] = current["impact"] or issue["impact"]
         current["fix"] = current["fix"] or issue["fix"]
 
+    issues = apply_evidence_policy(issues)
+
     verdict = str(payload.get("verdict", "")).lower()
     if verdict not in ("pass", "fail", "warning"):
         verdict = "warning"
@@ -463,7 +502,9 @@ def _normalise_full(payload: Any, audit: dict[str, Any] | None) -> dict[str, Any
     blocking = verdict == "fail" or has_p0 or has_forced_blocker
     explicit_blocking = payload.get("blocking")
     if isinstance(explicit_blocking, bool):
-        blocking = blocking or explicit_blocking
+        # A model cannot block on prose alone: an explicit block still needs a
+        # supported P0 to survive the evidence policy above.
+        blocking = blocking or (explicit_blocking and has_p0)
 
     score = _score_value(payload.get("score"))
     if score is None:
@@ -476,7 +517,7 @@ def _normalise_full(payload: Any, audit: dict[str, Any] | None) -> dict[str, Any
         "verdict": verdict,
         "summary": summary,
         "issues": issues,
-        "checklist": _parse_checklist(payload),
+        "checklist": checklist,
         "score": score,
         "blocking": blocking,
     }
@@ -509,6 +550,7 @@ def review_pcb(
     audit: dict[str, Any] | None,
     png_path: Path | None,
     drc: dict[str, Any] | None,
+    knowledge: str | None = None,
 ) -> dict[str, Any]:
     """Run one independent PCB review.
 
@@ -544,7 +586,18 @@ def review_pcb(
         }
 
     text = _user_text(user_prompt, design_dict, audit, drc, has_image)
-    messages: list[dict[str, Any]] = [{"role": "system", "content": REVIEW_SYSTEM}]
+    refs = _knowledge_for(user_prompt, knowledge)
+    system = (
+        REVIEW_SYSTEM
+        + "\n\nAVAILABLE KNOWLEDGE PACKS: "
+        + ", ".join(REVIEW_KNOWLEDGE_IDS)
+    )
+    if refs:
+        system += (
+            "\n\nREFERENCE KNOWLEDGE (advisory; audit/DRC numbers always win):\n"
+            + refs.strip()
+        )
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     if has_image:
         messages.append(image_message(png, text))
     else:

@@ -83,6 +83,27 @@ def _first_env(*names: str) -> str | None:
     return None
 
 
+def functional_advisory() -> bool:
+    """Opt-in downgrade for heuristic checks on non-linear/complex topologies.
+
+    Strict by default: a functional failure blocks.  Set
+    ``NL2BOARD_FUNCTIONAL_ADVISORY=1`` (or ``NL2BOARD_FUNCTIONAL_MODE=advisory``)
+    to turn those failures into warnings for switching supplies, diode/transistor
+    clamps, op-amp/comparator circuits and similar topologies where the internal
+    DC model is only an approximation.  DRC/keepout/short checks stay strict.
+    """
+    value = _setting("NL2BOARD_FUNCTIONAL_ADVISORY", "NL2BOARD_FUNCTIONAL_MODE")
+    return bool(value) and value.strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+        "advisory",
+        "warn",
+        "warning",
+    }
+
+
 def find_kicad_cli() -> Path | None:
     """Locate kicad-cli without insisting it is on PATH."""
     env = _setting("KICAD_CLI")

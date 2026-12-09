@@ -29,7 +29,10 @@ OVERRIDES: tuple[tuple[str, str, str], ...] = (
     ("Device:D", "Diode_SMD", "D_SOD-123"),
     ("Device:Q_NPN", "Package_TO_SOT_SMD", "SOT-23"),
     ("Device:Q_PNP", "Package_TO_SOT_SMD", "SOT-23"),
-    ("Connector:USB_C_Receptacle", "Connector_USB", "USB_C_Receptacle_HRO_TYPE-C-31-M-12"),
+    # The generic symbol is the full-featured 24-pin part (A1..B12); the common
+    # HRO 31-M-12 is a 16-pin USB2.0-only receptacle and would leave 12 pins
+    # without pads.  Keep symbol and footprint feature sets equal.
+    ("Connector:USB_C_Receptacle", "Connector_USB", "USB_C_Receptacle_Amphenol_12401548E4-2A"),
     ("Battery_Management:BQ24", "Package_DFN_QFN", "QFN-16-1EP_3x3mm_P0.5mm_EP1.45x1.45mm"),
     ("Battery_Management:BQ25", "Package_DFN_QFN", "QFN-16-1EP_3x3mm_P0.5mm_EP1.45x1.45mm"),
     ("Regulator_Linear:AP21", "Package_TO_SOT_SMD", "SOT-23-5"),

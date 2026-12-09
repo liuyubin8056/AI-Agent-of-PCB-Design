@@ -4,8 +4,9 @@
 
 The plan is produced by ``nl2board.pcb`` and carries only intent (which
 footprint, which pads belong to which net, which functional group), while this
-script does the geometry: it loads the real library footprints, lays the groups
-out in rows, sizes the board outline, routes every net with an orthogonal
+script does the geometry: it loads the real library footprints, legalises the
+placement against the board contract (net adjacency, keep-outs, edge intent),
+sizes the board outline, drops mounting holes and fiducials, routes every net with an orthogonal
 A* on two copper layers (vias where it changes layer) and reports statistics as
 JSON on stdout.
 
@@ -23,6 +24,19 @@ import sys
 from pathlib import Path
 
 import pcbnew
+
+_SRC_DIR = Path(__file__).resolve().parents[2] / "src"
+if str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from nl2board.board_contract import BoardSpec  # noqa: E402
+from nl2board.constraints import (  # noqa: E402
+    PlacementItem,
+    board_outline,
+    fiducials,
+    legalize,
+    mounting_holes,
+)
 
 
 LAYERS = {0: pcbnew.F_Cu, 1: pcbnew.B_Cu}
@@ -48,6 +62,20 @@ def _point_seg_dist(
     return ((p[0] - (a[0] + t * dx)) ** 2 + (p[1] - (a[1] + t * dy)) ** 2) ** 0.5
 
 
+def _expand_rect(
+    box: tuple[float, float, float, float], margin: float
+) -> tuple[float, float, float, float]:
+    """Grow a ``(x0, y0, x1, y1)`` box by ``margin`` on every side."""
+    return (box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin)
+
+
+def _rects_overlap(
+    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
+) -> bool:
+    """True when two ``(x0, y0, x1, y1)`` boxes share interior area."""
+    return a[0] < b[2] - 1e-6 and a[2] > b[0] + 1e-6 and a[1] < b[3] - 1e-6 and a[3] > b[1] + 1e-6
+
+
 def _seg_dist(
     a: tuple[float, float],
     b: tuple[float, float],
@@ -69,6 +97,23 @@ def _seg_dist(
 
     o1, o2 = orient(a, b, c), orient(a, b, d)
     o3, o4 = orient(c, d, a), orient(c, d, b)
+    # Disjoint bounding boxes cannot intersect.  Checking this first is not just
+    # an optimisation: the orientation test below reports collinear-but-disjoint
+    # segments (a vertical stub beside a pad edge) as touching, which poisoned
+    # every escape score along a fine-pitch pad row.
+    eps = 1e-9
+    if (
+        max(a[0], b[0]) < min(c[0], d[0]) - eps
+        or min(a[0], b[0]) > max(c[0], d[0]) + eps
+        or max(a[1], b[1]) < min(c[1], d[1]) - eps
+        or min(a[1], b[1]) > max(c[1], d[1]) + eps
+    ):
+        return min(
+            point_seg(a, c, d),
+            point_seg(b, c, d),
+            point_seg(c, a, b),
+            point_seg(d, a, b),
+        )
     if o1 * o2 <= 0.0 and o3 * o4 <= 0.0:
         return 0.0
     return min(
@@ -83,6 +128,10 @@ def _seg_rect_dist(
     a: tuple[float, float], b: tuple[float, float], rect: tuple[float, float, float, float]
 ) -> float:
     left, top, right, bottom = rect
+    if (left <= a[0] <= right and top <= a[1] <= bottom) or (
+        left <= b[0] <= right and top <= b[1] <= bottom
+    ):
+        return 0.0
     if (
         min(a[0], b[0]) <= right
         and max(a[0], b[0]) >= left
@@ -169,6 +218,20 @@ class GridRouter:
                 for iy in range(max(0, j1), min(self.ny, j2 + 1)):
                     self.blocked[layer].discard((ix, iy))
 
+    def component_size(self, cell: tuple[int, int], layer: int, cap: int = 20000) -> int:
+        """Free-cell count reachable from ``cell`` (diagnostics only)."""
+        seen = {cell}
+        stack = [cell]
+        while stack and len(seen) < cap:
+            ix, iy = stack.pop()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (ix + dx, iy + dy)
+                if not self.inside(*nxt) or nxt in seen or nxt in self.blocked[layer]:
+                    continue
+                seen.add(nxt)
+                stack.append(nxt)
+        return len(seen)
+
     def find(
         self,
         start: tuple[float, float],
@@ -209,6 +272,8 @@ class GridRouter:
                         for px, py, pl, _ in path]
             seen += 1
             if seen > limit:
+                if os.environ.get("NL2BOARD_DEBUG"):
+                    print(f"[grid] limit {limit} start={(sx,sy,start_layer)} end={(ex,ey,end_layer)}", flush=True)
                 return None
             for index, (dx, dy) in enumerate(moves):
                 nx, ny = ix + dx, iy + dy
@@ -236,6 +301,8 @@ class GridRouter:
                 best[nstate] = ncost
                 parent[nstate] = state
                 heapq.heappush(heap, (ncost + heuristic(ix, iy), ncost, nstate))
+        if os.environ.get("NL2BOARD_DEBUG"):
+            print(f"[grid] exhausted seen={seen} start={(sx,sy,start_layer)} end={(ex,ey,end_layer)}", flush=True)
         return None
 
     @staticmethod
@@ -276,12 +343,19 @@ class Board:
             for name, width in (plan.get("power_widths") or {}).items()
         }
         self.layout = plan.get("layout") or {}
+        # Board-level contract.  Plans written before P1 have no "board" key,
+        # so the builder keeps working with the documented defaults.
+        self.spec = BoardSpec.from_dict(plan.get("board"))
         self.net_hints = {
             str(h.get("name")): h
             for h in (self.layout.get("nets") or {}).values()
             if isinstance(h, dict) and h.get("name")
         }
         self.intent_failures: list[str] = []
+        #: (x, y, radius) of NPTH mounting holes -- copper must clear these on
+        #: every layer, unlike a numbered pad which is only an obstacle on its
+        #: own copper layer.
+        self.mechanical_holes: list[tuple[float, float, float]] = []
         # Fine-pitch parts (USB-C at 0.5 mm, QFN at 0.5 mm) have a 0.25 mm
         # mask web; the stock 0.25 mm minimum web reports every adjacent pad
         # pair as a solder-mask bridge even though the part is manufacturable.
@@ -304,6 +378,13 @@ class Board:
         self.vias: list[tuple[float, float, str]] = []
         self.via_net = ""
         self.grid_router: GridRouter | None = None
+        self.placement: dict[str, tuple[float, float, int]] = {}
+        self.mechanical: dict[str, tuple[float, float, float, float]] = {}
+        #: Legs the router could not complete.  Reported in stats and audited as
+        #: CONN-003 instead of being silently treated as connected.
+        self.unrouted: list[dict] = []
+        self.fp_keepouts: list[tuple[float, float, float, float]] = []
+        self._fixed_refs: set[str] = set()
         # Keep the copper-to-copper rule the router actually uses in the
         # board itself, so DRC and routing cannot drift apart.
         try:
@@ -401,6 +482,18 @@ class Board:
         )
 
     def place(self) -> None:
+        """Legalise the placement and derive the board frame from the contract.
+
+        Intents come from ``plan["layout"]["constraints"]`` (fixed / edge /
+        keepout / near); the contract comes from ``plan["board"]``.  The
+        legalizer is deterministic, so the same plan always yields the same
+        board.
+        """
+        if not self.footprints:
+            width = float(self.spec.width_mm or 50.0)
+            height = float(self.spec.height_mm or 50.0)
+            self.content = (0.0, 0.0, width, height)
+            return
         groups = self.plan.get("groups") or [
             {"name": "main", "refs": list(self.footprints)}
         ]
@@ -411,73 +504,468 @@ class Board:
         }
         if order:
             groups = sorted(groups, key=lambda g: order.get(str(g.get("name")), 999))
-        cursor_y = self.origin[1]
-        max_x = self.origin[0]
-        max_y = self.origin[1]
-        margin, gap_x, gap_y = 8.0, 7.0, 9.0
+        group_of: dict[str, str] = {}
         for group in groups:
-            refs = [r for r in group.get("refs", []) if r in self.footprints]
-            if not refs:
+            for ref in group.get("refs", []):
+                if ref in self.footprints:
+                    group_of.setdefault(ref, str(group.get("name") or ""))
+        sizes = self._probe_sizes()
+        fixed, edge, near, keepouts = self._parse_intents(group_of)
+        # Fix the pack frame to a plausible board size; mounting holes and
+        # fiducials are placed afterwards and nudge away from the bodies.
+        pack_spec = self._pack_spec(sizes)
+        items = [
+            PlacementItem(
+                ref=ref,
+                w=sizes[ref][0],
+                h=sizes[ref][1],
+                group=group_of.get(ref, ""),
+                fixed=fixed.get(ref),
+                edge=edge.get(ref, ""),
+            )
+            for ref in self.footprints
+        ]
+        positions = legalize(
+            items,
+            pack_spec,
+            self._net_adjacency(),
+            keepouts,
+            near_pairs=near,
+            warnings=self.intent_failures,
+        )
+        if not positions:
+            print("[place] legalize produced no placement", flush=True)
+            return
+        self._apply_legal_positions(positions)
+        geometry = self._geometry_from_positions(positions, sizes)
+        outline = self._placement_outline(geometry, pack_spec)
+        self._snap_edge_items(geometry, outline, edge)
+        for ref, side in edge.items():
+            geo = geometry.get(ref)
+            if geo is None:
                 continue
-            row_x = self.origin[0]
-            row_h = 0.0
-            row_max_y = cursor_y
-            max_width = float(self.plan.get("row_width", 75.0))
-            for ref in refs:
-                fp = self.footprints[ref]
-                fp.SetPosition(pcbnew.VECTOR2I(_mm(row_x), _mm(cursor_y)))
-                fp.SetOrientationDegrees(0)
-                left, top, right, bottom = self._bbox(fp)
-                width = right - left
-                height = bottom - top
-                # shift so the bbox starts at the cursor
-                fp.SetPosition(
-                    pcbnew.VECTOR2I(
-                        fp.GetPosition().x - _mm(left - row_x),
-                        fp.GetPosition().y - _mm(top - cursor_y),
-                    )
+            left, top = geo[0] - geo[2] / 2.0, geo[1] - geo[3] / 2.0
+            right, bottom = geo[0] + geo[2] / 2.0, geo[1] + geo[3] / 2.0
+            gaps = {
+                "left": left - outline["x0"],
+                "right": outline["x1"] - right,
+                "top": top - outline["y0"],
+                "bottom": outline["y1"] - bottom,
+            }
+            if gaps.get(side, 0.0) > self.spec.connector_edge_mm + 1e-6:
+                self.intent_failures.append(
+                    f"{ref} is {gaps.get(side, 0.0):.1f} mm from the {side} edge"
                 )
-                if row_x + width - self.origin[0] > max_width and row_x > self.origin[0]:
-                    cursor_y += row_h + gap_y
-                    row_x = self.origin[0]
-                    row_h = 0.0
-                    fp.SetPosition(pcbnew.VECTOR2I(_mm(row_x), _mm(cursor_y)))
-                    left, top, right, bottom = self._bbox(fp)
-                    fp.SetPosition(
-                        pcbnew.VECTOR2I(
-                            fp.GetPosition().x - _mm(left - row_x),
-                            fp.GetPosition().y - _mm(top - cursor_y),
+        self.content = (
+            float(outline["x0"]),
+            float(outline["y0"]),
+            float(outline["x1"]),
+            float(outline["y1"]),
+        )
+        self._place_mechanical(outline)
+        self._collect_fp_keepouts()
+        self._collect_pads()
+        self.placement = {
+            ref: (round(geo[0], 2), round(geo[1], 2), geo[4])
+            for ref, geo in geometry.items()
+        }
+        print(
+            "[place] {} parts on {:.0f}x{:.0f} mm".format(
+                len(positions),
+                self.content[2] - self.content[0],
+                self.content[3] - self.content[1],
+            ),
+            flush=True,
+        )
+
+    def _geometry_from_positions(
+        self,
+        positions: dict[str, tuple[float, float, int]],
+        sizes: dict[str, tuple[float, float]],
+    ) -> dict[str, list[float]]:
+        """Board-space body boxes from legalizer centres, rotating sizes."""
+        geometry: dict[str, list[float]] = {}
+        for ref, (cx, cy, rot) in positions.items():
+            w, h = sizes.get(ref, (0.0, 0.0))
+            if int(rot) % 180 == 90:
+                w, h = h, w
+            geometry[ref] = [float(cx), float(cy), float(w), float(h), int(rot)]
+        return geometry
+
+    def _snap_edge_items(
+        self, geometry: dict[str, list[float]], outline: dict, edge: dict[str, str]
+    ) -> bool:
+        """Pull connector bodies flush to the board edge when the move is free."""
+        snapped = False
+        for ref, side in edge.items():
+            fp = self.footprints.get(ref)
+            geo = geometry.get(ref)
+            if fp is None or geo is None:
+                continue
+            cx, cy, w, h = geo[0], geo[1], geo[2], geo[3]
+            # Use the pad-inclusive footprint bbox: a USB-C receptacle's pads
+            # stick out past its body, so snapping the body to the edge leaves
+            # the pads 0.2-0.3 mm inside and DRC still flags them.
+            bb = fp.GetBoundingBox(False, False)
+            box = (
+                _to_mm(bb.GetLeft()),
+                _to_mm(bb.GetTop()),
+                _to_mm(bb.GetRight()),
+                _to_mm(bb.GetBottom()),
+            )
+            cx = (box[0] + box[2]) / 2.0
+            cy = (box[1] + box[3]) / 2.0
+            w = box[2] - box[0]
+            h = box[3] - box[1]
+            pad = 0.2
+            dx = dy = 0.0
+            if side == "left":
+                dx = (outline["x0"] + pad) - box[0]
+            elif side == "right":
+                dx = (outline["x1"] - pad) - box[2]
+            elif side == "top":
+                dy = (outline["y0"] + pad) - box[1]
+            elif side == "bottom":
+                dy = (outline["y1"] - pad) - box[3]
+            if abs(dx) < 0.01 and abs(dy) < 0.01:
+                continue
+            moved = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+            clash = False
+            for name, other in geometry.items():
+                if name == ref:
+                    continue
+                other_box = (
+                    other[0] - other[2] / 2.0,
+                    other[1] - other[3] / 2.0,
+                    other[0] + other[2] / 2.0,
+                    other[1] + other[3] / 2.0,
+                )
+                if _rects_overlap(moved, other_box):
+                    clash = True
+                    break
+            if clash:
+                self.intent_failures.append(f"{ref} could not snap to the {side} edge")
+                continue
+            position = fp.GetPosition()
+            fp.SetPosition(pcbnew.VECTOR2I(position.x + _mm(dx), position.y + _mm(dy)))
+            geo[0], geo[1] = cx + dx, cy + dy
+            snapped = True
+        return snapped
+
+    def _pack_spec(self, sizes: dict[str, tuple[float, float]]) -> BoardSpec:
+        """Board spec for packing: fixed provisional frame."""
+        data = self.spec.to_dict()
+        frame = self._provisional_frame(sizes)
+        data["width_mm"] = frame["width_mm"]
+        data["height_mm"] = frame["height_mm"]
+        return BoardSpec.from_dict(data)
+
+    def _provisional_frame(self, sizes: dict[str, tuple[float, float]]) -> dict:
+        """Rough frame used to reserve mounting-hole corners before packing.
+
+        The exact outline is derived later from the placed bodies; this frame
+        only has to be a plausible board, so the corner reservations land where
+        the final corners will be.
+        """
+        if self.spec.width_mm > 0 and self.spec.height_mm > 0:
+            width = float(self.spec.width_mm)
+            height = float(self.spec.height_mm)
+        else:
+            total = sum(w * h for w, h in sizes.values())
+            target = max(total * 3.2, 1400.0)
+            if self.spec.max_area_mm2 > 0:
+                target = min(target, self.spec.max_area_mm2 * 0.95)
+            width = math.sqrt(max(target * 1.35, 1.0))
+            height = max(target / max(width, 1.0), 1.0)
+            widest = max((w for w, _ in sizes.values()), default=10.0)
+            tallest = max((h for _, h in sizes.values()), default=10.0)
+            width = max(width, widest + 8.0)
+            height = max(height, tallest + 8.0)
+        width = float(math.ceil(width))
+        height = float(math.ceil(height))
+        return {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": width,
+            "y1": height,
+            "width_mm": width,
+            "height_mm": height,
+            "area_mm2": width * height,
+        }
+
+    def _probe_sizes(self) -> dict[str, tuple[float, float]]:
+        """Axis-aligned body size of every footprint at rotation 0."""
+        sizes: dict[str, tuple[float, float]] = {}
+        for ref, fp in self.footprints.items():
+            fp.SetOrientationDegrees(0)
+            fp.SetPosition(pcbnew.VECTOR2I(0, 0))
+            left, top, right, bottom = self._bbox(fp)
+            sizes[ref] = (max(right - left, 0.1), max(bottom - top, 0.1))
+        return sizes
+
+    def _anchor_offset(self, ref: str, rot: int) -> tuple[float, float]:
+        """Bounding-box centre minus footprint anchor at ``rot`` degrees."""
+        fp = self.footprints[ref]
+        fp.SetOrientationDegrees(rot)
+        fp.SetPosition(pcbnew.VECTOR2I(0, 0))
+        left, top, right, bottom = self._bbox(fp)
+        return ((left + right) / 2.0, (top + bottom) / 2.0)
+
+    def _parse_intents(
+        self, group_of: dict[str, str]
+    ) -> tuple[
+        dict[str, tuple[float, float, int]],
+        dict[str, str],
+        list[tuple[str, str, float]],
+        list[tuple[float, float, float, float]],
+    ]:
+        """Read the layout intent hints and derive connector edge intent.
+
+        ``fixed`` hints are footprint anchors, so they are converted to the
+        bounding-box centres that :func:`legalize` pins.  Connectors that no
+        hint names are attached to a side deterministically.
+        """
+        fixed: dict[str, tuple[float, float, int]] = {}
+        edge: dict[str, str] = {}
+        near: list[tuple[str, str, float]] = []
+        keepouts: list[tuple[float, float, float, float]] = []
+        sides = ("left", "bottom", "right", "top")
+        edge_index = 0
+        for hint in self.layout.get("constraints") or []:
+            if not isinstance(hint, dict):
+                continue
+            kind = str(hint.get("type", "")).lower()
+            ref = str(hint.get("ref") or "")
+            if kind == "fixed" and ref in self.footprints:
+                try:
+                    x, y = float(hint["x"]), float(hint["y"])
+                    rot = int(hint.get("rot") or 0)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                ox, oy = self._anchor_offset(ref, rot)
+                fixed[ref] = (x - ox, y - oy, rot)
+                self._fixed_refs.add(ref)
+            elif kind == "edge" and ref in self.footprints:
+                side = str(hint.get("side") or "").lower()
+                edge[ref] = side if side in sides else "left"
+            elif kind == "keepout":
+                try:
+                    keepouts.append(
+                        (
+                            float(hint["x"]),
+                            float(hint["y"]),
+                            float(hint["x"]) + float(hint["w"]),
+                            float(hint["y"]) + float(hint["h"]),
                         )
                     )
-                    width = right - left
-                    height = bottom - top
-                row_x += width + gap_x
-                row_h = max(row_h, height)
-                max_x = max(max_x, row_x)
-                max_y = max(max_y, row_max_y)
-                row_max_y = max(row_max_y, cursor_y + height)
-                left2, top2, right2, bottom2 = self._bbox(fp)
-                max_y = max(max_y, bottom2)
-            cursor_y = row_max_y + gap_y
-        self._apply_placement_intent()
-        self._collect_pads()
-        xs, ys, xe, ye = [], [], [], []
-        for fp in self.footprints.values():
+                except (KeyError, TypeError, ValueError):
+                    continue
+            elif kind == "near":
+                a = str(hint.get("a") or "")
+                b = str(hint.get("b") or "")
+                if a in self.footprints and b in self.footprints:
+                    try:
+                        near.append((a, b, float(hint.get("max_mm") or 5.0)))
+                    except (TypeError, ValueError):
+                        near.append((a, b, 5.0))
+        for ref in sorted(self.footprints):
+            if ref in edge or ref in fixed:
+                continue
+            upper = ref.upper()
+            group = group_of.get(ref, "").lower()
+            if upper.startswith(("J", "P", "CN", "USB", "ANT")) or any(
+                token in group for token in ("conn", "io", "usb", "antenna", "port")
+            ):
+                edge[ref] = sides[edge_index % len(sides)]
+                edge_index += 1
+        return fixed, edge, near, keepouts
+
+    def _net_adjacency(self) -> dict[str, list[str]]:
+        """Refs that share a net, so connected parts cluster together."""
+        adjacency: dict[str, list[str]] = {ref: [] for ref in self.footprints}
+        for net in self.plan.get("nets", []):
+            members: list[str] = []
+            for token in net.get("pads", []):
+                ref = str(token).split(":", 1)[0]
+                if ref in self.footprints and ref not in members:
+                    members.append(ref)
+            for ref in members:
+                bucket = adjacency[ref]
+                bucket.extend(other for other in members if other != ref and other not in bucket)
+        return adjacency
+
+    def _apply_legal_positions(
+        self, positions: dict[str, tuple[float, float, int]]
+    ) -> None:
+        """Move each footprint so its bounding-box centre hits the legalizer."""
+        for ref, (cx, cy, rot) in positions.items():
+            fp = self.footprints.get(ref)
+            if fp is None:
+                continue
+            fp.SetOrientationDegrees(int(rot) % 360)
             left, top, right, bottom = self._bbox(fp)
-            xs.append(left)
-            ys.append(top)
-            xe.append(right)
-            ye.append(bottom)
-        if xs:
-            self.content = (min(xs) - margin, min(ys) - margin,
-                            max(xe) + margin, max(ye) + margin)
-        else:
-            self.content = (
-                self.origin[0] - margin,
-                self.origin[1] - margin,
-                max_x + margin,
-                max_y + margin,
+            cur_x = (left + right) / 2.0
+            cur_y = (top + bottom) / 2.0
+            pos = fp.GetPosition()
+            fp.SetPosition(
+                pcbnew.VECTOR2I(
+                    pos.x + _mm(cx - cur_x),
+                    pos.y + _mm(cy - cur_y),
+                )
             )
+
+    def _placement_outline(
+        self, geometry: dict[str, list[float]], spec: BoardSpec
+    ) -> dict:
+        """Frame the placed bodies tightly (fixed frame sizes are ignored here)."""
+        data = spec.to_dict()
+        data["width_mm"] = 0.0
+        data["height_mm"] = 0.0
+        natural = BoardSpec.from_dict(data)
+        positions = {ref: (geo[0], geo[1]) for ref, geo in geometry.items()}
+        sizes = {ref: (geo[2], geo[3]) for ref, geo in geometry.items()}
+        outline = board_outline(positions, sizes, natural, locked=self._fixed_refs)
+        packed = outline.get("positions")
+        if isinstance(packed, dict):
+            for ref, value in packed.items():
+                geo = geometry.get(ref)
+                fp = self.footprints.get(ref)
+                if geo is None or fp is None:
+                    continue
+                cx, cy = float(value[0]), float(value[1])
+                position = fp.GetPosition()
+                fp.SetPosition(
+                    pcbnew.VECTOR2I(
+                        position.x + _mm(cx - geo[0]),
+                        position.y + _mm(cy - geo[1]),
+                    )
+                )
+                geo[0], geo[1] = cx, cy
+            outline = board_outline(
+                {ref: (geo[0], geo[1]) for ref, geo in geometry.items()},
+                {ref: (geo[2], geo[3]) for ref, geo in geometry.items()},
+                natural,
+                locked=self._fixed_refs,
+            )
+        if outline["area_mm2"] > self.spec.max_area_mm2 + 1e-6:
+            self.intent_failures.append(
+                "board area {:.0f} mm^2 exceeds the {:.0f} mm^2 limit after "
+                "compression".format(outline["area_mm2"], self.spec.max_area_mm2)
+            )
+        return outline
+
+    def _place_mechanical(self, outline: dict) -> None:
+        """Load the mounting holes and fiducials into the board frame."""
+        component_boxes = [self._bbox(fp) for fp in self.footprints.values()]
+        boxes = [_expand_rect(box, 2.2) for box in component_boxes]
+        root = Path(self.plan["footprint_dir"])
+        d = float(self.spec.mounting_hole_mm)
+        hole_names = [f"MountingHole_{d:g}mm_M3", f"MountingHole_{d:g}mm"]
+        hole_radius = float(self.spec.mounting_hole_mm) / 2.0 + 3.1
+        holes = mounting_holes(self.spec, outline, boxes)
+        hole_drill_radius = float(self.spec.mounting_hole_mm) / 2.0
+        self.mechanical_holes = [
+            (float(hole["x"]), float(hole["y"]), hole_drill_radius) for hole in holes
+        ]
+        hole_boxes = [
+            _expand_rect(
+                (hole["x"] - hole_radius, hole["y"] - hole_radius,
+                 hole["x"] + hole_radius, hole["y"] + hole_radius),
+                0.5,
+            )
+            for hole in holes
+        ]
+        d = float(self.spec.fiducial_mm)
+        fid_names = [f"Fiducial_{d:g}mm_Mask2mm", f"Fiducial_{d:g}mm"]
+        marks = fiducials(
+            self.spec,
+            outline,
+            [_expand_rect(box, 1.2) for box in component_boxes] + hole_boxes,
+        )
+        for entries, lib, names in (
+            (holes, "MountingHole", hole_names),
+            (marks, "Fiducial", fid_names),
+        ):
+            directory = root / f"{lib}.pretty"
+            for entry in entries:
+                name = next(
+                    (n for n in names if (directory / f"{n}.kicad_mod").exists()),
+                    "",
+                )
+                fp = pcbnew.FootprintLoad(str(directory), name) if name else None
+                if fp is None:
+                    self.intent_failures.append(f"mechanical footprint missing: {lib}:{names[0]}")
+                    continue
+                fp.SetReference(entry["ref"])
+                fp.SetValue(entry["ref"])
+                fp.SetPosition(pcbnew.VECTOR2I(_mm(entry["x"]), _mm(entry["y"])))
+                box = self._bbox(fp)
+                dx = dy = 0.0
+                if box[0] < outline["x0"] + 0.2:
+                    dx = outline["x0"] + 0.2 - box[0]
+                elif box[2] > outline["x1"] - 0.2:
+                    dx = outline["x1"] - 0.2 - box[2]
+                if box[1] < outline["y0"] + 0.2:
+                    dy = outline["y0"] + 0.2 - box[1]
+                elif box[3] > outline["y1"] - 0.2:
+                    dy = outline["y1"] - 0.2 - box[3]
+                if dx or dy:
+                    position = fp.GetPosition()
+                    fp.SetPosition(
+                        pcbnew.VECTOR2I(
+                            position.x + _mm(dx), position.y + _mm(dy)
+                        )
+                    )
+                    box = self._bbox(fp)
+                if lib == "MountingHole" and any(
+                    _rects_overlap(box, component) for component in component_boxes
+                ):
+                    self.intent_failures.append(
+                        f"{entry['ref']} skipped: overlaps a component"
+                    )
+                    continue
+                if any(_rects_overlap(box, other) for other in self.mechanical.values()):
+                    self.intent_failures.append(
+                        f"{entry['ref']} skipped: overlaps another mechanical part"
+                    )
+                    continue
+                self.board.Add(fp)
+                self.footprints[entry["ref"]] = fp
+                self.mechanical[entry["ref"]] = box
+
+    def _collect_fp_keepouts(self) -> None:
+        """Board-space boxes of rule areas owned by footprints.
+
+        Antenna and connector footprints carry ``zone ... keepout`` polygons.
+        KiCad returns their outlines already in board coordinates once the
+        footprint sits in the board, so they can be blocked verbatim.
+        """
+        self.fp_keepouts = []
+        for fp in self.footprints.values():
+            try:
+                zones = list(fp.Zones())
+            except Exception:
+                continue
+            for zone in zones:
+                try:
+                    if not zone.GetIsRuleArea():
+                        continue
+                    poly = zone.Outline()
+                    for index in range(poly.OutlineCount()):
+                        chain = poly.Outline(index)
+                        points = [
+                            (_to_mm(chain.CPoint(k).x), _to_mm(chain.CPoint(k).y))
+                            for k in range(chain.PointCount())
+                        ]
+                        if not points:
+                            continue
+                        xs = [point[0] for point in points]
+                        ys = [point[1] for point in points]
+                        self.fp_keepouts.append(
+                            (min(xs), min(ys), max(xs), max(ys))
+                        )
+                except Exception:
+                    continue
 
     def _snapshot_positions(self) -> dict:
         return {
@@ -909,7 +1397,10 @@ class Board:
     def _build_grid(self) -> GridRouter:
         self._collect_pads()
         x1, y1, x2, y2 = self.content
-        grid = GridRouter((x1 - 1.0, y1 - 1.0, x2 + 1.0, y2 + 1.0))
+        # Keep the routing grid inside the copper-to-edge clearance so tracks
+        # cannot leave the board outline at the rounded corners.
+        inset = max(float(self.spec.edge_clearance_mm), 0.3) + 0.15
+        grid = GridRouter((x1 + inset, y1 + inset, x2 - inset, y2 - inset))
         self.grid_router = grid
         for c in self.layout.get("constraints") or []:
             if isinstance(c, dict) and str(c.get("type", "")).lower() == "keepout":
@@ -921,6 +1412,10 @@ class Board:
                     )
                 except (KeyError, TypeError, ValueError):
                     pass
+        # Rule areas owned by footprints (antenna/connector keep-outs) are hard
+        # obstacles too; their outlines are already in board coordinates.
+        for left, top, right, bottom in self.fp_keepouts:
+            grid.block_box((left, top, right, bottom), (0, 1))
         # Pads keep every track at (clearance + half of the widest track) away.
         expand = self.CLR + 0.15
         for pad in self.pads:
@@ -929,7 +1424,29 @@ class Board:
             grid.block_box(
                 (left - expand, top - expand, right + expand, bottom + expand), layers
             )
-        grid.via_ok = lambda x, y: self._via_legal(x, y) and all((max(p["rect"][0] - x, 0.0, x - p["rect"][2]) ** 2 + max(p["rect"][1] - y, 0.0, y - p["rect"][3]) ** 2) ** 0.5 >= 1.2 for p in self.pads if p["net"] != self.via_net and p["drill"] == 0)
+        # Mounting holes are NPTH: they remove copper on both layers.  Numbered
+        # pads are blocked per layer; a bare pad-without-number heuristic would
+        # also block fiducials (F.Cu only) and cut the board in half.
+        for hx, hy, hr in self.mechanical_holes:
+            grid.block_box((hx - hr - self.CLR, hy - hr - self.CLR,
+                            hx + hr + self.CLR, hy + hr + self.CLR), (0, 1))
+        # Vias are checked once per lattice point and geometry version; the
+        # legality scan walks every pad/track, so doing it for each A* relax
+        # made the 24-part board take minutes.  The cache is keyed by the
+        # active net and the current track/via count, so it is invalidated
+        # automatically whenever copper is added.
+        via_cache: dict[tuple, bool] = {}
+
+        def _via_ok(x: float, y: float) -> bool:
+            key = (self.via_net, round(x, 3), round(y, 3),
+                   len(self.tracks), len(self.vias))
+            hit = via_cache.get(key)
+            if hit is None:
+                hit = self._via_legal(x, y)
+                via_cache[key] = hit
+            return hit
+
+        grid.via_ok = _via_ok
         return grid
 
     STUB_CLR = 0.09
@@ -975,6 +1492,15 @@ class Board:
             return None
         fpos = fp.GetPosition()
         ox, oy = _to_mm(fpos.x), _to_mm(fpos.y)
+        # The footprint origin is often a mechanical corner (for modules with an
+        # antenna keep-out it can sit far outside the pad field), so the vector
+        # from the origin to a pad is not an outward direction.  Use the centre
+        # of the pad field instead: every pad on a package edge then points
+        # away from the package, which is what an escape stub needs.
+        centres = [pad["center"] for pad in self.pads if pad["ref"] == ref]
+        if centres:
+            ox = sum(c[0] for c in centres) / len(centres)
+            oy = sum(c[1] for c in centres) / len(centres)
         dx, dy = x - ox, y - oy
         length = (dx * dx + dy * dy) ** 0.5 or 1.0
         out = (dx / length, dy / length)
@@ -997,7 +1523,11 @@ class Board:
                 if gap < 0.0:
                     continue
                 align = ux * out[0] + uy * out[1]
-                key = (gap, align)
+                inside = (
+                    self.content[0] + 0.4 <= ex <= self.content[2] - 0.4
+                    and self.content[1] + 0.4 <= ey <= self.content[3] - 0.4
+                )
+                key = (1 if inside else 0, gap, align)
                 if key > best_key:
                     best_key = key
                     best = (ex, ey)
@@ -1021,6 +1551,16 @@ class Board:
             for oy in range(-12, 13):
                 cx, cy = ix + ox, iy + oy
                 if (cx, cy) in grid.blocked[layer] or not grid.inside(cx, cy):
+                    continue
+                # A free cell in a one-cell pocket is useless: A* exhausts after
+                # one expansion.  Require at least two free orthogonal
+                # neighbours so the search can actually leave the pad field.
+                free_neighbours = sum(
+                    1
+                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1))
+                    if grid.inside(nx, ny) and (nx, ny) not in grid.blocked[layer]
+                )
+                if free_neighbours < 2:
                     continue
                 gx, gy = grid.point(cx, cy)
                 dist = ((gx - point[0]) ** 2 + (gy - point[1]) ** 2) ** 0.5
@@ -1084,6 +1624,9 @@ class Board:
             need = need_pad
             if pad["drill"]:
                 need = max(need, pad["drill"] / 2 + 0.15 + 0.27)
+            else:
+                # Keep vias clear of SMD pads as well as their own copper.
+                need = max(need, 1.2)
             left, top, right, bottom = pad["rect"]
             ddx = max(left - x, 0.0, x - right)
             ddy = max(top - y, 0.0, y - bottom)
@@ -1295,19 +1838,33 @@ class Board:
 
         a = self._escape(start, name)
         b = self._escape(end, name)
+        stub_width = min(self._width(name), 0.3)
+        p0, p1 = (start[0], start[1]), (end[0], end[1])
+        # Adjacent pads on the same net (stacked connector pins, a bypass
+        # capacitor across a pin pair) are best joined directly.  Doing this
+        # before escape generation also covers pads whose escape ring is
+        # walled in by the neighbouring 0.5 mm-pitch pads.
+        direct = ((p0[0] - p1[0]) ** 2 + (p0[1] - p1[1]) ** 2) ** 0.5
+        if direct <= 2.0 and direct > 0.05 and self._stub_score(
+            name, p0, p1, stub_width
+        ) >= 0.0:
+            self._add_track(name, p0, p1, width=stub_width)
+            margin = stub_width / 2 + self.CLR + 0.05
+            grid.block_box(
+                (min(p0[0], p1[0]) - margin, min(p0[1], p1[1]) - margin,
+                 max(p0[0], p1[0]) + margin, max(p0[1], p1[1]) + margin),
+                (0,),
+            )
+            return True
         if a is None or b is None:
             if os.environ.get("NL2BOARD_DEBUG"):
                 print(f"[route] {name}: escape failed start={start} end={end}", flush=True)
             return fail()
-        stub_width = min(self._width(name), 0.3)
-        # A direct pad-to-pad connection needs no lattice at all.  Fine-pitch
-        # QFN pins cannot always reach a 0.5 mm grid cell, but the straight
-        # line to a nearby part is often perfectly legal.
-        p0, p1 = (start[0], start[1]), (end[0], end[1])
-        direct = ((p0[0] - p1[0]) ** 2 + (p0[1] - p1[1]) ** 2) ** 0.5
         if direct > 0.15 and self._stub_score(
             name, p0, p1, stub_width
         ) >= 0.0 and self._stub_score(name, p0, a, stub_width) >= 0.0 and (
+            self._stub_score(name, a, b, stub_width) >= 0.0
+        ) and (
             self._stub_score(name, b, p1, stub_width) >= 0.0
         ):
             self._add_track(name, p0, a, width=stub_width)
@@ -1363,7 +1920,13 @@ class Board:
                 break
         if not path:
             if os.environ.get("NL2BOARD_DEBUG"):
-                print(f"[route] {name}: no path {ga}->{gb} hints={start_hint}/{end_hint}", flush=True)
+                try:
+                    sa = grid.component_size(ga, start_layer)
+                    sb = grid.component_size(gb, end_layer)
+                except Exception:
+                    sa = sb = -1
+                print(f"[route] {name}: no path {ga}->{gb} hints={start_hint}/{end_hint} "
+                      f"free={sa}/{sb}", flush=True)
             return fail()
         # Snap the first/last vertices onto the lattice start/end cells.
         path[0] = (ga[0], ga[1], start_layer)
@@ -1438,23 +2001,29 @@ class Board:
         left = 0
         # Ground is a plane on B.Cu; only the remaining nets need tracks.
         nets = [e for e in self.plan.get("nets", []) if not self._is_gnd(e["name"])]
-        # 先布大网（电源/多焊盘网），小信号网用剩余空间；实测比升序少 20% 断网。
-        priority = {"ISET_CHG": 0, "ISET": 0, "TS_SENSE": 0, "TMR": 0,
-                    "ILIM_IN": 0, "ILIM": 0, "EN_3V3": 0,
-                    "USB_CC1": 0, "USB_CC2": 0}
-        override = os.environ.get("NL2BOARD_ROUTE_PRIORITY", "").strip()
-        if override:
-            priority = {
-                name.strip(): index
-                for index, name in enumerate(override.split(","))
-                if name.strip()
-            }
+        # Generic ordering: explicit route_first hints, then the widest power
+        # net (hardest to squeeze later), then the most pads, then name.  No
+        # product- or net-name special cases: a new design gets the same rule.
         first = {
             name for name, hint in self.net_hints.items() if hint.get("route_first")
         }
-        nets.sort(key=lambda e: (0 if e["name"] in first else 1,
-                                 priority.get(e["name"], 1),
-                                 -len(self._pad_points(e["name"]))))
+        order = os.environ.get("NL2BOARD_ROUTE_ORDER", "width").strip().lower()
+
+        def order_key(entry):
+            pads = self._pad_points(entry["name"])
+            xs = [p[0] for p in pads] or [0.0]
+            ys = [p[1] for p in pads] or [0.0]
+            span = (max(xs) - min(xs)) + (max(ys) - min(ys))
+            if order == "pads":
+                return (0 if entry["name"] in first else 1, -len(pads), -span, entry["name"])
+            if order == "name":
+                return (0 if entry["name"] in first else 1, entry["name"])
+            if order == "span":
+                return (0 if entry["name"] in first else 1, span, -len(pads), entry["name"])
+            return (0 if entry["name"] in first else 1,
+                    -self._width(entry["name"]), -len(pads), entry["name"])
+
+        nets.sort(key=order_key)
         for net_entry in nets:
             name = net_entry["name"]
             points = self._pad_points(name)
@@ -1483,7 +2052,14 @@ class Board:
                         break
                 if not done:
                     left += 1
-                    connected.append(remaining.pop(0))
+                    # Do not append the unreachable pad to ``connected``: that
+                    # made a failed leg look routed and hid it from stats/DRC.
+                    self.unrouted.append({
+                        "net": name,
+                        "from": [round(remaining[0][0], 2), round(remaining[0][1], 2)],
+                        "reason": "no legal leg to the connected component",
+                    })
+                    remaining.pop(0)
         return routed, left
 
     def ground_vias(self) -> int:
@@ -1567,6 +2143,12 @@ class Board:
         zone.SetNet(self.nets["GND"])
         zone.SetLocalClearance(_mm(0.15))
         zone.SetMinThickness(_mm(0.15))
+        try:
+            # Delete copper islands not connected to the net (the KiCad enum is
+            # ALWAYS=0; NEVER=1 keeps them).
+            zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
+        except (AttributeError, TypeError):
+            pass
         zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
         zone.SetIsFilled(False)
         outline = zone.Outline()
@@ -1665,7 +2247,49 @@ class Board:
         self.board.Add(seg)
 
     # ------------------------------------------------------------------ save
+    def _clip_tracks(self) -> None:
+        """Clamp track end points to the copper-to-edge safe area.
+
+        Legalizer-placed parts can sit closer to the outline than the routing
+        grid, so a pad stub may poke past the board edge by a few tenths of a
+        millimetre.  Clamping keeps the copper inside the edge clearance.
+        """
+        base = max(float(self.spec.edge_clearance_mm), 0.3) + 0.05
+        x0, y0, x1, y1 = self.content
+        for seg in self.board.GetTracks():
+            if seg.Type() != pcbnew.PCB_TRACE_T:
+                continue
+            # The clearance is from copper to edge, not from centreline: a
+            # 0.25 mm trace clamped at 0.35 mm leaves only 0.225 mm of copper
+            # clearance, which DRC correctly rejects.
+            inset = base + _to_mm(seg.GetWidth()) / 2.0
+            low_x, high_x = x0 + inset, x1 - inset
+            low_y, high_y = y0 + inset, y1 - inset
+            a = (_to_mm(seg.GetStart().x), _to_mm(seg.GetStart().y))
+            b = (_to_mm(seg.GetEnd().x), _to_mm(seg.GetEnd().y))
+            clamped = (
+                (min(max(a[0], low_x), high_x), min(max(a[1], low_y), high_y)),
+                (min(max(b[0], low_x), high_x), min(max(b[1], low_y), high_y)),
+            )
+            if clamped[0] == a and clamped[1] == b:
+                continue
+            seg.SetStart(pcbnew.VECTOR2I(_mm(clamped[0][0]), _mm(clamped[0][1])))
+            seg.SetEnd(pcbnew.VECTOR2I(_mm(clamped[1][0]), _mm(clamped[1][1])))
+
     def save(self, path: Path) -> dict:
+        try:
+            ds = self.board.GetDesignSettings()
+            # Vendor footprints (USB-C, fine-pitch QFN) legitimately have
+            # mask webs below the board-level minimum; the flag keeps the
+            # check for bridges *between* footprints while allowing the
+            # footprint's own pad array.  Edge clearance follows the
+            # contract rather than KiCad's 0.5 mm default.
+            ds.m_AllowSoldermaskBridgesInFPs = True
+            ds.m_CopperEdgeClearance = _mm(float(self.spec.edge_clearance_mm))
+            ds.m_SolderMaskMinWidth = _mm(0.1)
+        except Exception:
+            pass
+        self._clip_tracks()
         path.parent.mkdir(parents=True, exist_ok=True)
         # KiCad 10's SaveBoard refuses to overwrite an existing board (it
         # returns False and leaves the old file), so write a fresh sibling and
@@ -1691,6 +2315,11 @@ class Board:
 
 
 def main(argv: list[str]) -> int:
+    grid_override = os.environ.get("NL2BOARD_GRID_MM", "").strip()
+    if grid_override:
+        # Diagnostic/quality knob: finer grids can squeeze through 0.5 mm
+        # pitch connector fields at the cost of search time.
+        GridRouter.CELL = float(grid_override)
     if len(argv) != 3:
         print("usage: build_board.py plan.json out.kicad_pcb")
         return 2
@@ -1715,6 +2344,19 @@ def main(argv: list[str]) -> int:
     stats["stitched_ends"] = stitched
     stats["zones"] = len(board.board.Zones())
     stats["intent_failures"] = board.intent_failures
+    stats["board_mm"] = [
+        round(board.content[2] - board.content[0], 1),
+        round(board.content[3] - board.content[1], 1),
+    ]
+    stats["mechanical"] = sorted(board.mechanical)
+    stats["unrouted"] = list(board.unrouted)
+    stats["mechanical_counts"] = {
+        "mounting_holes": sum(1 for ref in board.mechanical if ref.startswith("H")),
+        "fiducials": sum(1 for ref in board.mechanical if ref.startswith("FID")),
+        "requested_holes": int(board.spec.mounting_holes),
+        "requested_fiducials": int(board.spec.fiducials),
+    }
+    stats["fp_keepouts"] = len(board.fp_keepouts)
     print(json.dumps(stats))
     return 0
 

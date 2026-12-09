@@ -363,6 +363,8 @@ class IR:
     nets: list[Net] = field(default_factory=list)
     no_connect: list[str] = field(default_factory=list)
     layout: LayoutIntent = field(default_factory=LayoutIntent)
+    #: 板级契约（尺寸/工艺/安装孔/keepout），由 BoardSpec 解释；空表示用默认值。
+    board: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Any) -> "IR":
@@ -377,11 +379,13 @@ class IR:
             comps={c.ref for c in components},
             nets={n.name for n in nets},
         )
+        board = data.get("board")
         return cls(
             components=components,
             nets=nets,
             no_connect=[str(p).strip() for p in _list(data, "no_connect")],
             layout=layout,
+            board=dict(board) if isinstance(board, dict) else {},
         )
 
     def to_dict(self) -> dict:
@@ -392,6 +396,8 @@ class IR:
         }
         if self.layout.to_dict():
             out["layout"] = self.layout.to_dict()
+        if self.board:
+            out["board"] = dict(self.board)
         return out
 
     # ------------------------------------------------------------------ helpers

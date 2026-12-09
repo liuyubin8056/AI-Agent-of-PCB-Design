@@ -34,6 +34,19 @@ def _finding(
     }
 
 
+def _full_checklist(fail_ids: set[int] | None = None) -> list[dict[str, Any]]:
+    failed = fail_ids or set()
+    return [
+        {
+            "id": i,
+            "name": f"检查项 {i}",
+            "status": "fail" if i in failed else "pass",
+            "evidence": "audit/DRC evidence",
+        }
+        for i in range(1, 13)
+    ]
+
+
 def _audit(findings: list[dict[str, str]], score: int | None = None) -> dict[str, Any]:
     summary: dict[str, Any] = {
         "warning_count": sum(1 for item in findings if item.get("severity") == "warning"),
@@ -158,7 +171,7 @@ def test_normalise_merges_forced_blocker_and_keeps_checklist() -> None:
         "score": 88,
         "blocking": False,
         "summary": "模型结论",
-        "checklist": [{"name": "电源链逐段", "status": "fail", "evidence": "VBUS 0/3"}],
+        "checklist": _full_checklist({2}),
         "issues": [
             {
                 "code": "A110",
@@ -181,7 +194,8 @@ def test_normalise_merges_forced_blocker_and_keeps_checklist() -> None:
     assert result["verdict"] == "fail"
     assert result["blocking"] is True
     assert result["score"] == 88  # explicit score is preserved
-    assert result["checklist"][0]["status"] == "fail"
+    failed = next(item for item in result["checklist"] if item["id"] == 2)
+    assert failed["status"] == "fail"
 
 
 def test_score_clamp_and_fallback() -> None:
@@ -222,6 +236,13 @@ def test_a120_warning_is_reported_as_p1_not_blocking() -> None:
     assert result["score"] == 70
 
 
+def test_any_error_finding_forces_p0() -> None:
+    audit = _audit([_finding("KEEP-001", "error", "USB_DP_CON")])
+    forced = deterministic_issues(audit)
+    assert forced and forced[0]["code"] == "KEEP-001"
+    assert forced[0]["priority"] == "P0"
+
+
 def test_deterministic_issues_keep_old_three_value_normaliser() -> None:
     audit = _audit([_finding("A110", "error", "VBUS")])
     forced = deterministic_issues(audit)
@@ -240,9 +261,7 @@ def test_review_pcb_with_fake_client_returns_new_fields() -> None:
         "score": 82,
         "blocking": False,
         "summary": "板子可布通，但 I2C 控制未实现。",
-        "checklist": [
-            {"name": "主芯片/关键器件与需求一致性", "status": "fail", "evidence": "要求 BQ24295，实际 BQ24075"}
-        ],
+        "checklist": _full_checklist({1}),
         "issues": [
             {
                 "code": "P101",
@@ -254,6 +273,7 @@ def test_review_pcb_with_fake_client_returns_new_fields() -> None:
                 "evidence": "BOM U1=BQ24075RGT；网络表无 SDA/SCL",
                 "impact": "无法动态设置充电电流和读取状态",
                 "fix": "改用 BQ24295 或增加外部 I2C 充电控制器",
+                "checklist_id": 1,
             }
         ],
     }

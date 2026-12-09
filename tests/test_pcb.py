@@ -66,6 +66,31 @@ class NetPadsTest(unittest.TestCase):
         names = {net["name"] for net in _net_pads(design, _libs())}
         self.assertNotIn("+5V", names)
 
+    def test_stacked_pins_become_every_pad_number(self):
+        """MSOP-8 OUT is pin 1/2/3 on one symbol coordinate but three pads."""
+        design = Design.from_dict(
+            {
+                "spec": {"title": "ldo"},
+                "ir": {
+                    "components": [
+                        {
+                            "ref": "U1",
+                            "lib_id": "Regulator_Linear:ADP3336ARMZ",
+                            "value": "ADP3336",
+                        },
+                        {"ref": "C1", "lib_id": "Device:C", "value": "1u"},
+                    ],
+                    "nets": [
+                        {"name": "+3V3", "pins": ["U1:OUT", "C1:1"]},
+                        {"name": "GND", "pins": ["U1:GND", "C1:2"]},
+                    ],
+                    "no_connect": [],
+                },
+            }
+        )
+        nets = {net["name"]: set(net["pads"]) for net in _net_pads(design, _libs())}
+        self.assertTrue({"U1:1", "U1:2", "U1:3"} <= nets["+3V3"])
+
 
 class RealPartFootprintTest(unittest.TestCase):
     """Symbols carry KiCad's own package filters; the PCB must not invent a
