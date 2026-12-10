@@ -1,4 +1,4 @@
-from nl2board.design_brief import build_brief
+from kicad_pcb_agent.design_brief import build_brief
 
 
 def test_brief_extracts_rails_buses_and_layers() -> None:

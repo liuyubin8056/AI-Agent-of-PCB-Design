@@ -9,10 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_libs  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.layout import Placer  # noqa: E402
-from nl2board.schema import Design, LayoutIntent  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.layout import Placer  # noqa: E402
+from kicad_pcb_agent.schema import Design, LayoutIntent  # noqa: E402
 
 LED = {
     "spec": {"title": "LED 指示灯", "board_type": "led_indicator", "supply": "5V"},

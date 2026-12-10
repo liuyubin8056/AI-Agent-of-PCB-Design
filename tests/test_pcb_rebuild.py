@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from nl2board.pcb_rebuild import decide_rebuild, pre_pcb_gate
-from nl2board.schema import Component, Design, IR, Net, Spec
+from kicad_pcb_agent.pcb_rebuild import decide_rebuild, pre_pcb_gate
+from kicad_pcb_agent.schema import Component, Design, IR, Net, Spec
 
 
 class _Pin:

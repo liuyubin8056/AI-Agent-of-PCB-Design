@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from nl2board.facts import ComponentFact, Facts, KeepoutFact, PadFact, PinFact
-from nl2board.rules import RULES, Finding, RuleContext, evaluate
-from nl2board.rules import board as board_rules  # noqa: F401 - registers rules
-from nl2board.rules import connectivity as conn_rules  # noqa: F401
-from nl2board.rules import padmap as padmap_rules  # noqa: F401
+from kicad_pcb_agent.facts import ComponentFact, Facts, KeepoutFact, PadFact, PinFact
+from kicad_pcb_agent.rules import RULES, Finding, RuleContext, evaluate
+from kicad_pcb_agent.rules import board as board_rules  # noqa: F401 - registers rules
+from kicad_pcb_agent.rules import connectivity as conn_rules  # noqa: F401
+from kicad_pcb_agent.rules import padmap as padmap_rules  # noqa: F401
 
 
 def _pad(number: str, net: str = "", x: float = 0.0, y: float = 0.0) -> PadFact:
@@ -156,8 +156,8 @@ def test_board_area_budget_is_a_generic_contract_rule() -> None:
 
 
 def test_rule_failure_is_isolated() -> None:
-    from nl2board.rules.base import RULES as registry
-    from nl2board.rules.base import Rule
+    from kicad_pcb_agent.rules.base import RULES as registry
+    from kicad_pcb_agent.rules.base import Rule
 
     class Broken(Rule):
         id = "TEST-BROKEN"

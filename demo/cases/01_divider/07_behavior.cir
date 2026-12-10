@@ -1,0 +1,5 @@
+* kicad_pcb_agent behavioural netlist: 12V 转 3.3V 电阻分压器
+.options nopage
+V_12V _12V 0 DC 12
+.op
+.end

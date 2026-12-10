@@ -6,9 +6,9 @@ import shutil
 import uuid
 from pathlib import Path
 
-from nl2board.board_contract import BoardSpec
-from nl2board.constraints import PlacementItem, _enforce_near, legalize, mounting_holes
-from nl2board.dru import dru_text, dru_path, write_dru
+from kicad_pcb_agent.board_contract import BoardSpec
+from kicad_pcb_agent.constraints import PlacementItem, _enforce_near, legalize, mounting_holes
+from kicad_pcb_agent.dru import dru_text, dru_path, write_dru
 
 
 def test_board_spec_roundtrips_edge_pad_flag() -> None:

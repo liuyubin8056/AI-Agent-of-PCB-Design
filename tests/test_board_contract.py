@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.board_contract import BoardSpec  # noqa: E402
-from nl2board.schema import Design, IR, Spec  # noqa: E402
+from kicad_pcb_agent.board_contract import BoardSpec  # noqa: E402
+from kicad_pcb_agent.schema import Design, IR, Spec  # noqa: E402
 
 
 class BoardSpecDefaultsTests(unittest.TestCase):

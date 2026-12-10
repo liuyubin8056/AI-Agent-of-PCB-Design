@@ -8,11 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_libs  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.pinmap import AliasTable, expand  # noqa: E402
-from nl2board.schema import Design  # noqa: E402
-from nl2board.validate import validate  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.pinmap import AliasTable, expand  # noqa: E402
+from kicad_pcb_agent.schema import Design  # noqa: E402
+from kicad_pcb_agent.validate import validate  # noqa: E402
 
 CHARGER = {
     "spec": {"title": "charger", "board_type": "charger", "supply": "5V"},

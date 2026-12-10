@@ -1,4 +1,4 @@
-from nl2board.review_policy import apply_evidence_policy, design_repair_issues
+from kicad_pcb_agent.review_policy import apply_evidence_policy, design_repair_issues
 
 
 def test_unsupported_p0_is_downgraded() -> None:

@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.board_contract import BoardSpec  # noqa: E402
-from nl2board.constraints import (  # noqa: E402
+from kicad_pcb_agent.board_contract import BoardSpec  # noqa: E402
+from kicad_pcb_agent.constraints import (  # noqa: E402
     PlacementItem,
     board_outline,
     fiducials,

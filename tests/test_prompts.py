@@ -6,9 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_libs  # noqa: E402
-from nl2board.kicadlib import LibraryError, SymbolLibrary  # noqa: E402
-from nl2board.prompts import _concepts, blocks_text, build_catalog  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.kicadlib import LibraryError, SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.prompts import _concepts, blocks_text, build_catalog  # noqa: E402
 
 
 class PromptRetrievalTests(unittest.TestCase):
@@ -58,7 +58,7 @@ class NamedDeviceCoverageTest(unittest.TestCase):
             self.assertIn(lib_id, catalog)
 
     def test_missing_named_parts_flags_missing_brain(self) -> None:
-        from nl2board.prompts import missing_named_parts
+        from kicad_pcb_agent.prompts import missing_named_parts
 
         class Fake:
             def __init__(self, lib_id: str) -> None:

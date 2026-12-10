@@ -9,13 +9,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_libs  # noqa: E402
-from nl2board.diagnostics_i18n import describe, summarize  # noqa: E402
-from nl2board.emitter import SchematicEmitter  # noqa: E402
-from nl2board.geom_audit import audit_schematic  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.layout import Placer  # noqa: E402
-from nl2board.schema import Design  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.diagnostics_i18n import describe, summarize  # noqa: E402
+from kicad_pcb_agent.emitter import SchematicEmitter  # noqa: E402
+from kicad_pcb_agent.geom_audit import audit_schematic  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.layout import Placer  # noqa: E402
+from kicad_pcb_agent.schema import Design  # noqa: E402
 
 BASE = Path(__file__).resolve().parents[1]
 LED = json.loads((BASE / "examples" / "led_5v.json").read_text(encoding="utf-8"))
@@ -87,7 +87,7 @@ if __name__ == "__main__":
 
 class GateTest(unittest.TestCase):
     def test_geometry_error_fails_the_run(self) -> None:
-        from nl2board.pipeline import _final_status
+        from kicad_pcb_agent.pipeline import _final_status
 
         status = _final_status(
             deterministic_failed=True,
@@ -99,8 +99,8 @@ class GateTest(unittest.TestCase):
         self.assertEqual(status, "fail")
 
     def test_preview_renders_chinese_problem_summary(self) -> None:
-        from nl2board.diagnostics_i18n import summarize
-        from nl2board.html import render_preview
+        from kicad_pcb_agent.diagnostics_i18n import summarize
+        from kicad_pcb_agent.html import render_preview
 
         report = {
             "run_id": "t",

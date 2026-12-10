@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from nl2board.validate import Diagnostic  # noqa: E402
-from nl2board.pipeline import _final_status, _visual_unavailable, _visual_warnings  # noqa: E402
-from nl2board.review import ReviewResult  # noqa: E402
+from kicad_pcb_agent.validate import Diagnostic  # noqa: E402
+from kicad_pcb_agent.pipeline import _final_status, _visual_unavailable, _visual_warnings  # noqa: E402
+from kicad_pcb_agent.review import ReviewResult  # noqa: E402
 
 
 def _review(issues, verdict="warning", gate="visual"):

@@ -1,0 +1,362 @@
+{
+  "spec": {
+    "title": "BQ24230 单节锂离子充电板（5V USB-C 输入 / 电源路径 / 3.3V 输出）",
+    "board_type": "battery_charger_power_path",
+    "supply": "5V USB-C 输入（VBUS），单节 Li-ion 电池，SYS 系统轨，+3V3 负载输出",
+    "functions": [
+      "5V USB-C 输入，带 CC 受电端接",
+      "单节 Li-ion 恒流/恒压充电（硬件设定 500 mA 快充电流）",
+      "电源路径管理：无电池或电池耗尽时由 USB 直接供电给 SYS",
+      "由 SYS 产生稳定 3.3V 输出供外部负载（最大 600 mA 等级，实际以热与压差为限）",
+      "电池接口与 3.3V 输出接口对外引出"
+    ],
+    "constraints": [
+      "BQ24295 不在本库中，改用库内线性电源路径管理芯片 BQ24230RGT 等价实现（无开关电感/SW/BTST 节点），此替代由构建计划确认",
+      "充电电流由 ISET 电阻硬件设定为 500 mA，不依赖 I2C/主机初始化",
+      "不实现未被要求的状态指示灯；PGOOD/CHG 开路输出留作未连接",
+      "所有控制引脚必须有明确端接，不允许悬空",
+      "每路电源轨均需 bulk + 高频去耦",
+      "LDO 使能脚必须被明确拉高：U2 EN 直接并入 SYS 电源网络（不经电阻、不经跳线），消除经串阻后使能电平被判为 0V 的问题"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "J1",
+        "lib_id": "Connector:USB_C_Receptacle_PowerOnly_24P",
+        "value": "USB-C 5V",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "仅取电的 USB-C 受电座；VBUS(A9)/GND(A12) 内部并联全部电源脚，SHIELD 接 GND",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "CC1 受电端下拉，声明 5V/500mA 级别的 sink",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "CC2 受电端下拉（Type-C 双面插）",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "VBUS 输入 bulk 电容，紧靠 U1 IN 与连接器",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "VBUS 高频去耦，紧贴 U1 IN 引脚",
+        "unit": 1
+      },
+      {
+        "ref": "U1",
+        "lib_id": "Power_Management:BQ24230RGT",
+        "value": "BQ24230",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "库内替代 BQ24295 的线性充电+电源路径管理器；ISET/ILIM 硬件设定，无 I2C 依赖",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "1.78k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "ISET：硬件设定快充电流 500 mA（1% 精度）",
+        "unit": 1
+      },
+      {
+        "ref": "R4",
+        "lib_id": "Device:R",
+        "value": "3.09k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "ILIM：设定 USB 输入电流限约 500 mA（1% 精度）",
+        "unit": 1
+      },
+      {
+        "ref": "R5",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "TS 端接至 VSS，禁用/旁路温度检测窗口",
+        "unit": 1
+      },
+      {
+        "ref": "R6",
+        "lib_id": "Device:R",
+        "value": "0R",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "CE 拉到 VSS，常使能充电（保留 0R 便于返修断开）",
+        "unit": 1
+      },
+      {
+        "ref": "R7",
+        "lib_id": "Device:R",
+        "value": "100k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "EN1 上拉至 IN（输入限流档位编码）",
+        "unit": 1
+      },
+      {
+        "ref": "R8",
+        "lib_id": "Device:R",
+        "value": "100k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "EN2 下拉至 VSS（输入限流档位编码）",
+        "unit": 1
+      },
+      {
+        "ref": "R9",
+        "lib_id": "Device:R",
+        "value": "100k",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "TMR 充电安全定时电阻，禁止 TMR 悬空",
+        "unit": 1
+      },
+      {
+        "ref": "C3",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "OUT/SYS bulk 电容",
+        "unit": 1
+      },
+      {
+        "ref": "C4",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "OUT/SYS 高频去耦",
+        "unit": 1
+      },
+      {
+        "ref": "C5",
+        "lib_id": "Device:C",
+        "value": "1uF",
+        "footprint": "",
+        "block": "充电与电源路径",
+        "notes": "BAT 引脚去耦，靠近 U1 BAT",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector:Conn_01x02_Pin",
+        "value": "BATTERY",
+        "footprint": "",
+        "block": "电池接口",
+        "notes": "1 脚 = BAT+，2 脚 = GND（丝印标注极性）",
+        "unit": 1
+      },
+      {
+        "ref": "U2",
+        "lib_id": "Regulator_Linear:AP2112K-3.3",
+        "value": "AP2112K-3.3",
+        "footprint": "",
+        "block": "3V3 稳压输出",
+        "notes": "由 SYS 降压产生 3.3V，600 mA 等级线性 LDO，需做热校核。修复 SIM-EN-001：EN 引脚已直接并入 SYS 电源网络（与 VIN 同网），不再经 0R 跳线 R10，原跳线因此冗余并被移除，使能电平恒为 SYS 高电平",
+        "unit": 1
+      },
+      {
+        "ref": "C6",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "3V3 稳压输出",
+        "notes": "3.3V 输出 bulk 电容，改善负载瞬态",
+        "unit": 1
+      },
+      {
+        "ref": "C7",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "3V3 稳压输出",
+        "notes": "3.3V 输出高频去耦，紧贴 U2 VOUT",
+        "unit": 1
+      },
+      {
+        "ref": "J3",
+        "lib_id": "Connector:Conn_01x02_Pin",
+        "value": "3V3 OUT",
+        "footprint": "",
+        "block": "对外接口",
+        "notes": "1 脚 = +3V3，2 脚 = GND（丝印标注）",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "+5V",
+        "pins": [
+          "J1:A9",
+          "C1:1",
+          "C2:1",
+          "U1:IN",
+          "R7:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:A12",
+          "J1:SH",
+          "R1:2",
+          "R2:2",
+          "C1:2",
+          "C2:2",
+          "U1:VSS",
+          "U1:TD",
+          "R3:2",
+          "R4:2",
+          "R5:2",
+          "R6:2",
+          "R8:2",
+          "R9:2",
+          "C3:2",
+          "C4:2",
+          "C5:2",
+          "J2:2",
+          "U2:GND",
+          "C6:2",
+          "C7:2",
+          "J3:2"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "USB_CC1",
+        "pins": [
+          "J1:A5",
+          "R1:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_CC2",
+        "pins": [
+          "J1:B5",
+          "R2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_CE",
+        "pins": [
+          "U1:CE",
+          "R6:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_ISET",
+        "pins": [
+          "U1:ISET",
+          "R3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_ILIM",
+        "pins": [
+          "U1:ILIM",
+          "R4:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_TS",
+        "pins": [
+          "U1:TS",
+          "R5:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_EN1",
+        "pins": [
+          "U1:EN1",
+          "R7:2"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_EN2",
+        "pins": [
+          "U1:EN2",
+          "R8:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "CHG_TMR",
+        "pins": [
+          "U1:TMR",
+          "R9:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "VBAT",
+        "pins": [
+          "U1:BAT",
+          "C5:1",
+          "J2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "SYS",
+        "pins": [
+          "U1:OUT",
+          "C3:1",
+          "C4:1",
+          "U2:VIN",
+          "U2:EN"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "+3V3",
+        "pins": [
+          "U2:VOUT",
+          "C6:1",
+          "C7:1",
+          "J3:1"
+        ],
+        "class": "power"
+      }
+    ],
+    "no_connect": [
+      "U1:PGOOD",
+      "U1:CHG"
+    ]
+  }
+}

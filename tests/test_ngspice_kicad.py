@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from nl2board.ngspice_kicad import available, run_operating_point
+from kicad_pcb_agent.ngspice_kicad import available, run_operating_point
 
 pytestmark = pytest.mark.skipif(
     not available(), reason="KiCad bundled ngspice is not installed on this host"
@@ -26,7 +26,7 @@ def test_operating_point_from_bundled_ngspice():
 
 
 def test_parse_print_all_shape():
-    from nl2board.ngspice_kicad import parse_print_all
+    from kicad_pcb_agent.ngspice_kicad import parse_print_all
 
     text = "stdout in = 5.000000e+00\nstdout out = 2.500000e+00\nstdout v1#branch = -0.0025"
     values = parse_print_all(text)

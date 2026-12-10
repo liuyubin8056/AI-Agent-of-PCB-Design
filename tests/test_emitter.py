@@ -12,13 +12,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_cli, find_kicad_libs  # noqa: E402
-from nl2board.emitter import EmitError, SchematicEmitter  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.layout import Placement  # noqa: E402
-from nl2board.render import KicadTools  # noqa: E402
-from nl2board.schema import Design  # noqa: E402
-from nl2board.verify import check_netlist  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_cli, find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.emitter import EmitError, SchematicEmitter  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.layout import Placement  # noqa: E402
+from kicad_pcb_agent.render import KicadTools  # noqa: E402
+from kicad_pcb_agent.schema import Design  # noqa: E402
+from kicad_pcb_agent.verify import check_netlist  # noqa: E402
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -293,7 +293,7 @@ class EmitterTests(unittest.TestCase):
             }
         )
         placement = {"R1@1": Placement(100, 100, 0), "R2@1": Placement(100, 100, 0)}
-        with patch("nl2board.emitter.Placer.place", return_value=placement):
+        with patch("kicad_pcb_agent.emitter.Placer.place", return_value=placement):
             with self.assertRaisesRegex(EmitError, "different nets"):
                 SchematicEmitter(self.libs).emit(
                     design.spec, design.ir, self.tmp / "collision.kicad_sch"
@@ -325,7 +325,7 @@ class EmitterTests(unittest.TestCase):
             "R3@1": Placement(63.5, 105.41, 0),
             "J2@1": Placement(73.66, 99.06, 0),
         }
-        with patch("nl2board.layout.Placer.place", return_value=placement):
+        with patch("kicad_pcb_agent.layout.Placer.place", return_value=placement):
             result = SchematicEmitter(self.libs).emit(
                 design.spec, design.ir, self.tmp / "power_stub_collision.kicad_sch"
             )
@@ -349,7 +349,7 @@ class EmitterTests(unittest.TestCase):
             self.skipTest("kicad-cli not available")
         design = Design.from_dict(SHARED_POWER_CONNECTORS)
         out = self.tmp / "shared_power_connectors.kicad_sch"
-        with patch("nl2board.layout.Placer._block_bands", return_value=None):
+        with patch("kicad_pcb_agent.layout.Placer._block_bands", return_value=None):
             SchematicEmitter(self.libs).emit(design.spec, design.ir, out)
         net = KicadTools(cli).export_netlist(
             out, self.tmp / "shared_power_connectors.net"

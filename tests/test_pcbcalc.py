@@ -1,6 +1,6 @@
 import unittest
 
-from nl2board import pcbcalc
+from kicad_pcb_agent import pcbcalc
 
 
 class TraceWidthTests(unittest.TestCase):

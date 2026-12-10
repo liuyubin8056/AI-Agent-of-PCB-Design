@@ -1,0 +1,21 @@
+{
+  "checks": [],
+  "node_voltages": {
+    "+12V": 12.0,
+    "3V3_OUT": 0.0,
+    "GND": 0.0
+  },
+  "currents": {},
+  "warnings": [],
+  "engine": "kicad-ngspice",
+  "downgraded": false,
+  "ngspice": {
+    "_12v": 12.0
+  },
+  "summary": {
+    "total": 0,
+    "pass": 0,
+    "fail": 0,
+    "passed": true
+  }
+}

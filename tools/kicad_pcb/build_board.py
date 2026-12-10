@@ -2,7 +2,7 @@
 
     F:/KiCard/bin/python.exe tools/kicad_pcb/build_board.py plan.json out.kicad_pcb
 
-The plan is produced by ``nl2board.pcb`` and carries only intent (which
+The plan is produced by ``kicad_pcb_agent.pcb`` and carries only intent (which
 footprint, which pads belong to which net, which functional group), while this
 script does the geometry: it loads the real library footprints, legalises the
 placement against the board contract (net adjacency, keep-outs, edge intent),
@@ -29,8 +29,8 @@ _SRC_DIR = Path(__file__).resolve().parents[2] / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
-from nl2board.board_contract import BoardSpec  # noqa: E402
-from nl2board.constraints import (  # noqa: E402
+from kicad_pcb_agent.board_contract import BoardSpec  # noqa: E402
+from kicad_pcb_agent.constraints import (  # noqa: E402
     PlacementItem,
     board_outline,
     fiducials,
@@ -272,7 +272,7 @@ class GridRouter:
                         for px, py, pl, _ in path]
             seen += 1
             if seen > limit:
-                if os.environ.get("NL2BOARD_DEBUG"):
+                if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
                     print(f"[grid] limit {limit} start={(sx,sy,start_layer)} end={(ex,ey,end_layer)}", flush=True)
                 return None
             for index, (dx, dy) in enumerate(moves):
@@ -301,7 +301,7 @@ class GridRouter:
                 best[nstate] = ncost
                 parent[nstate] = state
                 heapq.heappush(heap, (ncost + heuristic(ix, iy), ncost, nstate))
-        if os.environ.get("NL2BOARD_DEBUG"):
+        if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
             print(f"[grid] exhausted seen={seen} start={(sx,sy,start_layer)} end={(ex,ey,end_layer)}", flush=True)
         return None
 
@@ -536,6 +536,10 @@ class Board:
         if not positions:
             print("[place] legalize produced no placement", flush=True)
             return
+        if os.environ.get("KICAD_PCB_AGENT_DEBUG_PLACE"):
+            for _r in sorted(positions):
+                if _r in ("J1", "J2", "J3", "U1"):
+                    print(f"[place-debug] {_r} {positions[_r]}", flush=True)
         self._apply_legal_positions(positions)
         geometry = self._geometry_from_positions(positions, sizes)
         outline = self._placement_outline(geometry, pack_spec)
@@ -564,6 +568,7 @@ class Board:
         )
         self._place_mechanical(outline)
         self._collect_fp_keepouts()
+        self._repair_keepout_overlaps(geometry, outline, fixed)
         self._collect_pads()
         self.placement = {
             ref: (round(geo[0], 2), round(geo[1], 2), geo[4])
@@ -618,6 +623,17 @@ class Board:
             w = box[2] - box[0]
             h = box[3] - box[1]
             pad = 0.2
+            if side == "auto":
+                # Let the packed position decide the rim: assigning a fixed
+                # side before packing made a USB-C on the right try to snap
+                # left and stay 49 mm inland.
+                distances = {
+                    "left": box[0] - outline["x0"],
+                    "right": outline["x1"] - box[2],
+                    "top": box[1] - outline["y0"],
+                    "bottom": outline["y1"] - box[3],
+                }
+                side = min(distances, key=distances.get)
             dx = dy = 0.0
             if side == "left":
                 dx = (outline["x0"] + pad) - box[0]
@@ -771,12 +787,23 @@ class Board:
         for ref in sorted(self.footprints):
             if ref in edge or ref in fixed:
                 continue
-            upper = ref.upper()
-            group = group_of.get(ref, "").lower()
-            if upper.startswith(("J", "P", "CN", "USB", "ANT")) or any(
-                token in group for token in ("conn", "io", "usb", "antenna", "port")
-            ):
-                edge[ref] = sides[edge_index % len(sides)]
+            # Only real board-edge connectors get an implicit edge constraint.
+            # Treating every ``J*`` reference as an edge part pushes internal
+            # 2.54 mm headers (J2/J3) onto the rim, where they collide with
+            # each other and leave their nets unroutable.
+            fp = self.footprints.get(ref)
+            name = ""
+            if fp is not None:
+                try:
+                    name = str(fp.GetFPID().GetLibItemName()).upper()
+                except Exception:
+                    name = ""
+            is_edge_connector = any(
+                token in name
+                for token in ("USB_C", "USB_A", "USB_B", "BARREL", "RJ45", "HDMI", "DISPLAYPORT")
+            )
+            if is_edge_connector:
+                edge[ref] = "auto"
                 edge_index += 1
         return fixed, edge, near, keepouts
 
@@ -933,39 +960,229 @@ class Board:
                 self.footprints[entry["ref"]] = fp
                 self.mechanical[entry["ref"]] = box
 
+    def _repair_keepout_overlaps(
+        self,
+        geometry: dict[str, tuple[float, float, float, float, int]],
+        outline: dict[str, float],
+        fixed: dict[str, tuple[float, float, int]],
+    ) -> None:
+        """Move parts that the packer dropped inside a footprint rule area.
+
+        ``GetBoundingBox`` reserves the antenna keep-out for the module itself,
+        but the packer does not know that the region moves with the module; a
+        connector can land inside it.  DRC reports ``items_not_allowed`` for
+        every pad and track there.  A bounded local search moves the offenders
+        out without re-running the global pack.
+        """
+        if not self.fp_keepouts:
+            return
+
+        owners = set()
+        for ref, fp in self.footprints.items():
+            try:
+                if any(zone.GetIsRuleArea() for zone in fp.Zones()):
+                    owners.add(ref)
+            except Exception:
+                pass
+
+        def rect(ref: str) -> tuple[float, float, float, float]:
+            # Use the live footprint bbox: the legalizer's w/h are unrotated,
+            # so a 90-degree 2-pin header can otherwise be treated as 5 mm wide
+            # and two headers land on top of each other.
+            return self._bbox(self.footprints[ref])
+
+        def blocked(box: tuple[float, float, float, float], ref: str) -> bool:
+            for left, top, right, bottom in self.fp_keepouts:
+                if _rects_overlap(box, (left - 0.3, top - 0.3, right + 0.3, bottom + 0.3)):
+                    return True
+            for other, _geo in geometry.items():
+                if other == ref or other in offenders:
+                    continue
+                if _rects_overlap(box, rect(other)):
+                    return True
+            return False
+
+        offenders = {
+            ref
+            for ref in geometry
+            if ref not in fixed
+            and ref not in owners
+            and any(
+                _rects_overlap(rect(ref), (l - 0.3, t - 0.3, r + 0.3, b + 0.3))
+                for l, t, r, b in self.fp_keepouts
+            )
+        }
+
+        for _round in range(3):
+            moved = 0
+            for ref in list(geometry):
+                if ref in fixed or ref in owners:
+                    continue
+                box = rect(ref)
+                if not any(
+                    _rects_overlap(box, (l - 0.3, t - 0.3, r + 0.3, b + 0.3))
+                    for l, t, r, b in self.fp_keepouts
+                ):
+                    continue
+                cx, cy, w, h, rot = geometry[ref]
+                best: tuple[float, float] | None = None
+                best_cost = float("inf")
+                y = outline["y0"] + h / 2.0 + 0.5
+                while y <= outline["y1"] - h / 2.0 - 0.5:
+                    x = outline["x0"] + w / 2.0 + 0.5
+                    while x <= outline["x1"] - w / 2.0 - 0.5:
+                        cand = (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+                        if not blocked(cand, ref):
+                            cost = (x - cx) ** 2 + (y - cy) ** 2
+                            if cost < best_cost:
+                                best_cost, best = cost, (x, y)
+                        x += 1.0
+                    y += 1.0
+                if best is None:
+                    self.intent_failures.append(
+                        f"{ref} is inside a footprint keep-out and no free spot was found"
+                    )
+                    continue
+                fp = self.footprints[ref]
+                pos = fp.GetPosition()
+                fp.SetPosition(
+                    pcbnew.VECTOR2I(
+                        pos.x + _mm(best[0] - cx), pos.y + _mm(best[1] - cy)
+                    )
+                )
+                left, top, right, bottom = self._bbox(fp)
+                geometry[ref] = (
+                    (left + right) / 2.0,
+                    (top + bottom) / 2.0,
+                    right - left,
+                    bottom - top,
+                    rot,
+                )
+                moved += 1
+            if not moved:
+                break
+
+    def _separate_overlaps(
+        self,
+        geometry: dict[str, tuple[float, float, float, float, int]],
+        outline: dict[str, float],
+        fixed: dict[str, tuple[float, float, int]],
+    ) -> None:
+        """Deterministically nudge overlapping packages apart.
+
+        The shelf packer can place a rotated 2-pin header with the unrotated
+        width, leaving two headers on the same spot.  A local search after the
+        global pack fixes those pairs without perturbing the rest of the board.
+        """
+
+        def box(ref: str) -> tuple[float, float, float, float]:
+            return self._bbox(self.footprints[ref])
+
+        def free(cand: tuple[float, float, float, float], ref: str) -> bool:
+            for other in geometry:
+                if other == ref:
+                    continue
+                if _rects_overlap(cand, box(other)):
+                    return False
+            for left, top, right, bottom in self.fp_keepouts:
+                if _rects_overlap(cand, (left, top, right, bottom)):
+                    return False
+            return True
+
+        for _round in range(3):
+            refs = list(geometry)
+            secondary: set[str] = set()
+            for index, ref in enumerate(refs):
+                if ref in fixed:
+                    continue
+                rb = box(ref)
+                for other in refs[index + 1 :]:
+                    if other in fixed:
+                        continue
+                    if _rects_overlap(rb, box(other)):
+                        secondary.add(other)
+            if not secondary:
+                return
+            for ref in sorted(secondary):
+                left, top, right, bottom = box(ref)
+                w, h = right - left, bottom - top
+                cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
+                best: tuple[float, float] | None = None
+                best_cost = float("inf")
+                y = outline["y0"] + h / 2.0 + 0.5
+                while y <= outline["y1"] - h / 2.0 - 0.5:
+                    x = outline["x0"] + w / 2.0 + 0.5
+                    while x <= outline["x1"] - w / 2.0 - 0.5:
+                        cand = (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0)
+                        if free(cand, ref):
+                            cost = (x - cx) ** 2 + (y - cy) ** 2
+                            if cost < best_cost:
+                                best_cost, best = cost, (x, y)
+                        x += 1.0
+                    y += 1.0
+                if best is None:
+                    continue
+                fp = self.footprints[ref]
+                pos = fp.GetPosition()
+                fp.SetPosition(
+                    pcbnew.VECTOR2I(
+                        pos.x + _mm(best[0] - cx), pos.y + _mm(best[1] - cy)
+                    )
+                )
+                nl, nt, nr, nb = self._bbox(fp)
+                geometry[ref] = (
+                    (nl + nr) / 2.0,
+                    (nt + nb) / 2.0,
+                    nr - nl,
+                    nb - nt,
+                    geometry[ref][4],
+                )
+
     def _collect_fp_keepouts(self) -> None:
-        """Board-space boxes of rule areas owned by footprints.
+        """Board-space boxes of rule areas owned by footprints or the board.
 
         Antenna and connector footprints carry ``zone ... keepout`` polygons.
         KiCad returns their outlines already in board coordinates once the
-        footprint sits in the board, so they can be blocked verbatim.
+        footprint sits in the board, so they can be blocked verbatim.  Board-
+        level rule areas (a user-drawn no-route region) must be included too;
+        otherwise the router happily crosses them because they are not pads.
         """
         self.fp_keepouts = []
+
+        def add(zone: Any) -> None:
+            try:
+                if not zone.GetIsRuleArea():
+                    return
+                poly = zone.Outline()
+            except Exception:
+                return
+            for index in range(poly.OutlineCount()):
+                try:
+                    chain = poly.Outline(index)
+                    points = [
+                        (_to_mm(chain.CPoint(k).x), _to_mm(chain.CPoint(k).y))
+                        for k in range(chain.PointCount())
+                    ]
+                except Exception:
+                    continue
+                if not points:
+                    continue
+                xs = [point[0] for point in points]
+                ys = [point[1] for point in points]
+                self.fp_keepouts.append((min(xs), min(ys), max(xs), max(ys)))
+
         for fp in self.footprints.values():
             try:
                 zones = list(fp.Zones())
             except Exception:
                 continue
             for zone in zones:
-                try:
-                    if not zone.GetIsRuleArea():
-                        continue
-                    poly = zone.Outline()
-                    for index in range(poly.OutlineCount()):
-                        chain = poly.Outline(index)
-                        points = [
-                            (_to_mm(chain.CPoint(k).x), _to_mm(chain.CPoint(k).y))
-                            for k in range(chain.PointCount())
-                        ]
-                        if not points:
-                            continue
-                        xs = [point[0] for point in points]
-                        ys = [point[1] for point in points]
-                        self.fp_keepouts.append(
-                            (min(xs), min(ys), max(xs), max(ys))
-                        )
-                except Exception:
-                    continue
+                add(zone)
+        try:
+            for zone in self.board.Zones():
+                add(zone)
+        except Exception:
+            pass
 
     def _snapshot_positions(self) -> dict:
         return {
@@ -1017,9 +1234,9 @@ class Board:
                 # Moving a routed connector after placement changes every pad
                 # escape and can short a neighbouring net.  Keep the hint for
                 # the schematic sheet; on the PCB it is opt-in only.
-                if not os.environ.get("NL2BOARD_ALLOW_PCB_EDGE"):
+                if not os.environ.get("KICAD_PCB_AGENT_ALLOW_PCB_EDGE"):
                     self.intent_failures.append(
-                        f"edge {ref}: skipped on PCB (set NL2BOARD_ALLOW_PCB_EDGE=1 to force)")
+                        f"edge {ref}: skipped on PCB (set KICAD_PCB_AGENT_ALLOW_PCB_EDGE=1 to force)")
                     continue
                 side = str(c.get("side", "left"))
                 left, top, right, bottom = self._bbox(fp)
@@ -1506,28 +1723,32 @@ class Board:
         out = (dx / length, dy / length)
         left, top, right, bottom = pad["rect"]
         width = min(self._width(net), 0.3)
+        half = max(right - left, bottom - top) / 2 + self.CLR + width / 2
+        base = math.atan2(out[1], out[0])
         best: tuple[float, float] | None = None
-        best_key = (-1e9, 0.0)
-        for ux in (-1, 0, 1):
-            for uy in (-1, 0, 1):
-                if ux == 0 and uy == 0:
-                    continue
-                if ux and uy:
-                    dist = max(right - left, bottom - top) / 2 + self.CLR + width / 2 + 0.5
-                elif ux:
-                    dist = (right - left) / 2 + self.CLR + width / 2 + 0.35
-                else:
-                    dist = (bottom - top) / 2 + self.CLR + width / 2 + 0.35
+        best_key = (-1e9, -1e9, -1e9, -1e9)
+        # Generic fan-out search: try a fan of directions around the outward
+        # normal and several distances.  A single fixed-distance probe fails at
+        # 0.5 mm pitch because the first legal point is still inside the
+        # neighbouring pad's clearance ring; the corridor only opens further
+        # out.  Requiring the whole stub to be clear (via _stub_score) keeps
+        # this from cutting through the adjacent row.
+        for step in range(-4, 5):
+            angle = base + step * (math.pi / 8.0)
+            ux, uy = math.cos(angle), math.sin(angle)
+            for extra in (0.30, 0.50, 0.75, 1.00, 1.30, 1.70, 2.20):
+                dist = half + extra
                 ex, ey = x + ux * dist, y + uy * dist
+                if not (
+                    self.content[0] + 0.35 <= ex <= self.content[2] - 0.35
+                    and self.content[1] + 0.35 <= ey <= self.content[3] - 0.35
+                ):
+                    continue
                 gap = self._stub_score(net, (x, y), (ex, ey), width)
-                if gap < 0.0:
+                if gap < 0.015:
                     continue
                 align = ux * out[0] + uy * out[1]
-                inside = (
-                    self.content[0] + 0.4 <= ex <= self.content[2] - 0.4
-                    and self.content[1] + 0.4 <= ey <= self.content[3] - 0.4
-                )
-                key = (1 if inside else 0, gap, align)
+                key = (align, gap, -dist)
                 if key > best_key:
                     best_key = key
                     best = (ex, ey)
@@ -1572,7 +1793,7 @@ class Board:
                     continue
                 best = (cx, cy, gx, gy)
                 best_dist = dist
-        if best is None and os.environ.get("NL2BOARD_DEBUG"):
+        if best is None and os.environ.get("KICAD_PCB_AGENT_DEBUG"):
             nearest = None
             for ox in range(-25, 26):
                 for oy in range(-25, 26):
@@ -1625,8 +1846,11 @@ class Board:
             if pad["drill"]:
                 need = max(need, pad["drill"] / 2 + 0.15 + 0.27)
             else:
-                # Keep vias clear of SMD pads as well as their own copper.
-                need = max(need, 1.2)
+                # SMD pad: the via only has to clear the pad copper plus the
+                # board clearance.  The old 1.2 mm value made a via physically
+                # impossible beside a 0.5 mm-pitch connector, which is exactly
+                # where fanout is needed.
+                need = max(need, self.VIA_W / 2 + self.CLR + 0.1)
             left, top, right, bottom = pad["rect"]
             ddx = max(left - x, 0.0, x - right)
             ddy = max(top - y, 0.0, y - bottom)
@@ -1644,12 +1868,12 @@ class Board:
                 t = ((x - ax) * ddx + (y - ay) * ddy) / (ddx * ddx + ddy * ddy)
                 t = max(0.0, min(1.0, t))
                 dist = ((x - (ax + t * ddx)) ** 2 + (y - (ay + t * ddy)) ** 2) ** 0.5
-            if dist < self.VIA_W / 2 + self.CLR + track["width"] / 2:
+            if dist < self.VIA_W / 2 + self.CLR + track["width"] / 2 + 0.03:
                 return False
         for vx, vy, vnet in self.vias:
             if vnet == net:
                 continue
-            if ((x - vx) ** 2 + (y - vy) ** 2) ** 0.5 < self.VIA_W + 0.2:
+            if ((x - vx) ** 2 + (y - vy) ** 2) ** 0.5 < self.VIA_W + 0.2 + 0.03:
                 return False
         left, top, right, bottom = self.content
         return left + 0.6 <= x <= right - 0.6 and top + 0.6 <= y <= bottom - 0.6
@@ -1797,7 +2021,7 @@ class Board:
                 for layer in ("F.Cu", "B.Cu"):
                     if self._stub_score(
                         net, from_point, (vx, vy), 0.15, layer
-                    ) >= 0.0:
+                    ) >= 0.02:
                         self._add_track(
                             net, from_point, (vx, vy), layer=layer, width=0.15
                         )
@@ -1847,7 +2071,7 @@ class Board:
         direct = ((p0[0] - p1[0]) ** 2 + (p0[1] - p1[1]) ** 2) ** 0.5
         if direct <= 2.0 and direct > 0.05 and self._stub_score(
             name, p0, p1, stub_width
-        ) >= 0.0:
+        ) >= 0.02:
             self._add_track(name, p0, p1, width=stub_width)
             margin = stub_width / 2 + self.CLR + 0.05
             grid.block_box(
@@ -1857,15 +2081,15 @@ class Board:
             )
             return True
         if a is None or b is None:
-            if os.environ.get("NL2BOARD_DEBUG"):
+            if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
                 print(f"[route] {name}: escape failed start={start} end={end}", flush=True)
             return fail()
         if direct > 0.15 and self._stub_score(
             name, p0, p1, stub_width
-        ) >= 0.0 and self._stub_score(name, p0, a, stub_width) >= 0.0 and (
-            self._stub_score(name, a, b, stub_width) >= 0.0
+        ) >= 0.02 and self._stub_score(name, p0, a, stub_width) >= 0.02 and (
+            self._stub_score(name, a, b, stub_width) >= 0.02
         ) and (
-            self._stub_score(name, b, p1, stub_width) >= 0.0
+            self._stub_score(name, b, p1, stub_width) >= 0.02
         ):
             self._add_track(name, p0, a, width=stub_width)
             self._add_track(name, a, b, width=stub_width)
@@ -1889,7 +2113,7 @@ class Board:
             end_cell = self._grid_start(b, name, stub_width, layer=1)
             end_hint = 1
         if start_cell is None or end_cell is None:
-            if os.environ.get("NL2BOARD_DEBUG"):
+            if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
                 print(f"[route] {name}: grid cell missing start={start_cell} end={end_cell}", flush=True)
             return fail()
         for cell in (start_cell, end_cell):
@@ -1919,7 +2143,7 @@ class Board:
                 start_layer, end_layer = sl, el
                 break
         if not path:
-            if os.environ.get("NL2BOARD_DEBUG"):
+            if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
                 try:
                     sa = grid.component_size(ga, start_layer)
                     sb = grid.component_size(gb, end_layer)
@@ -1987,6 +2211,15 @@ class Board:
             for a2, b2 in zip(run, run[1:]):
                 if (round(a2[0], 3), round(a2[1], 3)) == (round(b2[0], 3), round(b2[1], 3)):
                     continue
+                # The lattice blocks pad/via *points*, so a diagonal segment can
+                # still shave a corner and end up a few microns inside the DRC
+                # clearance.  Re-check the real segment against existing copper
+                # before committing it; a failed leg is rolled back as a whole.
+                if self._stub_score(name, a2, b2, width, layer) < 0.02:
+                    if os.environ.get("KICAD_PCB_AGENT_DEBUG"):
+                        print(f"[route] {name}: segment clearance reject "
+                              f"{a2}->{b2}", flush=True)
+                    return fail()
                 self._add_track(name, (a2[0], a2[1]), (b2[0], b2[1]), layer=layer)
                 grid.block_box(
                     (min(a2[0], b2[0]) - half, min(a2[1], b2[1]) - half,
@@ -1995,10 +2228,11 @@ class Board:
                 )
         return True
 
-    def route(self) -> tuple[int, int]:
+    def route(self, first_nets: set[str] | None = None) -> tuple[int, int]:
         grid = self._build_grid()
         routed = 0
         left = 0
+        retry = set(first_nets or ())
         # Ground is a plane on B.Cu; only the remaining nets need tracks.
         nets = [e for e in self.plan.get("nets", []) if not self._is_gnd(e["name"])]
         # Generic ordering: explicit route_first hints, then the widest power
@@ -2007,7 +2241,7 @@ class Board:
         first = {
             name for name, hint in self.net_hints.items() if hint.get("route_first")
         }
-        order = os.environ.get("NL2BOARD_ROUTE_ORDER", "width").strip().lower()
+        order = os.environ.get("KICAD_PCB_AGENT_ROUTE_ORDER", "width").strip().lower()
 
         def order_key(entry):
             pads = self._pad_points(entry["name"])
@@ -2023,7 +2257,7 @@ class Board:
             return (0 if entry["name"] in first else 1,
                     -self._width(entry["name"]), -len(pads), entry["name"])
 
-        nets.sort(key=order_key)
+        nets.sort(key=lambda entry: (0 if entry["name"] in retry else 1, order_key(entry)))
         for net_entry in nets:
             name = net_entry["name"]
             points = self._pad_points(name)
@@ -2203,7 +2437,7 @@ class Board:
         # A via is an obstacle on both layers for every later net: without this
         # the A* grid can route straight over it (tracks_crossing / short).
         if self.grid_router is not None:
-            radius = self.VIA_W / 2 + self.CLR + 0.05
+            radius = self.VIA_W / 2 + self.CLR + 0.2
             self.grid_router.block_box(
                 (x - radius, y - radius, x + radius, y + radius), (0, 1)
             )
@@ -2215,6 +2449,21 @@ class Board:
         hint = float(self.net_hints.get(net, {}).get("width_mm", 0.0) or 0.0)
         width = max(budget, hint) if (budget > 0 or hint > 0) else 0.15
         return max(0.15, min(0.4, width))
+
+    def reset_routing(self) -> None:
+        """Remove routed copper but keep placement, so a failed net can be
+        promoted to the front of a fresh pass.  This is a bounded, generic
+        rip-up: the whole routing is redone with the failed nets first, rather
+        than enumerating which existing track blocks which pin."""
+        for item in list(self.board.GetTracks()):
+            self.board.Remove(item)
+        self.tracks.clear()
+        self.vias.clear()
+        self.via_points.clear()
+        self.routed_boxes.clear()
+        self.routed_boxes_b.clear()
+        self.unrouted.clear()
+        self.grid_router = None
 
     def _add_track(
         self,
@@ -2276,6 +2525,62 @@ class Board:
             seg.SetStart(pcbnew.VECTOR2I(_mm(clamped[0][0]), _mm(clamped[0][1])))
             seg.SetEnd(pcbnew.VECTOR2I(_mm(clamped[1][0]), _mm(clamped[1][1])))
 
+    def nudge_vias_clear(self) -> int:
+        """Move vias a few tenths of a mm when a later track crowded them.
+
+        The A* grid is built once before routing, so a via placed by an early
+        net is invisible to a later net's search.  The final segment check
+        catches most cases, but a diagonal can still shave a lattice corner by
+        a few microns.  This pass is a generic DFM cleanup: it never changes
+        nets or topology, only a via position, and only when the move strictly
+        improves clearance.
+        """
+        vias = [t for t in self.board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T]
+        tracks = [t for t in self.board.GetTracks() if t.Type() == pcbnew.PCB_TRACE_T]
+        moved = 0
+        for via in vias:
+            pos = via.GetPosition()
+            vx, vy = _to_mm(pos.x), _to_mm(pos.y)
+            half = _to_mm(via.GetWidth(pcbnew.F_Cu)) / 2
+            net = via.GetNetCode()
+
+            def gap_at(x: float, y: float) -> float:
+                worst = 1e9
+                for tr in tracks:
+                    if tr.GetNetCode() == net:
+                        continue
+                    a = (_to_mm(tr.GetStart().x), _to_mm(tr.GetStart().y))
+                    b = (_to_mm(tr.GetEnd().x), _to_mm(tr.GetEnd().y))
+                    gap = _point_seg_dist((x, y), a, b) - half - _to_mm(tr.GetWidth()) / 2
+                    worst = min(worst, gap)
+                for other in vias:
+                    if other is via or other.GetNetCode() == net:
+                        continue
+                    p = other.GetPosition()
+                    gap = ((x - _to_mm(p.x)) ** 2 + (y - _to_mm(p.y)) ** 2) ** 0.5
+                    gap -= half + _to_mm(other.GetWidth(pcbnew.F_Cu)) / 2
+                    worst = min(worst, gap)
+                return worst
+
+            if gap_at(vx, vy) >= 0.11:
+                continue
+            best = None
+            for radius in (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4):
+                for ux, uy in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                               (0.7071, 0.7071), (-0.7071, 0.7071),
+                               (0.7071, -0.7071), (-0.7071, -0.7071)):
+                    nx, ny = vx + ux * radius, vy + uy * radius
+                    gap = gap_at(nx, ny)
+                    if gap >= 0.12:
+                        best = (nx, ny)
+                        break
+                if best:
+                    break
+            if best:
+                via.SetPosition(pcbnew.VECTOR2I(_mm(best[0]), _mm(best[1])))
+                moved += 1
+        return moved
+
     def save(self, path: Path) -> dict:
         try:
             ds = self.board.GetDesignSettings()
@@ -2315,7 +2620,7 @@ class Board:
 
 
 def main(argv: list[str]) -> int:
-    grid_override = os.environ.get("NL2BOARD_GRID_MM", "").strip()
+    grid_override = os.environ.get("KICAD_PCB_AGENT_GRID_MM", "").strip()
     if grid_override:
         # Diagnostic/quality knob: finer grids can squeeze through 0.5 mm
         # pitch connector fields at the cost of search time.
@@ -2330,17 +2635,16 @@ def main(argv: list[str]) -> int:
     board.place()
     board.outline()
     routed, failed = board.route()
-    sealed = 0  # disabled: dangling-seal moved the via but left stubs
-    if os.environ.get("NL2BOARD_DEBUG"):
-        print(f"[seal] {sealed} dangling groups closed", flush=True)
     stitched = board.stitch_open_ends()
     ground_vias = board.ground_vias()
+    moved_vias = board.nudge_vias_clear()
     board.add_ground_zone()
     board.refill_zones()
     stats = board.save(Path(argv[2]))
     stats["routed_legs"] = routed
     stats["unrouted_legs"] = failed
     stats["ground_vias"] = ground_vias
+    stats["moved_vias"] = moved_vias
     stats["stitched_ends"] = stitched
     stats["zones"] = len(board.board.Zones())
     stats["intent_failures"] = board.intent_failures

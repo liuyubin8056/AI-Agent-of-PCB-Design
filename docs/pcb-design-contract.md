@@ -1,7 +1,7 @@
 # PCB 设计契约（字段表）
 
-本文件是 nl2board PCB 阶段的**唯一字段契约**。prompt 只保留角色/目标/输出契约/阶段/知识包 id；
-数值口径与布局规范在 `src/nl2board/knowledge/`，规则编号见 `pcb-rule-catalog.md`。
+本文件是 kicad_pcb_agent PCB 阶段的**唯一字段契约**。prompt 只保留角色/目标/输出契约/阶段/知识包 id；
+数值口径与布局规范在 `src/kicad_pcb_agent/knowledge/`，规则编号见 `pcb-rule-catalog.md`。
 契约与知识冲突时，以本契约和确定性 audit 为准。
 
 ## 1. 设计 IR（designer 输出，`spec + ir + blocks_used`）

@@ -22,7 +22,7 @@
 
 ## 2. 内置 DC 求解器
 
-`nl2board/src/nl2board/behavior.py`：
+`kicad_pcb_agent/src/kicad_pcb_agent/behavior.py`：
 
 - 把网络视为节点，电阻/电源视为支路，GND 为 0V；
 - 固定电源节点用 Dirichlet 条件，其余节点解 `G·v = i`（高斯消元）；
@@ -40,7 +40,7 @@ ngspice -b 07_behavior.cir   # 可选：外部复跑；主流程用 KiCad 自带
 KiCad 10 的 Simulator 使用安装目录下的 `ngspice.dll`（Linux 为 `libngspice.so`）。KiCad 本身
 没有 `kicad-cli sim` 子命令，但该库可以被 headless 调用：
 
-- `nl2board/src/nl2board/ngspice_kicad.py` 通过 ctypes 加载 `ngSpice_Init` / `ngSpice_Circ`，
+- `kicad_pcb_agent/src/kicad_pcb_agent/ngspice_kicad.py` 通过 ctypes 加载 `ngSpice_Init` / `ngSpice_Circ`，
   跑一次 `.op`，返回节点电压；
 - `behavior.simulate()` 在导出 `.cir` 后自动调用它，`BehaviorReport.engine` 为
   `kicad-ngspice`，并与内置求解器逐节点比对（偏差 >5% 记 warning）；

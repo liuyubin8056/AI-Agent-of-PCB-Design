@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.runstore import new_run_id  # noqa: E402
+from kicad_pcb_agent.runstore import new_run_id  # noqa: E402
 
 
 class RunIdReservationTest(unittest.TestCase):

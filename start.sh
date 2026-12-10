@@ -23,7 +23,7 @@ export PYTHONPATH="$ROOT/src"
 export PYTHONIOENCODING=utf-8
 
 echo "==> doctor"
-"$PY" -m nl2board.cli doctor || { echo "[error] doctor failed" >&2; exit 1; }
+"$PY" -m kicad_pcb_agent.cli doctor || { echo "[error] doctor failed" >&2; exit 1; }
 
 port_busy() {
   "$PY" - "$1" <<'PY'
@@ -40,7 +40,7 @@ done
 
 URL="http://127.0.0.1:$PORT"
 echo "==> serving $URL"
-"$PY" -m nl2board.cli web --host 127.0.0.1 --port "$PORT" --no-browser &
+"$PY" -m kicad_pcb_agent.cli web --host 127.0.0.1 --port "$PORT" --no-browser &
 PID=$!
 trap 'kill "$PID" 2>/dev/null; exit 0' INT TERM
 
@@ -72,5 +72,5 @@ elif command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$URL"
 fi
 
-echo "nl2board running at $URL  (Ctrl+C to stop)"
+echo "KiCad-PCB-Agent running at $URL  (Ctrl+C to stop)"
 wait "$PID"

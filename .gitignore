@@ -3,6 +3,12 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.pytest-tmp*/
+.pytest-baseline/
+.pytest-cache-files-*/
+.tmp_diag/
+tests/.tmp/
+demo/out/
 .tmp/
 .test-tmp/
 .cache/
@@ -21,3 +27,7 @@ node_modules/
 *.tmp
 .DS_Store
 Thumbs.db
+
+# ELK node dependencies (install with: cd tools/elk && npm install)
+tools/elk/node_modules/
+docs/course/course-intro.pptx

@@ -1,0 +1,19 @@
+{
+  "ok": false,
+  "errors": [
+    {
+      "id": "SIM-EN-001",
+      "status": "fail",
+      "severity": "error",
+      "target": "U2:EN",
+      "message": "使能电平错误，器件被关断/未使能",
+      "evidence": "SYS = 0.000V，高有效应接近电源",
+      "failure_mode": "wrong_topology",
+      "measured": 0.0,
+      "limit": null,
+      "code": "SIM-EN-001",
+      "source": "behavior"
+    }
+  ],
+  "warnings": []
+}

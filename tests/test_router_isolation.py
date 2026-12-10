@@ -17,13 +17,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.config import find_kicad_cli, find_kicad_libs  # noqa: E402
-from nl2board.emitter import SchematicEmitter  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.render import KicadTools  # noqa: E402
-from nl2board.router import Router, segment_cells, to_cell  # noqa: E402
-from nl2board.schema import Design  # noqa: E402
-from nl2board.verify import check_netlist  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_cli, find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.emitter import SchematicEmitter  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.render import KicadTools  # noqa: E402
+from kicad_pcb_agent.router import Router, segment_cells, to_cell  # noqa: E402
+from kicad_pcb_agent.schema import Design  # noqa: E402
+from kicad_pcb_agent.verify import check_netlist  # noqa: E402
 
 BASE = Path(__file__).resolve().parents[1]
 SEED = BASE / "runs" / "20261208-180035-基于BQ24295的Li-ion充电板-支持5V-USB输入-具" / "05_repair2.json"

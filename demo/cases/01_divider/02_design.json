@@ -1,0 +1,99 @@
+{
+  "spec": {
+    "title": "12V 转 3.3V 电阻分压器",
+    "board_type": "power_divider",
+    "supply": "12V",
+    "functions": [
+      "将 12V 输入按 180/650 比例分压至约 3.32V",
+      "分压节点输出能力不低于 1mA（戴维南内阻约 130Ω）",
+      "输入与输出各用一个 2.54mm 2 脚排针，共用 GND"
+    ],
+    "constraints": [
+      "不使用有源稳压，输出随输入与负载变化（非稳压抽头）",
+      "R1 耗散约 160mW，选用 0.5W 电阻",
+      "R2/C1 为 0.25W 常规件",
+      "分压支路静态电流约 18.5mA",
+      "抽头节点需 100nF 旁路"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "J1",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "Conn_01x02",
+        "footprint": "",
+        "block": "输入接口",
+        "notes": "2.54mm 2 脚排针：pin1=+12V，pin2=GND",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "470R 0.5W 1%",
+        "footprint": "",
+        "block": "分压网络",
+        "notes": "上臂串联电阻，12V 到抽头，耗散约 160mW",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "180R 0.25W 1%",
+        "footprint": "",
+        "block": "分压网络",
+        "notes": "下臂分流电阻，抽头到 GND，决定分压比 180/650",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "输出接口",
+        "notes": "抽头节点对地旁路，抑制负载注入噪声",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector_Generic:Conn_01x02",
+        "value": "Conn_01x02",
+        "footprint": "",
+        "block": "输出接口",
+        "notes": "2.54mm 2 脚排针：pin1=3V3_OUT，pin2=GND",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "+12V",
+        "pins": [
+          "J1:Pin_1",
+          "R1:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "3V3_OUT",
+        "pins": [
+          "R1:2",
+          "R2:1",
+          "C1:1",
+          "J2:Pin_1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:Pin_2",
+          "R2:2",
+          "C1:2",
+          "J2:Pin_2"
+        ],
+        "class": "power"
+      }
+    ],
+    "no_connect": []
+  }
+}

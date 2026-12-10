@@ -3,27 +3,41 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nl2board"
+name = "kicad-pcb-agent"
 version = "0.1.0"
-description = "Natural language to KiCad schematics: LLM emits an IR, deterministic code emits the file."
+description = "Natural language to KiCad schematics and PCBs: an LLM writes an IR, deterministic code emits and verifies the files."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+keywords = ["kicad", "eda", "llm", "pcb", "schematic", "agent"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
 dependencies = [
   "pymupdf>=1.24",
 ]
+
+[project.urls]
+Repository = "https://github.com/liuyubin8056/AI-Agent-of-PCB-Design"
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 
 [project.scripts]
-nl2board = "nl2board.cli:main"
+kicad-pcb-agent = "kicad_pcb_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-nl2board = ["knowledge/*.json", "web/*.html"]
+kicad_pcb_agent = [
+  "knowledge/*.json",
+  "knowledge/*.md",
+  "knowledge/pcb/*.md",
+  "web/*.html",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

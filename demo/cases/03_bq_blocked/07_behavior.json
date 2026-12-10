@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "id": "SIM-EN-001",
+      "status": "fail",
+      "severity": "error",
+      "target": "U2:EN",
+      "message": "使能电平错误，器件被关断/未使能",
+      "evidence": "SYS = 0.000V，高有效应接近电源",
+      "failure_mode": "wrong_topology",
+      "measured": 0.0,
+      "limit": null
+    }
+  ],
+  "node_voltages": {
+    "+3V3": 3.3,
+    "+5V": 5.0,
+    "CHG_CE": 0.0,
+    "CHG_EN1": 5.0,
+    "CHG_EN2": 0.0,
+    "CHG_ILIM": 0.0,
+    "CHG_ISET": 0.0,
+    "CHG_TMR": 0.0,
+    "CHG_TS": 0.0,
+    "GND": 0.0,
+    "SYS": 0.0,
+    "USB_CC1": 0.0,
+    "USB_CC2": 0.0,
+    "VBAT": 0.0
+  },
+  "currents": {
+    "R1": 0.0,
+    "R2": 0.0,
+    "R3": 0.0,
+    "R4": 0.0,
+    "R5": 0.0,
+    "R7": 0.0,
+    "R8": 0.0,
+    "R9": 0.0
+  },
+  "warnings": [],
+  "engine": "kicad-ngspice",
+  "downgraded": false,
+  "ngspice": {
+    "_3v3": 3.3,
+    "_5v": 5.0,
+    "chg_en1": 5.0,
+    "chg_en2": 0.0,
+    "chg_ilim": 0.0,
+    "chg_iset": 0.0,
+    "chg_tmr": 0.0,
+    "chg_ts": 0.0,
+    "usb_cc1": 0.0,
+    "usb_cc2": 0.0
+  },
+  "summary": {
+    "total": 1,
+    "pass": 0,
+    "fail": 1,
+    "passed": false
+  }
+}

@@ -1,0 +1,1921 @@
+{
+  "board": {
+    "width_mm": 64.0,
+    "height_mm": 60.0,
+    "area_mm2": 3840.0,
+    "copper_layers": 2,
+    "layer_count": 2,
+    "layer_names": [
+      "F.Cu",
+      "B.Cu"
+    ],
+    "edge_clearance_min_mm": 0.35,
+    "outline": true,
+    "outline_segments": 4,
+    "drilled_holes": 95
+  },
+  "summary": {
+    "score": 19,
+    "verdict": "fail",
+    "failure_count": 12,
+    "warning_count": 8,
+    "info_count": 2,
+    "headline": "12 项阻断 / 8 项警告：A111、A120、A136、CONN-001、CONN-003、CONSTRAINT-001、KEEP-001；评分 19/100，不可直接投产"
+  },
+  "metrics": {
+    "footprints": 35,
+    "pads": 164,
+    "nets": 18,
+    "tracks": 196,
+    "track_length_mm": 899.96,
+    "vias": 58,
+    "zones": 1,
+    "drc_errors": 38,
+    "drc_warnings": 15,
+    "unconnected": 24,
+    "min_track_width_mm": 0.15,
+    "min_clearance_mm": 0.0,
+    "min_drill_mm": 0.2,
+    "min_annular_mm": 0.125,
+    "power_track_min_width_mm": 0.15,
+    "signal_track_min_width_mm": 0.15,
+    "via_count_per_net_max": 20,
+    "longest_net_mm": 241.59
+  },
+  "nets": [
+    {
+      "name": "+5V",
+      "pads": 9,
+      "tracks": 7,
+      "vias": 2,
+      "length_mm": 12.45,
+      "min_width_mm": 0.3,
+      "max_width_mm": 0.35,
+      "trunk_min_width_mm": 0.35,
+      "trunk_segments": 1,
+      "escape_min_width_mm": 0.3,
+      "escape_segments": 6,
+      "escape_length_mm": 8.45,
+      "connected_pads": 9,
+      "unconnected_pads": [],
+      "current_estimate_a": 1.0,
+      "recommended_width_mm": 0.3,
+      "verdict": "pass",
+      "class": "power",
+      "design_pads": 10,
+      "budget_basis": "5V 轨预算 1A（USB 输入档）"
+    },
+    {
+      "name": "+3V3",
+      "pads": 16,
+      "tracks": 73,
+      "vias": 8,
+      "length_mm": 241.59,
+      "min_width_mm": 0.25,
+      "max_width_mm": 0.25,
+      "trunk_min_width_mm": 0.25,
+      "trunk_segments": 25,
+      "escape_min_width_mm": 0.25,
+      "escape_segments": 48,
+      "escape_length_mm": 71.4,
+      "connected_pads": 16,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.6,
+      "recommended_width_mm": 0.148,
+      "verdict": "pass",
+      "class": "power",
+      "design_pads": 17,
+      "budget_basis": "AP2112K-3.3 额定 600mA"
+    },
+    {
+      "name": "GND",
+      "pads": 43,
+      "tracks": 7,
+      "vias": 20,
+      "length_mm": 9.7,
+      "min_width_mm": 0.25,
+      "max_width_mm": 0.25,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": 0.25,
+      "escape_segments": 7,
+      "escape_length_mm": 9.7,
+      "connected_pads": 43,
+      "unconnected_pads": [],
+      "current_estimate_a": 1.0,
+      "recommended_width_mm": 0.3,
+      "verdict": "pass",
+      "class": "power",
+      "design_pads": 29,
+      "budget_basis": "GND 回流按最大单路电流"
+    },
+    {
+      "name": "VFB",
+      "pads": 3,
+      "tracks": 11,
+      "vias": 4,
+      "length_mm": 64.14,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 6,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 5,
+      "escape_length_mm": 3.75,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 1.0,
+      "recommended_width_mm": 0.3,
+      "verdict": "fail",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "通用电源类预算"
+    },
+    {
+      "name": "EN_RST",
+      "pads": 4,
+      "tracks": 20,
+      "vias": 4,
+      "length_mm": 79.27,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 10,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 10,
+      "escape_length_mm": 13.07,
+      "connected_pads": 4,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 4,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "BOOT_IO0",
+      "pads": 3,
+      "tracks": 16,
+      "vias": 4,
+      "length_mm": 112.79,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 6,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 10,
+      "escape_length_mm": 14.48,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_CC1",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_CC2",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_DP_C",
+      "pads": 3,
+      "tracks": 10,
+      "vias": 2,
+      "length_mm": 72.56,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 3,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 7,
+      "escape_length_mm": 3.9,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_DM_C",
+      "pads": 3,
+      "tracks": 10,
+      "vias": 2,
+      "length_mm": 51.45,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 4,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 6,
+      "escape_length_mm": 4.37,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_DP",
+      "pads": 2,
+      "tracks": 9,
+      "vias": 4,
+      "length_mm": 32.72,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 5,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 4,
+      "escape_length_mm": 3.42,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "USB_DM",
+      "pads": 2,
+      "tracks": 7,
+      "vias": 2,
+      "length_mm": 52.16,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 4,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 3,
+      "escape_length_mm": 3.94,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "I2C_SDA",
+      "pads": 3,
+      "tracks": 9,
+      "vias": 2,
+      "length_mm": 56.05,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 5,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 4,
+      "escape_length_mm": 5.05,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "I2C_SCL",
+      "pads": 3,
+      "tracks": 17,
+      "vias": 4,
+      "length_mm": 115.07,
+      "min_width_mm": 0.15,
+      "max_width_mm": 0.15,
+      "trunk_min_width_mm": 0.15,
+      "trunk_segments": 9,
+      "escape_min_width_mm": 0.15,
+      "escape_segments": 8,
+      "escape_length_mm": 7.44,
+      "connected_pads": 3,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": 0.25,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 3,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "I2C_A0",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "I2C_A1",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "I2C_A2",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    },
+    {
+      "name": "TEMP_OS",
+      "pads": 2,
+      "tracks": 0,
+      "vias": 0,
+      "length_mm": 0,
+      "min_width_mm": null,
+      "max_width_mm": null,
+      "trunk_min_width_mm": null,
+      "trunk_segments": 0,
+      "escape_min_width_mm": null,
+      "escape_segments": 0,
+      "escape_length_mm": 0,
+      "connected_pads": 2,
+      "unconnected_pads": [],
+      "current_estimate_a": 0.0,
+      "recommended_width_mm": null,
+      "verdict": "pass",
+      "class": "signal",
+      "design_pads": 2,
+      "budget_basis": "信号网络（无需载流校核）"
+    }
+  ],
+  "components": [
+    {
+      "ref": "U1",
+      "footprint": "ESP32-S3-WROOM-1",
+      "value": "ESP32-S3-WROOM-1",
+      "x_mm": 22.508,
+      "y_mm": 25.883,
+      "rotation_deg": 90.0,
+      "pads": 62,
+      "courtyard_overlaps": [
+        "J2",
+        "C4",
+        "C5",
+        "C3",
+        "U3",
+        "C2",
+        "C1",
+        "J3"
+      ],
+      "edge_distance_mm": -4.94,
+      "thermal": {
+        "pad_area_mm2": 80.82,
+        "exposed_pad": true,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "U2",
+      "footprint": "VSSOP-8_3x3mm_P0.65mm",
+      "value": "LM75B",
+      "x_mm": 58.08,
+      "y_mm": 1.883,
+      "rotation_deg": 0.0,
+      "pads": 8,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.44,
+      "thermal": {
+        "pad_area_mm2": 6.5,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C7",
+      "footprint": "C_0805_2012Metric",
+      "value": "100uF",
+      "x_mm": 43.24,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+3V3",
+          "ic": "U1:2",
+          "distance_mm": 28.28
+        }
+      ]
+    },
+    {
+      "ref": "H4",
+      "footprint": "MountingHole_3.2mm_M3",
+      "value": "H4",
+      "x_mm": 50.59,
+      "y_mm": 45.09,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 11.5,
+      "thermal": {
+        "pad_area_mm2": 10.24,
+        "exposed_pad": true,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C9",
+      "footprint": "C_0805_2012Metric",
+      "value": "100nF",
+      "x_mm": 51.5,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+3V3",
+          "ic": "U1:2",
+          "distance_mm": 35.51
+        }
+      ]
+    },
+    {
+      "ref": "R1",
+      "footprint": "R_0805_2012Metric",
+      "value": "18k",
+      "x_mm": 56.83,
+      "y_mm": 49.92,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 5.19,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R4",
+      "footprint": "R_0805_2012Metric",
+      "value": "10k",
+      "x_mm": 28.11,
+      "y_mm": 58.52,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.23,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "J2",
+      "footprint": "PinHeader_1x02_P2.54mm_Vertical",
+      "value": "RESET",
+      "x_mm": 9.11,
+      "y_mm": 50.745,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 4.63,
+      "thermal": {
+        "pad_area_mm2": 5.78,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C4",
+      "footprint": "C_0805_2012Metric",
+      "value": "10uF",
+      "x_mm": 30.19,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": [
+        {
+          "net": "+5V",
+          "ic": "U3:8",
+          "distance_mm": 23.92
+        }
+      ]
+    },
+    {
+      "ref": "FID3",
+      "footprint": "Fiducial_1mm_Mask2mm",
+      "value": "FID3",
+      "x_mm": 61.5,
+      "y_mm": 47.0,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.7,
+      "thermal": {
+        "pad_area_mm2": 1.0,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R10",
+      "footprint": "R_0805_2012Metric",
+      "value": "4.7k",
+      "x_mm": 61.14,
+      "y_mm": 49.92,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.88,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "FID2",
+      "footprint": "Fiducial_1mm_Mask2mm",
+      "value": "FID2",
+      "x_mm": 61.5,
+      "y_mm": 13.5,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.7,
+      "thermal": {
+        "pad_area_mm2": 1.0,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R11",
+      "footprint": "R_0805_2012Metric",
+      "value": "0",
+      "x_mm": 1.71,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.34,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R12",
+      "footprint": "R_0805_2012Metric",
+      "value": "0",
+      "x_mm": 6.02,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.78,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C5",
+      "footprint": "C_0805_2012Metric",
+      "value": "10uF",
+      "x_mm": 34.54,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": [
+        {
+          "net": "+3V3",
+          "ic": "U1:2",
+          "distance_mm": 21.49
+        }
+      ]
+    },
+    {
+      "ref": "C3",
+      "footprint": "C_0805_2012Metric",
+      "value": "100nF",
+      "x_mm": 26.55,
+      "y_mm": 50.67,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 7.32,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+5V",
+          "ic": "U3:7",
+          "distance_mm": 21.26
+        }
+      ]
+    },
+    {
+      "ref": "R2",
+      "footprint": "R_0805_2012Metric",
+      "value": "10k",
+      "x_mm": 19.95,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.78,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R7",
+      "footprint": "R_0805_2012Metric",
+      "value": "22",
+      "x_mm": 39.85,
+      "y_mm": 57.69,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.33,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R9",
+      "footprint": "R_0805_2012Metric",
+      "value": "4.7k",
+      "x_mm": 48.74,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.78,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "U3",
+      "footprint": "MSOP-8_3x3mm_P0.65mm",
+      "value": "ADP3336ARMZ",
+      "x_mm": 3.21,
+      "y_mm": 50.778,
+      "rotation_deg": 0.0,
+      "pads": 8,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.33,
+      "thermal": {
+        "pad_area_mm2": 5.2,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "J1",
+      "footprint": "USB_C_Receptacle_Amphenol_12401548E4-2A",
+      "value": "USB_C_Receptacle",
+      "x_mm": 47.56,
+      "y_mm": 5.89,
+      "rotation_deg": 0.0,
+      "pads": 30,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.32,
+      "thermal": {
+        "pad_area_mm2": 13.11,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C2",
+      "footprint": "C_0805_2012Metric",
+      "value": "10uF",
+      "x_mm": 21.93,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+5V",
+          "ic": "U3:8",
+          "distance_mm": 15.66
+        }
+      ]
+    },
+    {
+      "ref": "R13",
+      "footprint": "R_0805_2012Metric",
+      "value": "0",
+      "x_mm": 10.33,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.78,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R3",
+      "footprint": "R_0805_2012Metric",
+      "value": "10k",
+      "x_mm": 23.53,
+      "y_mm": 57.69,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.33,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R14",
+      "footprint": "R_0805_2012Metric",
+      "value": "10k",
+      "x_mm": 55.047,
+      "y_mm": 5.679,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 5.03,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C1",
+      "footprint": "C_0805_2012Metric",
+      "value": "1uF",
+      "x_mm": 18.29,
+      "y_mm": 50.67,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 7.32,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "EN_RST",
+          "ic": "U1:3",
+          "distance_mm": 17.05
+        }
+      ]
+    },
+    {
+      "ref": "C8",
+      "footprint": "C_0805_2012Metric",
+      "value": "100nF",
+      "x_mm": 46.87,
+      "y_mm": 50.67,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 7.32,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+3V3",
+          "ic": "U1:2",
+          "distance_mm": 33.05
+        }
+      ]
+    },
+    {
+      "ref": "R6",
+      "footprint": "R_0805_2012Metric",
+      "value": "5.1k",
+      "x_mm": 36.27,
+      "y_mm": 56.96,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 1.78,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "FID1",
+      "footprint": "Fiducial_1mm_Mask2mm",
+      "value": "FID1",
+      "x_mm": 48.5,
+      "y_mm": 24.5,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 14.7,
+      "thermal": {
+        "pad_area_mm2": 1.0,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R5",
+      "footprint": "R_0805_2012Metric",
+      "value": "5.1k",
+      "x_mm": 62.52,
+      "y_mm": 57.69,
+      "rotation_deg": 90.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 0.22,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "H1",
+      "footprint": "MountingHole_3.2mm_M3",
+      "value": "H1",
+      "x_mm": 50.59,
+      "y_mm": 18.59,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 11.5,
+      "thermal": {
+        "pad_area_mm2": 10.24,
+        "exposed_pad": true,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "H3",
+      "footprint": "MountingHole_3.2mm_M3",
+      "value": "H3",
+      "x_mm": 57.59,
+      "y_mm": 56.02,
+      "rotation_deg": 0.0,
+      "pads": 1,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 2.07,
+      "thermal": {
+        "pad_area_mm2": 10.24,
+        "exposed_pad": true,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "R8",
+      "footprint": "R_0805_2012Metric",
+      "value": "22",
+      "x_mm": 47.077,
+      "y_mm": 13.705,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 13.06,
+      "thermal": {
+        "pad_area_mm2": 2.87,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "J3",
+      "footprint": "PinHeader_1x02_P2.54mm_Vertical",
+      "value": "BOOT",
+      "x_mm": 13.6,
+      "y_mm": 50.745,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 4.63,
+      "thermal": {
+        "pad_area_mm2": 5.78,
+        "exposed_pad": false,
+        "thermal_vias": 0
+      },
+      "decoupling": []
+    },
+    {
+      "ref": "C6",
+      "footprint": "C_0805_2012Metric",
+      "value": "100nF",
+      "x_mm": 38.89,
+      "y_mm": 49.95,
+      "rotation_deg": 0.0,
+      "pads": 2,
+      "courtyard_overlaps": [],
+      "edge_distance_mm": 8.77,
+      "thermal": {
+        "pad_area_mm2": 2.9,
+        "exposed_pad": false,
+        "thermal_vias": 1
+      },
+      "decoupling": [
+        {
+          "net": "+3V3",
+          "ic": "U1:2",
+          "distance_mm": 24.74
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "code": "A111",
+      "severity": "error",
+      "category": "drc",
+      "target": "courtyards_overlap",
+      "message": "DRC 检查「courtyards_overlap」报 3 项错误：Courtyards overlap",
+      "evidence": "type=courtyards_overlap count=3 severity=error",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A111",
+      "severity": "error",
+      "category": "drc",
+      "target": "items_not_allowed",
+      "message": "DRC 检查「items_not_allowed」报 11 项错误：Items not allowed",
+      "evidence": "type=items_not_allowed count=11 severity=error",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A120",
+      "severity": "error",
+      "category": "power",
+      "target": "VFB",
+      "message": "VFB 主干（≥2mm 段）最窄 0.15mm；1.00A 预算（通用电源类预算）按 IPC-2221 10°C/1oz 需 0.30mm，低于 80% 阈值 0.24mm",
+      "evidence": "trunk=6 段 / 64.1mm；min=0.150mm, ipc_required=0.300mm, threshold=0.250mm, I=1.00A, basis=通用电源类预算, ΔT=10°C, 1oz external",
+      "fix": "把 VFB 主干从 0.15mm 加宽到 >=0.30mm（建议 0.4mm），或对该段铺铜/开窗加锡"
+    },
+    {
+      "code": "A136",
+      "severity": "error",
+      "category": "placement",
+      "target": "C1,C2,C3,C4,C5,J2,J3,U1,U3",
+      "message": "8 对元件的 courtyard 重叠，贴片/返修空间不足",
+      "evidence": "U1-J2 3.21mm²；U1-C4 3.10mm²；U1-C5 2.85mm²；U1-C3 1.79mm²；U1-U3 5.44mm²；U1-C2 3.10mm²",
+      "fix": "按重叠面积重排元件，courtyard 之间至少留 0.2mm（密集区 0.3mm）"
+    },
+    {
+      "code": "CONN-001",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "GND, +3V3, I2C_SDA, TEMP_OS, I2C_A2, I2C_A1",
+      "message": "存在 24 处未连接网络，板子不能投板",
+      "detail": "DRC 的 unconnected 是确定性事实；必须补线/补 via 后重跑，不能靠评审解释。",
+      "evidence": "填充区[GND]在 B.Cu 上, 优先级 0；F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]；走线 [+3V3] (B.Cu), 长度: 6.0000 mm；走线 [+3V3] (F.Cu), 长度: 0.6175 mm；走线 [+3V3] (F.Cu), 长度: 1.9882 mm",
+      "fix": "逐网补线或在换层处补回流 via，重跑 DRC 直到 unconnected=0。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "count": 24
+      },
+      "refs": [
+        "GND",
+        "+3V3",
+        "I2C_SDA",
+        "TEMP_OS",
+        "I2C_A2",
+        "I2C_A1",
+        "I2C_A0",
+        "VFB",
+        "+5V",
+        "USB_DP_C",
+        "USB_CC1",
+        "USB_DM_C",
+        "USB_CC2"
+      ]
+    },
+    {
+      "code": "CONN-003",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "+5V, I2C_SDA, USB_DM_C, USB_DP_C, VFB, I2C_A0",
+      "message": "布线器有 15 个 leg 未布通（不是 DRC 误报）",
+      "detail": "这些 leg 在布线阶段就被放弃，KiCad 只会把它们显示为 unconnected；必须重试/拆线重布，不能把“已处理”当作“已连接”。",
+      "evidence": "+5V @ [20.98, 49.95] (no legal leg to the connected component)；+5V @ [26.55, 51.62] (no legal leg to the connected component)；+5V @ [29.24, 49.95] (no legal leg to the connected component)；+5V @ [5.32, 50.45] (no legal leg to the connected component)；+5V @ [5.32, 49.8] (no legal leg to the connected component)；I2C_SDA @ [55.97, 0.91] (no legal leg to the connected component)；USB_DM_C @ [47.16, 2.18] (no legal leg to the connected component)；USB_DP_C @ [47.96, 2.18] (no legal leg to the connected component)；VFB @ [5.32, 51.75] (no legal leg to the connected component)；I2C_A0 @ [0.8, 56.96] (no legal leg to the connected component)",
+      "fix": "调整网序/扩大逃逸搜索，或对阻挡网做有界 rip-up 后重试；仍失败则明确阻断。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "count": 15
+      },
+      "refs": [
+        "+5V",
+        "I2C_SDA",
+        "USB_DM_C",
+        "USB_DP_C",
+        "VFB",
+        "I2C_A0",
+        "I2C_A1",
+        "I2C_A2",
+        "TEMP_OS",
+        "USB_CC1",
+        "USB_CC2"
+      ]
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "error",
+      "category": "constraint",
+      "target": "C7~U1",
+      "message": "约束未满足：near C7~U1",
+      "detail": "来源=layout；目标=5.0；实测=31.77；centers 31.77mm",
+      "evidence": "centers 31.77mm",
+      "fix": "按约束的目标值重新布局/改参数；不能满足时明确写出原因。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unmet_constraint",
+      "measurements": {
+        "constraint": "NEAR-2",
+        "kind": "near",
+        "limit": 5.0,
+        "measured": 31.77
+      },
+      "refs": [
+        "C7~U1"
+      ]
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "error",
+      "category": "constraint",
+      "target": "R7~J1",
+      "message": "约束未满足：near R7~J1",
+      "detail": "来源=layout；目标=8.0；实测=52.37；centers 52.37mm",
+      "evidence": "centers 52.37mm",
+      "fix": "按约束的目标值重新布局/改参数；不能满足时明确写出原因。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unmet_constraint",
+      "measurements": {
+        "constraint": "NEAR-0",
+        "kind": "near",
+        "limit": 8.0,
+        "measured": 52.37
+      },
+      "refs": [
+        "R7~J1"
+      ]
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1",
+      "message": "网络 +3V3 有 1 段走线穿过 U1 的 keepout 区",
+      "detail": "keepout 内禁止走线；天线净空被破坏会直接恶化射频性能。",
+      "evidence": "net=+3V3；segments=1 length=0.65mm；at=(1.10,49.80)；keepout_bbox=(-5.24, 1.88, 15.76, 49.88)",
+      "fix": "重布该网络绕开 keepout（换层/绕行），并在布线网格中把 keepout 设为硬障碍。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "net": "+3V3",
+        "segments": 1,
+        "length_mm": 0.65,
+        "keepout": "U1"
+      },
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1",
+      "message": "网络 EN_RST 有 2 段走线穿过 U1 的 keepout 区",
+      "detail": "keepout 内禁止走线；天线净空被破坏会直接恶化射频性能。",
+      "evidence": "net=EN_RST；segments=2 length=4.41mm；at=(9.11,49.37)；keepout_bbox=(-5.24, 1.88, 15.76, 49.88)",
+      "fix": "重布该网络绕开 keepout（换层/绕行），并在布线网格中把 keepout 设为硬障碍。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "net": "EN_RST",
+        "segments": 2,
+        "length_mm": 4.413,
+        "keepout": "U1"
+      },
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1",
+      "message": "网络 BOOT_IO0 有 2 段走线穿过 U1 的 keepout 区",
+      "detail": "keepout 内禁止走线；天线净空被破坏会直接恶化射频性能。",
+      "evidence": "net=BOOT_IO0；segments=2 length=7.47mm；at=(13.60,50.74)；keepout_bbox=(-5.24, 1.88, 15.76, 49.88)",
+      "fix": "重布该网络绕开 keepout（换层/绕行），并在布线网格中把 keepout 设为硬障碍。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "net": "BOOT_IO0",
+        "segments": 2,
+        "length_mm": 7.466,
+        "keepout": "U1"
+      },
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1",
+      "message": "过孔落在 U1 的 keepout 区内",
+      "detail": "",
+      "evidence": "net=EN_RST；at=(9.11,49.37)",
+      "fix": "移走过孔或改为绕行换层。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "keepout": "U1"
+      },
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_edge_clearance",
+      "message": "DRC 检查「silk_edge_clearance」报 2 项警告：Silkscreen clipped by board edge",
+      "evidence": "type=silk_edge_clearance count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_over_copper",
+      "message": "DRC 检查「silk_over_copper」报 4 项警告：Silkscreen clipped by solder mask",
+      "evidence": "type=silk_over_copper count=4 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_overlap",
+      "message": "DRC 检查「silk_overlap」报 1 项警告：Silkscreen clearance",
+      "evidence": "type=silk_overlap count=1 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "track_dangling",
+      "message": "DRC 检查「track_dangling」报 6 项警告：Track has unconnected end",
+      "evidence": "type=track_dangling count=6 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "via_dangling",
+      "message": "DRC 检查「via_dangling」报 2 项警告：Via is not connected or connected on only one layer",
+      "evidence": "type=via_dangling count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+    },
+    {
+      "code": "A135",
+      "severity": "warning",
+      "category": "manufacturing",
+      "target": "U1",
+      "message": "2 处丝印压住焊盘（U1 等 1 个封装），回流时会造成焊锡偏移/丝印残留在焊盘",
+      "evidence": "U1:U1:14(USB_DP)；U1:U1:27(BOOT_IO0)",
+      "fix": "调整丝印线或开启阻焊裁剪（solder mask clipping）；丝印到焊盘/开窗保持 >=0.15mm"
+    },
+    {
+      "code": "A140",
+      "severity": "warning",
+      "category": "placement",
+      "target": "U2/C2/C6",
+      "message": "去耦布置不合格：C7 +3V3 距 U1:2 28.3mm；C9 +3V3 距 U1:2 35.5mm；C4 +5V 距 U3:8 23.9mm；C5 +3V3 距 U1:2 21.5mm；C3 +5V 距 U3:7 21.3mm；C2 +5V 距 U3:8 15.7mm；C1 EN_RST 距 U1:3 17.1mm；C8 +3V3 距 U1:2 33.0mm；C6 +3V3 距 U1:2 24.7mm",
+      "evidence": "C7 +3V3 距 U1:2 28.3mm；C9 +3V3 距 U1:2 35.5mm；C4 +5V 距 U3:8 23.9mm；C5 +3V3 距 U1:2 21.5mm；C3 +5V 距 U3:7 21.3mm；C2 +5V 距 U3:8 15.7mm；C1 EN_RST 距 U1:3 17.1mm；C8 +3V3 距 U1:2 33.0mm；C6 +3V3 距 U1:2 24.7mm",
+      "fix": "在 U2 的 VIN(1)/VOUT(5) 各 2mm 内加 100nF 0402/0603，把 C6 1uF 移到距 VOUT <=3mm，C2 10uF 移到 U2 VIN 与电池入口之间"
+    },
+    {
+      "code": "CONN-002",
+      "severity": "warning",
+      "category": "connectivity",
+      "target": "+3V3, +5V",
+      "message": "有 6 段走线悬空（端点未落在焊盘/过孔/其他走线上）",
+      "detail": "悬空段通常是换层缺 via 或布线中断，会在实物上形成天线。",
+      "evidence": "走线 [+3V3] (B.Cu), 长度: 6.5000 mm；走线 [+3V3] (B.Cu), 长度: 6.0000 mm；走线 [+5V] (F.Cu), 长度: 0.9250 mm；走线 [+5V] (F.Cu), 长度: 0.9250 mm；走线 [+5V] (B.Cu), 长度: 1.9961 mm；走线 [+5V] (B.Cu), 长度: 1.9854 mm",
+      "fix": "删除多余段，或在换层点补 via 后重跑 DRC。",
+      "kind": "rule",
+      "confidence": "high",
+      "failure_mode": "unknown",
+      "measurements": {
+        "count": 6
+      },
+      "refs": [
+        "+3V3",
+        "+5V"
+      ]
+    },
+    {
+      "code": "A112",
+      "severity": "info",
+      "category": "drc",
+      "target": "drc-config",
+      "message": "DRC 忽略了 5 类检查（missing_courtyard, track_not_centered_on_via, tuning_profile_track_geometries, footprint_filters_mismatch, footprint_type_mismatch），其中 courtyard/封装过滤检查由本审计独立复核，但丝印/焊盘间距仍可能漏检",
+      "evidence": "ignored_checks=['missing_courtyard', 'track_not_centered_on_via', 'tuning_profile_track_geometries', 'footprint_filters_mismatch', 'footprint_type_mismatch']",
+      "fix": "在发布前用完整规则集（去掉 ignore）复跑一次 DRC，或逐项确认忽略理由"
+    },
+    {
+      "code": "A151",
+      "severity": "info",
+      "category": "documentation",
+      "target": "test-point",
+      "message": "无测试点：VBUS/BAT/SYS/+3V3 四条电源轨都没有探测焊盘，Bring-up 只能探连接器",
+      "evidence": "test_points=0, power_rails=4",
+      "fix": "给 4 条电源轨各加 1 个 1.5mm 测试焊盘（或 0.8mm 过孔测试点），并加丝印标注轨名"
+    }
+  ],
+  "strengths": [
+    "板框闭合：64.00×60.00mm 矩形（38.4cm²），Edge.Cuts 4 段无缺口，2 层铜",
+    "164 个焊盘全部有编号；最小钻孔 0.20mm >= 0.30mm、最小环宽 0.125mm >= 0.13mm",
+    "最小走线 0.15mm >= 0.15mm 工艺下限；无短路（shorting_items=0）",
+    "35 个位号全部在 F.SilkS 可见（无隐藏位号）"
+  ],
+  "coverage": {
+    "design_pads": 94,
+    "board_pads": 164,
+    "missing_pads": [],
+    "extra_pads": [],
+    "duplicate_pads": [],
+    "unused_pins": [
+      "U1:4",
+      "U1:5",
+      "U1:6",
+      "U1:7",
+      "U1:8",
+      "U1:9",
+      "U1:10",
+      "U1:15",
+      "U1:16",
+      "U1:17",
+      "U1:18",
+      "U1:19",
+      "U1:20",
+      "U1:21",
+      "U1:22",
+      "U1:23",
+      "U1:24",
+      "U1:25",
+      "U1:26",
+      "U1:28",
+      "U1:29",
+      "U1:30",
+      "U1:31",
+      "U1:32",
+      "U1:33",
+      "U1:34",
+      "U1:35",
+      "U1:36",
+      "U1:37",
+      "U1:38",
+      "U1:39",
+      "J1:A2",
+      "J1:A3",
+      "J1:A8",
+      "J1:A10",
+      "J1:A11",
+      "J1:B2",
+      "J1:B3",
+      "J1:B8",
+      "J1:B10",
+      "J1:B11"
+    ],
+    "mechanical_pads": 17,
+    "design_components": 29,
+    "placed_components": 35,
+    "missing_components": [],
+    "unresolved_pins": [],
+    "nets_with_lt2_pads": [],
+    "unassigned_board_pads": 58
+  },
+  "drc": {
+    "groups": [
+      {
+        "type": "courtyards_overlap",
+        "count": 3,
+        "severity": "error"
+      },
+      {
+        "type": "items_not_allowed",
+        "count": 11,
+        "severity": "error"
+      },
+      {
+        "type": "silk_edge_clearance",
+        "count": 2,
+        "severity": "warning"
+      },
+      {
+        "type": "silk_over_copper",
+        "count": 4,
+        "severity": "warning"
+      },
+      {
+        "type": "silk_overlap",
+        "count": 1,
+        "severity": "warning"
+      },
+      {
+        "type": "track_dangling",
+        "count": 6,
+        "severity": "warning"
+      },
+      {
+        "type": "unconnected_items",
+        "count": 24,
+        "severity": "error"
+      },
+      {
+        "type": "via_dangling",
+        "count": 2,
+        "severity": "warning"
+      }
+    ],
+    "ignored_checks": [
+      "missing_courtyard",
+      "track_not_centered_on_via",
+      "tuning_profile_track_geometries",
+      "footprint_filters_mismatch",
+      "footprint_type_mismatch"
+    ]
+  },
+  "rules": {
+    "name": "JLCPCB 4/4mil 2-layer (0.10mm)",
+    "track_width_mm": 0.1,
+    "clearance_mm": 0.1,
+    "drill_mm": 0.2,
+    "annular_mm": 0.1,
+    "edge_clearance_mm": 0.3,
+    "power_min_width_mm": 0.4
+  },
+  "rule_matrix": [
+    {
+      "code": "A111",
+      "severity": "error",
+      "count": 7
+    },
+    {
+      "code": "A120",
+      "severity": "error",
+      "count": 1
+    },
+    {
+      "code": "A136",
+      "severity": "error",
+      "count": 1
+    },
+    {
+      "code": "CONN-001",
+      "severity": "error",
+      "count": 1
+    },
+    {
+      "code": "CONN-003",
+      "severity": "error",
+      "count": 1
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "error",
+      "count": 2
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "count": 4
+    },
+    {
+      "code": "A135",
+      "severity": "warning",
+      "count": 1
+    },
+    {
+      "code": "A140",
+      "severity": "warning",
+      "count": 1
+    },
+    {
+      "code": "CONN-002",
+      "severity": "warning",
+      "count": 1
+    },
+    {
+      "code": "A112",
+      "severity": "info",
+      "count": 1
+    },
+    {
+      "code": "A151",
+      "severity": "info",
+      "count": 1
+    }
+  ],
+  "functional": {
+    "rails": {
+      "+5V": 5.0,
+      "+3V3": 3.3
+    },
+    "checks": [
+      {
+        "id": "BUS-PU-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "I2C_SCL",
+        "message": "I2C 上拉 R10=4.7k",
+        "evidence": "[('R10', 4700.0)]",
+        "failure_mode": "wrong_value",
+        "measured": 4700.0,
+        "limit": "1k..10k",
+        "advisory": false
+      },
+      {
+        "id": "BUS-PU-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "I2C_SDA",
+        "message": "I2C 上拉 R9=4.7k",
+        "evidence": "[('R9', 4700.0)]",
+        "failure_mode": "wrong_value",
+        "measured": 4700.0,
+        "limit": "1k..10k",
+        "advisory": false
+      },
+      {
+        "id": "PWR-EN-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "U3 / GND",
+        "message": "低有效使能脚接地，器件处于使能状态",
+        "evidence": "enable_net=GND, active_low=True",
+        "failure_mode": "wrong_topology",
+        "measured": null,
+        "limit": null,
+        "advisory": false
+      },
+      {
+        "id": "PWR-FB-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "U3 / +3V3",
+        "message": "反馈分压 R1=18000Ω / R2=10000Ω → 3.298V，目标 3.30V",
+        "evidence": "vref=1.178V, Rtop=18000Ω, Rbot=10000Ω",
+        "failure_mode": "wrong_value",
+        "measured": 3.298,
+        "limit": 3.3,
+        "advisory": false
+      },
+      {
+        "id": "USB-CC-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "USB_CC1",
+        "message": "CC 对地电阻 R5=5.1k",
+        "evidence": "[('R5', 5100.0)]",
+        "failure_mode": "wrong_value",
+        "measured": 5100.0,
+        "limit": "4.5k..5.5k",
+        "advisory": false
+      },
+      {
+        "id": "USB-CC-001",
+        "status": "pass",
+        "severity": "error",
+        "target": "USB_CC2",
+        "message": "CC 对地电阻 R6=5.1k",
+        "evidence": "[('R6', 5100.0)]",
+        "failure_mode": "wrong_value",
+        "measured": 5100.0,
+        "limit": "4.5k..5.5k",
+        "advisory": false
+      }
+    ],
+    "warnings": [],
+    "downgraded": false,
+    "summary": {
+      "total": 6,
+      "pass": 6,
+      "warning": 0,
+      "fail": 0,
+      "passed": true
+    }
+  },
+  "constraints": {
+    "entries": [
+      {
+        "id": "NEAR-0",
+        "source": "layout",
+        "kind": "near",
+        "target": "R7~J1",
+        "limit": 8.0,
+        "measured": 52.37,
+        "status": "fail",
+        "evidence": "centers 52.37mm",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "NEAR-1",
+        "source": "layout",
+        "kind": "near",
+        "target": "R8~J1",
+        "limit": 8.0,
+        "measured": 7.83,
+        "status": "pass",
+        "evidence": "centers 7.83mm",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "NEAR-2",
+        "source": "layout",
+        "kind": "near",
+        "target": "C7~U1",
+        "limit": 5.0,
+        "measured": 31.77,
+        "status": "fail",
+        "evidence": "centers 31.77mm",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "NEAR-3",
+        "source": "layout",
+        "kind": "near",
+        "target": "R14~U2",
+        "limit": 5.0,
+        "measured": 4.86,
+        "status": "pass",
+        "evidence": "centers 4.86mm",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-0",
+        "source": "spec",
+        "kind": "text",
+        "target": "2 层 FR4 板，底层完整地平面，天线区域禁铺铜",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-1",
+        "source": "spec",
+        "kind": "text",
+        "target": "USB 2.0 差分对内等长 ≤5 mil，参考地连续，不跨分割",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-2",
+        "source": "spec",
+        "kind": "text",
+        "target": "+5V（USB-C VBUS）入口 / LDO 输入输出 / U1 3V3 / U2 VDD 均有 bulk + 100 nF 本地去耦",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-3",
+        "source": "spec",
+        "kind": "text",
+        "target": "3.3 V 输出在 0–500 mA 范围内 ±3%，RF 瞬态不低于约 3.0 V",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-4",
+        "source": "spec",
+        "kind": "text",
+        "target": "I2C SDA/SCL 各 4.7k 上拉到 3.3 V",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-5",
+        "source": "spec",
+        "kind": "text",
+        "target": "LM75B A0/A1/A2 全部接 GND 确定地址 0x48，O.S. 上拉不浮空",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-6",
+        "source": "spec",
+        "kind": "text",
+        "target": "USB-C CC1/CC2 各 5.1k 下拉（sink 角色），SBU/SS 引脚明确未用",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-7",
+        "source": "spec",
+        "kind": "text",
+        "target": "ESD 防护缺口已知：本版未装 USB ESD 阵列，产品化需后续补上",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-8",
+        "source": "spec",
+        "kind": "text",
+        "target": "图纸幅面采用 A3（或等效放大文本 ≥1.27 mm），各功能块分区清晰，标签在 fit-page 下可读",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-9",
+        "source": "spec",
+        "kind": "text",
+        "target": "输入轨统一命名为 +5V（对应 USB-C VBUS），C2/C3/C4 与 LDO 输入使用同一电源符号/标签",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-10",
+        "source": "spec",
+        "kind": "text",
+        "target": "USB_DP/USB_DM 从 R7/R8 直接进入主控区块，或使用同名网络标签，避免长距离绕行",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-11",
+        "source": "spec",
+        "kind": "text",
+        "target": "TEMP_OS 在 U2:O.S. 与 R14 两端均放置清晰、短而分离的网络标签，远离 NC 标记",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      },
+      {
+        "id": "TEXT-12",
+        "source": "spec",
+        "kind": "text",
+        "target": "右侧电源区块标题为 电源/稳压，不得再标为 时钟/指示；C7/C8 保持在主控去耦区",
+        "limit": null,
+        "measured": null,
+        "status": "unverified",
+        "evidence": "free-text requirement; needs human/reviewer confirmation",
+        "failure_mode": "unmet_constraint"
+      }
+    ],
+    "summary": {
+      "total": 17,
+      "pass": 2,
+      "fail": 2,
+      "unverified": 13
+    }
+  },
+  "facts": {
+    "components": 29,
+    "missing_pin_numbers": 0,
+    "orphan_pad_numbers": 0,
+    "keepouts": 1
+  },
+  "assumptions": {
+    "rules": {
+      "name": "JLCPCB 4/4mil 2-layer (0.10mm)",
+      "track_width_mm": 0.1,
+      "clearance_mm": 0.1,
+      "drill_mm": 0.2,
+      "annular_mm": 0.1,
+      "edge_clearance_mm": 0.3,
+      "power_min_width_mm": 0.4
+    },
+    "ipc2221": "external layer, 1oz copper, ΔT=10°C",
+    "power_budgets": "VBUS 1.0A (BQ24075 ILIM=1.5k), BAT 1.0A (charge limit), SYS 1.0A (charge+system), +3V3 0.6A (AP2112K), GND 1.0A return; A120 只看 >=2mm 主干段，细间距逃逸短桩另记 A121 info"
+  }
+}

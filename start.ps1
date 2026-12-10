@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  One-click launcher for the nl2board web app (backend + built-in frontend).
+  One-click launcher for the KiCad-PCB-Agent web app (backend + built-in frontend).
 
 .DESCRIPTION
   Checks Python, the .env API key and the KiCad toolchain, picks a free port,
@@ -87,7 +87,7 @@ Write-Ok ".env found"
 # ---------------------------------------------------------------- doctor
 if (-not $SkipDoctor) {
     Write-Step "Environment self-check (doctor)"
-    $doctorOut = & $Python @pyArgs -m nl2board.cli doctor 2>&1 | Out-String
+    $doctorOut = & $Python @pyArgs -m kicad_pcb_agent.cli doctor 2>&1 | Out-String
     Write-Host $doctorOut.TrimEnd()
     if ($doctorOut -match "missing") {
         Fail "doctor reports missing pieces (see above). Fix them or run with -SkipDoctor."
@@ -144,10 +144,10 @@ Write-Ok "port $Port is free"
 $BaseUrl = "http://127.0.0.1:$Port"
 
 # ---------------------------------------------------------------- start
-Write-Step "Start nl2board (backend + frontend on one process)"
+Write-Step "Start KiCad-PCB-Agent (backend + frontend on one process)"
 $serverArgs = @()
 $serverArgs += $pyArgs
-$serverArgs += @("-m", "nl2board.cli", "web", "--host", "127.0.0.1", "--port", "$Port", "--no-browser")
+$serverArgs += @("-m", "kicad_pcb_agent.cli", "web", "--host", "127.0.0.1", "--port", "$Port", "--no-browser")
 $proc = Start-Process -FilePath $Python -ArgumentList $serverArgs -NoNewWindow -PassThru -WorkingDirectory $Root
 
 $healthy = $false
@@ -179,7 +179,7 @@ if ($SmokeTest) {
 }
 
 Write-Host ""
-Write-Host "nl2board is running" -ForegroundColor Green
+Write-Host "KiCad-PCB-Agent is running" -ForegroundColor Green
 Write-Host "  web    : $BaseUrl" -ForegroundColor Gray
 Write-Host "  runs   : $BaseUrl/runs/" -ForegroundColor Gray
 Write-Host "  stop   : Ctrl+C or close this window" -ForegroundColor Gray
@@ -191,5 +191,5 @@ try {
     if (-not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     }
-    Write-Host "nl2board stopped." -ForegroundColor Yellow
+    Write-Host "KiCad-PCB-Agent stopped." -ForegroundColor Yellow
 }

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.session_store import SessionError, SessionStore  # noqa: E402
+from kicad_pcb_agent.session_store import SessionError, SessionStore  # noqa: E402
 
 
 class SessionStoreTests(unittest.TestCase):

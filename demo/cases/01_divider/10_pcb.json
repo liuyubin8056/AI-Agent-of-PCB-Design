@@ -1,0 +1,762 @@
+{
+  "board": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb\\pcb.kicad_pcb",
+  "footprints": 5,
+  "nets": 3,
+  "skipped": [],
+  "built": true,
+  "stats": {
+    "footprints": 11,
+    "tracks": 34,
+    "nets": 3,
+    "outline": [
+      -0.01,
+      -0.01,
+      14.99,
+      31.0
+    ],
+    "routed_legs": 4,
+    "unrouted_legs": 0,
+    "ground_vias": 2,
+    "stitched_ends": 0,
+    "zones": 1,
+    "intent_failures": [
+      "H2 skipped: overlaps another mechanical part"
+    ],
+    "board_mm": [
+      15.0,
+      31.0
+    ],
+    "mechanical": [
+      "FID1",
+      "FID2",
+      "FID3",
+      "H1",
+      "H3",
+      "H4"
+    ],
+    "unrouted": [],
+    "mechanical_counts": {
+      "mounting_holes": 3,
+      "fiducials": 3,
+      "requested_holes": 4,
+      "requested_fiducials": 3
+    },
+    "fp_keepouts": 0
+  },
+  "drc": {
+    "violations": 5,
+    "errors": 0,
+    "unconnected": 0,
+    "path": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb\\pcb_drc.json",
+    "items": [
+      {
+        "description": "Silkscreen clipped by board edge",
+        "items": [
+          {
+            "description": "Edge.Cuts 上的 线段",
+            "pos": {
+              "x": -0.005,
+              "y": -0.005
+            },
+            "uuid": "f7be854d-495f-45d3-982b-28114705751c"
+          },
+          {
+            "description": "H1 的参考字段",
+            "pos": {
+              "x": 7.89,
+              "y": -0.48
+            },
+            "uuid": "2d11f4b9-0c20-4d4a-a893-ac6fda25fe2a"
+          }
+        ],
+        "severity": "warning",
+        "type": "silk_edge_clearance"
+      },
+      {
+        "description": "Silkscreen clipped by board edge",
+        "items": [
+          {
+            "description": "Edge.Cuts 上的 线段",
+            "pos": {
+              "x": -0.005,
+              "y": -0.005
+            },
+            "uuid": "f7be854d-495f-45d3-982b-28114705751c"
+          },
+          {
+            "description": "C1 的参考字段",
+            "pos": {
+              "x": 2.02,
+              "y": -0.38
+            },
+            "uuid": "326c0ed7-0994-4233-95e0-1243401160f8"
+          }
+        ],
+        "severity": "warning",
+        "type": "silk_edge_clearance"
+      },
+      {
+        "description": "Silkscreen clipped by solder mask",
+        "items": [
+          {
+            "description": "R1 的参考字段",
+            "pos": {
+              "x": 2.02,
+              "y": 5.64
+            },
+            "uuid": "8814f95c-a52c-478b-aadd-e553514d3c49"
+          }
+        ],
+        "severity": "warning",
+        "type": "silk_over_copper"
+      },
+      {
+        "description": "Silkscreen clipped by solder mask",
+        "items": [
+          {
+            "description": "FID1 的参考字段",
+            "pos": {
+              "x": 1.79,
+              "y": 2.34
+            },
+            "uuid": "dffbbda5-4c3f-478e-ad5d-1a77f3151b09"
+          }
+        ],
+        "severity": "warning",
+        "type": "silk_over_copper"
+      },
+      {
+        "description": "Silkscreen clearance",
+        "items": [
+          {
+            "description": "C1 的 线段, 位于 F.Silkscreen",
+            "pos": {
+              "x": 1.758748,
+              "y": 2.035
+            },
+            "uuid": "1892bbc2-a273-4e1b-8836-bbe6f55acafb"
+          },
+          {
+            "description": "FID1 的参考字段",
+            "pos": {
+              "x": 1.79,
+              "y": 2.34
+            },
+            "uuid": "dffbbda5-4c3f-478e-ad5d-1a77f3151b09"
+          }
+        ],
+        "severity": "warning",
+        "type": "silk_overlap"
+      }
+    ],
+    "repairs": [
+      {
+        "moved_vias": 0,
+        "unrepaired_clearance": 0,
+        "violations_before": 0,
+        "violations_after": 0,
+        "target_mm": 0.12,
+        "stuck": 0
+      }
+    ]
+  },
+  "preview": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb\\pcb.png",
+  "log": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb\\build_board.log",
+  "audit": {
+    "board": {
+      "width_mm": 15.0,
+      "height_mm": 31.0,
+      "area_mm2": 465.0,
+      "copper_layers": 2,
+      "layer_count": 2,
+      "layer_names": [
+        "F.Cu",
+        "B.Cu"
+      ],
+      "edge_clearance_min_mm": 0.575,
+      "outline": true,
+      "outline_segments": 4,
+      "drilled_holes": 13
+    },
+    "summary": {
+      "score": 88,
+      "verdict": "pass",
+      "failure_count": 0,
+      "warning_count": 4,
+      "info_count": 3,
+      "headline": "0 项阻断 / 4 项警告：无阻断项；评分 88/100，可投产（警告见 findings）"
+    },
+    "metrics": {
+      "footprints": 11,
+      "pads": 16,
+      "nets": 3,
+      "tracks": 28,
+      "track_length_mm": 78.85,
+      "vias": 6,
+      "zones": 1,
+      "drc_errors": 0,
+      "drc_warnings": 5,
+      "unconnected": 0,
+      "min_track_width_mm": 0.15,
+      "min_clearance_mm": 0.7,
+      "min_drill_mm": 0.2,
+      "min_annular_mm": 0.125,
+      "power_track_min_width_mm": 0.3,
+      "signal_track_min_width_mm": 0.15,
+      "via_count_per_net_max": 4,
+      "longest_net_mm": 49.71
+    },
+    "nets": [
+      {
+        "name": "+12V",
+        "pads": 2,
+        "tracks": 7,
+        "vias": 0,
+        "length_mm": 29.14,
+        "min_width_mm": 0.3,
+        "max_width_mm": 0.4,
+        "trunk_min_width_mm": 0.4,
+        "trunk_segments": 3,
+        "escape_min_width_mm": 0.3,
+        "escape_segments": 4,
+        "escape_length_mm": 4.64,
+        "connected_pads": 2,
+        "unconnected_pads": [],
+        "current_estimate_a": 1.0,
+        "recommended_width_mm": 0.3,
+        "verdict": "pass",
+        "class": "power",
+        "design_pads": 2,
+        "budget_basis": "通用电源类预算"
+      },
+      {
+        "name": "3V3_OUT",
+        "pads": 4,
+        "tracks": 21,
+        "vias": 4,
+        "length_mm": 49.71,
+        "min_width_mm": 0.15,
+        "max_width_mm": 0.15,
+        "trunk_min_width_mm": 0.15,
+        "trunk_segments": 7,
+        "escape_min_width_mm": 0.15,
+        "escape_segments": 14,
+        "escape_length_mm": 17.81,
+        "connected_pads": 4,
+        "unconnected_pads": [],
+        "current_estimate_a": 0.0,
+        "recommended_width_mm": 0.25,
+        "verdict": "pass",
+        "class": "signal",
+        "design_pads": 4,
+        "budget_basis": "信号网络（无需载流校核）"
+      },
+      {
+        "name": "GND",
+        "pads": 4,
+        "tracks": 0,
+        "vias": 2,
+        "length_mm": 0,
+        "min_width_mm": null,
+        "max_width_mm": null,
+        "trunk_min_width_mm": null,
+        "trunk_segments": 0,
+        "escape_min_width_mm": null,
+        "escape_segments": 0,
+        "escape_length_mm": 0,
+        "connected_pads": 4,
+        "unconnected_pads": [],
+        "current_estimate_a": 1.0,
+        "recommended_width_mm": 0.3,
+        "verdict": "pass",
+        "class": "power",
+        "design_pads": 4,
+        "budget_basis": "GND 回流按最大单路电流"
+      }
+    ],
+    "components": [
+      {
+        "ref": "H3",
+        "footprint": "MountingHole_3.2mm_M3",
+        "value": "H3",
+        "x_mm": 11.32,
+        "y_mm": 20.39,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 2.07,
+        "thermal": {
+          "pad_area_mm2": 10.24,
+          "exposed_pad": true,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "FID3",
+        "footprint": "Fiducial_1mm_Mask2mm",
+        "value": "FID3",
+        "x_mm": 9.29,
+        "y_mm": 28.8,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 1.7,
+        "thermal": {
+          "pad_area_mm2": 1.0,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "H1",
+        "footprint": "MountingHole_3.2mm_M3",
+        "value": "H1",
+        "x_mm": 7.89,
+        "y_mm": 3.67,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 2.07,
+        "thermal": {
+          "pad_area_mm2": 10.24,
+          "exposed_pad": true,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "R1",
+        "footprint": "R_0805_2012Metric",
+        "value": "470R 0.5W 1%",
+        "x_mm": 2.02,
+        "y_mm": 7.29,
+        "rotation_deg": 0.0,
+        "pads": 2,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 0.35,
+        "thermal": {
+          "pad_area_mm2": 2.87,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "FID1",
+        "footprint": "Fiducial_1mm_Mask2mm",
+        "value": "FID1",
+        "x_mm": 1.79,
+        "y_mm": 4.29,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 1.29,
+        "thermal": {
+          "pad_area_mm2": 1.0,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "FID2",
+        "footprint": "Fiducial_1mm_Mask2mm",
+        "value": "FID2",
+        "x_mm": 12.79,
+        "y_mm": 9.29,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 1.71,
+        "thermal": {
+          "pad_area_mm2": 1.0,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "J1",
+        "footprint": "PinHeader_1x02_P2.54mm_Vertical",
+        "value": "Conn_01x02",
+        "x_mm": 1.99,
+        "y_mm": 25.415,
+        "rotation_deg": 0.0,
+        "pads": 2,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 0.22,
+        "thermal": {
+          "pad_area_mm2": 5.78,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "J2",
+        "footprint": "PinHeader_1x02_P2.54mm_Vertical",
+        "value": "Conn_01x02",
+        "x_mm": 12.79,
+        "y_mm": 26.45,
+        "rotation_deg": 0.0,
+        "pads": 2,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 0.23,
+        "thermal": {
+          "pad_area_mm2": 5.78,
+          "exposed_pad": false,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "C1",
+        "footprint": "C_0805_2012Metric",
+        "value": "100nF",
+        "x_mm": 2.02,
+        "y_mm": 1.3,
+        "rotation_deg": 0.0,
+        "pads": 2,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 0.33,
+        "thermal": {
+          "pad_area_mm2": 2.9,
+          "exposed_pad": false,
+          "thermal_vias": 1
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "H4",
+        "footprint": "MountingHole_3.2mm_M3",
+        "value": "H4",
+        "x_mm": 3.67,
+        "y_mm": 19.39,
+        "rotation_deg": 0.0,
+        "pads": 1,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 2.07,
+        "thermal": {
+          "pad_area_mm2": 10.24,
+          "exposed_pad": true,
+          "thermal_vias": 0
+        },
+        "decoupling": []
+      },
+      {
+        "ref": "R2",
+        "footprint": "R_0805_2012Metric",
+        "value": "180R 0.25W 1%",
+        "x_mm": 2.02,
+        "y_mm": 13.29,
+        "rotation_deg": 0.0,
+        "pads": 2,
+        "courtyard_overlaps": [],
+        "edge_distance_mm": 0.35,
+        "thermal": {
+          "pad_area_mm2": 2.87,
+          "exposed_pad": false,
+          "thermal_vias": 1
+        },
+        "decoupling": []
+      }
+    ],
+    "findings": [
+      {
+        "code": "A111",
+        "severity": "warning",
+        "category": "drc",
+        "target": "silk_edge_clearance",
+        "message": "DRC 检查「silk_edge_clearance」报 2 项警告：Silkscreen clipped by board edge",
+        "evidence": "type=silk_edge_clearance count=2 severity=warning",
+        "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+      },
+      {
+        "code": "A111",
+        "severity": "warning",
+        "category": "drc",
+        "target": "silk_over_copper",
+        "message": "DRC 检查「silk_over_copper」报 2 项警告：Silkscreen clipped by solder mask",
+        "evidence": "type=silk_over_copper count=2 severity=warning",
+        "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+      },
+      {
+        "code": "A111",
+        "severity": "warning",
+        "category": "drc",
+        "target": "silk_overlap",
+        "message": "DRC 检查「silk_overlap」报 1 项警告：Silkscreen clearance",
+        "evidence": "type=silk_overlap count=1 severity=warning",
+        "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0"
+      },
+      {
+        "code": "IO-PATH-001",
+        "severity": "warning",
+        "category": "connectivity",
+        "target": "3V3_OUT",
+        "message": "连接器信号未落到主控/传感器/接口器件",
+        "detail": "状态=warning；目标=3V3_OUT",
+        "evidence": "net=3V3_OUT, refs=['C1', 'J2', 'R1', 'R2']",
+        "fix": "重画连接关系：检查使能极性、电源流向、参考地、输入输出方向。",
+        "kind": "rule",
+        "confidence": "medium",
+        "failure_mode": "wrong_topology",
+        "measurements": {
+          "measured": null,
+          "limit": null,
+          "status": "warning"
+        },
+        "refs": [
+          "3V3_OUT"
+        ]
+      },
+      {
+        "code": "A112",
+        "severity": "info",
+        "category": "drc",
+        "target": "drc-config",
+        "message": "DRC 忽略了 5 类检查（missing_courtyard, track_not_centered_on_via, tuning_profile_track_geometries, footprint_filters_mismatch, footprint_type_mismatch），其中 courtyard/封装过滤检查由本审计独立复核，但丝印/焊盘间距仍可能漏检",
+        "evidence": "ignored_checks=['missing_courtyard', 'track_not_centered_on_via', 'tuning_profile_track_geometries', 'footprint_filters_mismatch', 'footprint_type_mismatch']",
+        "fix": "在发布前用完整规则集（去掉 ignore）复跑一次 DRC，或逐项确认忽略理由"
+      },
+      {
+        "code": "A121",
+        "severity": "info",
+        "category": "power",
+        "target": "+12V",
+        "message": "细间距焊盘逃逸短桩 0.30mm × 4 段（共 4.6mm）窄于设计主干 0.40mm，载流由 0.40mm 主干承接（正常颈缩，不阻断）",
+        "evidence": "escape_min=0.300mm, escape_segments=4, escape_length=4.6mm, trunk_min=0.400mm, I=1.00A, basis=通用电源类预算",
+        "fix": "无需改线：短桩受 0.25mm 焊盘宽度限制；如需更大载流，加宽主干或对短桩开窗加锡"
+      },
+      {
+        "code": "A151",
+        "severity": "info",
+        "category": "documentation",
+        "target": "test-point",
+        "message": "无测试点：VBUS/BAT/SYS/+3V3 四条电源轨都没有探测焊盘，Bring-up 只能探连接器",
+        "evidence": "test_points=0, power_rails=4",
+        "fix": "给 4 条电源轨各加 1 个 1.5mm 测试焊盘（或 0.8mm 过孔测试点），并加丝印标注轨名"
+      }
+    ],
+    "strengths": [
+      "板框闭合：15.00×31.00mm 矩形（4.7cm²），Edge.Cuts 4 段无缺口，2 层铜",
+      "丝印未压焊盘：全板丝印与焊盘间距 >=0.01mm",
+      "14 个封装的 courtyard 互不重叠（11 个封装全部有 F.CrtYd）",
+      "16 个焊盘全部有编号；最小钻孔 0.20mm >= 0.30mm、最小环宽 0.125mm >= 0.13mm",
+      "最小走线 0.15mm >= 0.15mm 工艺下限；无短路（shorting_items=0）",
+      "最小实测铜间距 0.700mm >= 0.15mm 工艺下限（DRC 规则 0.20mm 另计）",
+      "11 个位号全部在 F.SilkS 可见（无隐藏位号）"
+    ],
+    "coverage": {
+      "design_pads": 10,
+      "board_pads": 16,
+      "missing_pads": [],
+      "extra_pads": [],
+      "duplicate_pads": [],
+      "unused_pins": [],
+      "mechanical_pads": 6,
+      "design_components": 5,
+      "placed_components": 11,
+      "missing_components": [],
+      "unresolved_pins": [],
+      "nets_with_lt2_pads": [],
+      "unassigned_board_pads": 6
+    },
+    "drc": {
+      "groups": [
+        {
+          "type": "silk_edge_clearance",
+          "count": 2,
+          "severity": "warning"
+        },
+        {
+          "type": "silk_over_copper",
+          "count": 2,
+          "severity": "warning"
+        },
+        {
+          "type": "silk_overlap",
+          "count": 1,
+          "severity": "warning"
+        }
+      ],
+      "ignored_checks": [
+        "missing_courtyard",
+        "track_not_centered_on_via",
+        "tuning_profile_track_geometries",
+        "footprint_filters_mismatch",
+        "footprint_type_mismatch"
+      ]
+    },
+    "rules": {
+      "name": "JLCPCB 4/4mil 2-layer (0.10mm)",
+      "track_width_mm": 0.1,
+      "clearance_mm": 0.1,
+      "drill_mm": 0.2,
+      "annular_mm": 0.1,
+      "edge_clearance_mm": 0.3,
+      "power_min_width_mm": 0.4
+    },
+    "rule_matrix": [
+      {
+        "code": "A111",
+        "severity": "warning",
+        "count": 3
+      },
+      {
+        "code": "IO-PATH-001",
+        "severity": "warning",
+        "count": 1
+      },
+      {
+        "code": "A112",
+        "severity": "info",
+        "count": 1
+      },
+      {
+        "code": "A121",
+        "severity": "info",
+        "count": 1
+      },
+      {
+        "code": "A151",
+        "severity": "info",
+        "count": 1
+      }
+    ],
+    "functional": {
+      "rails": {
+        "+12V": 12.0
+      },
+      "checks": [
+        {
+          "id": "IO-PATH-001",
+          "status": "warning",
+          "severity": "warning",
+          "target": "3V3_OUT",
+          "message": "连接器信号未落到主控/传感器/接口器件",
+          "evidence": "net=3V3_OUT, refs=['C1', 'J2', 'R1', 'R2']",
+          "failure_mode": "wrong_topology",
+          "measured": null,
+          "limit": null,
+          "advisory": false
+        }
+      ],
+      "warnings": [],
+      "downgraded": false,
+      "summary": {
+        "total": 1,
+        "pass": 0,
+        "warning": 1,
+        "fail": 0,
+        "passed": true
+      }
+    },
+    "constraints": {
+      "entries": [
+        {
+          "id": "TEXT-0",
+          "source": "spec",
+          "kind": "text",
+          "target": "不使用有源稳压，输出随输入与负载变化（非稳压抽头）",
+          "limit": null,
+          "measured": null,
+          "status": "unverified",
+          "evidence": "free-text requirement; needs human/reviewer confirmation",
+          "failure_mode": "unmet_constraint"
+        },
+        {
+          "id": "TEXT-1",
+          "source": "spec",
+          "kind": "text",
+          "target": "R1 耗散约 160mW，选用 0.5W 电阻",
+          "limit": null,
+          "measured": null,
+          "status": "unverified",
+          "evidence": "free-text requirement; needs human/reviewer confirmation",
+          "failure_mode": "unmet_constraint"
+        },
+        {
+          "id": "TEXT-2",
+          "source": "spec",
+          "kind": "text",
+          "target": "R2/C1 为 0.25W 常规件",
+          "limit": null,
+          "measured": null,
+          "status": "unverified",
+          "evidence": "free-text requirement; needs human/reviewer confirmation",
+          "failure_mode": "unmet_constraint"
+        },
+        {
+          "id": "TEXT-3",
+          "source": "spec",
+          "kind": "text",
+          "target": "分压支路静态电流约 18.5mA",
+          "limit": null,
+          "measured": null,
+          "status": "unverified",
+          "evidence": "free-text requirement; needs human/reviewer confirmation",
+          "failure_mode": "unmet_constraint"
+        },
+        {
+          "id": "TEXT-4",
+          "source": "spec",
+          "kind": "text",
+          "target": "抽头节点需 100nF 旁路",
+          "limit": null,
+          "measured": null,
+          "status": "unverified",
+          "evidence": "free-text requirement; needs human/reviewer confirmation",
+          "failure_mode": "unmet_constraint"
+        }
+      ],
+      "summary": {
+        "total": 5,
+        "pass": 0,
+        "fail": 0,
+        "unverified": 5
+      }
+    },
+    "facts": {
+      "components": 5,
+      "missing_pin_numbers": 0,
+      "orphan_pad_numbers": 0,
+      "keepouts": 0
+    },
+    "assumptions": {
+      "rules": {
+        "name": "JLCPCB 4/4mil 2-layer (0.10mm)",
+        "track_width_mm": 0.1,
+        "clearance_mm": 0.1,
+        "drill_mm": 0.2,
+        "annular_mm": 0.1,
+        "edge_clearance_mm": 0.3,
+        "power_min_width_mm": 0.4
+      },
+      "ipc2221": "external layer, 1oz copper, ΔT=10°C",
+      "power_budgets": "VBUS 1.0A (BQ24075 ILIM=1.5k), BAT 1.0A (charge limit), SYS 1.0A (charge+system), +3V3 0.6A (AP2112K), GND 1.0A return; A120 只看 >=2mm 主干段，细间距逃逸短桩另记 A121 info"
+    }
+  },
+  "coverage": {
+    "design_pads": 10,
+    "board_pads": 16,
+    "missing_pads": [],
+    "extra_pads": [],
+    "duplicate_pads": [],
+    "unused_pins": [],
+    "mechanical_pads": 6,
+    "design_components": 5,
+    "placed_components": 11,
+    "missing_components": [],
+    "unresolved_pins": [],
+    "nets_with_lt2_pads": [],
+    "unassigned_board_pads": 6
+  },
+  "intent_failures": [
+    "H2 skipped: overlaps another mechanical part"
+  ],
+  "preview3d": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb\\pcb3d.png",
+  "board_workspace": "runs\\20261209-203830-设计一个将12V输入分压到3-3V的电阻分压电路-输出电流能力不\\pcb.kicad_pcb"
+}

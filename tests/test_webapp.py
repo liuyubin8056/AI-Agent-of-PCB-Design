@@ -13,13 +13,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board import webapp  # noqa: E402
-from nl2board.config import find_kicad_cli, find_kicad_libs  # noqa: E402
-from nl2board.kicadlib import SymbolLibrary  # noqa: E402
-from nl2board.render import KicadTools  # noqa: E402
-from nl2board.schema import Design  # noqa: E402
-from nl2board.session_store import SessionStore  # noqa: E402
-from nl2board.verify import check_netlist  # noqa: E402
+from kicad_pcb_agent import webapp  # noqa: E402
+from kicad_pcb_agent.config import find_kicad_cli, find_kicad_libs  # noqa: E402
+from kicad_pcb_agent.kicadlib import SymbolLibrary  # noqa: E402
+from kicad_pcb_agent.render import KicadTools  # noqa: E402
+from kicad_pcb_agent.schema import Design  # noqa: E402
+from kicad_pcb_agent.session_store import SessionStore  # noqa: E402
+from kicad_pcb_agent.verify import check_netlist  # noqa: E402
 
 
 class SessionApiTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class WebDeliveryApiTests(unittest.TestCase):
                 json.dumps(design.to_dict(), ensure_ascii=False), encoding="utf-8"
             )
             schematic = run_dir / "schematic.kicad_sch"
-            from nl2board.emitter import SchematicEmitter
+            from kicad_pcb_agent.emitter import SchematicEmitter
 
             SchematicEmitter(self.libs).emit(design.spec, design.ir, schematic)
             tools = KicadTools(self.cli)
@@ -203,7 +203,7 @@ class WebDeliveryApiTests(unittest.TestCase):
     def test_generate_open_and_modify_flow_uses_emitted_schematic(self) -> None:
         with urllib.request.urlopen(self.base + "/", timeout=5) as response:
             self.assertEqual(response.status, 200)
-            self.assertIn(b"nl2board", response.read())
+            self.assertIn(b"kicad_pcb_agent", response.read())
 
         started = self.request("/api/run", "POST", {"prompt": "5V LED indicator"})
         first_job = self.wait_for_job(started["job_id"])
@@ -223,7 +223,7 @@ class WebDeliveryApiTests(unittest.TestCase):
         self.assertIn(b"kicad_sch", schematic)
         self.assertIn(b"20231120", schematic)
 
-        with patch("nl2board.webapp.os.startfile", create=True) as startfile:
+        with patch("kicad_pcb_agent.webapp.os.startfile", create=True) as startfile:
             opened = self.request("/api/open", "POST", {"run_id": run_id})
         self.assertTrue(opened["ok"])
         startfile.assert_called_once()
@@ -250,7 +250,7 @@ if __name__ == "__main__":
 
 class HealthAndEventsTest(unittest.TestCase):
     def test_health_route_reports_events_feature(self):
-        from nl2board.webapp import _JOBS, _JOBS_LOCK, _append_event
+        from kicad_pcb_agent.webapp import _JOBS, _JOBS_LOCK, _append_event
 
         with _JOBS_LOCK:
             _JOBS["test-health"] = {"id": "test-health", "events": []}

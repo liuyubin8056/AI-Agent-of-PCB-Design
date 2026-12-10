@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.llm import LLMClient, LLMConfig  # noqa: E402
+from kicad_pcb_agent.llm import LLMClient, LLMConfig  # noqa: E402
 
 
 class _Response:
@@ -61,7 +61,7 @@ class LLMTraceTests(unittest.TestCase):
                     ],
                 },
             ]
-            with patch("nl2board.llm.urllib.request.urlopen", return_value=_Response()):
+            with patch("kicad_pcb_agent.llm.urllib.request.urlopen", return_value=_Response()):
                 self.assertEqual(
                     client.chat(messages, stage="visual_reviewer"), '{"ok": true}'
                 )
@@ -92,7 +92,7 @@ class LLMTraceTests(unittest.TestCase):
                 _Response('{"ok": true}'),
             ]
             with patch(
-                "nl2board.llm.urllib.request.urlopen", side_effect=responses
+                "kicad_pcb_agent.llm.urllib.request.urlopen", side_effect=responses
             ) as urlopen:
                 result = client.chat(
                     [{"role": "user", "content": "return JSON"}],
@@ -118,29 +118,29 @@ class LLMTraceTests(unittest.TestCase):
 
 class JsonRepairTest(unittest.TestCase):
     def test_trailing_comma_and_fence(self):
-        from nl2board.llm import parse_json_text
+        from kicad_pcb_agent.llm import parse_json_text
 
         text = "```json" + chr(10) + '{"a": 1,}' + chr(10) + "```"
         self.assertEqual(parse_json_text(text), {"a": 1})
 
     def test_raw_newline_inside_string(self):
-        from nl2board.llm import parse_json_text
+        from kicad_pcb_agent.llm import parse_json_text
 
         junk = '{"a": "line1' + chr(10) + 'line2"}'
         self.assertEqual(parse_json_text(junk)["a"], "line1" + chr(10) + "line2")
 
     def test_truncated_object_is_closed(self):
-        from nl2board.llm import parse_json_text
+        from kicad_pcb_agent.llm import parse_json_text
 
         self.assertEqual(parse_json_text('{"a": [1, 2'), {"a": [1, 2]})
 
     def test_surrounding_prose_is_ignored(self):
-        from nl2board.llm import parse_json_text
+        from kicad_pcb_agent.llm import parse_json_text
 
         self.assertEqual(parse_json_text('here {"a": {"b": 2}} thanks'), {"a": {"b": 2}})
 
     def test_unrepairable_text_raises_llm_error(self):
-        from nl2board.llm import LLMError, parse_json_text
+        from kicad_pcb_agent.llm import LLMError, parse_json_text
 
         with self.assertRaises(LLMError):
             parse_json_text("no json at all")

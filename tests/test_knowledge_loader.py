@@ -12,16 +12,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.knowledge import (  # noqa: E402
+from kicad_pcb_agent.knowledge import (  # noqa: E402
     KnowledgePack,
     KnowledgeSelection,
     estimate_tokens,
     load_all,
     select,
 )
-from nl2board.prompts import design_messages  # noqa: E402
+from kicad_pcb_agent.prompts import design_messages  # noqa: E402
 
-KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "nl2board" / "knowledge"
+KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "kicad_pcb_agent" / "knowledge"
 TMP_BASE = Path(__file__).resolve().parents[1] / ".pytest-tmp"
 TMP_BASE.mkdir(parents=True, exist_ok=True)
 
@@ -259,7 +259,7 @@ class PromptWiringTests(unittest.TestCase):
         self.assertNotIn("REFERENCE KNOWLEDGE", legacy)
 
     def test_knowledge_section_includes_pack_ids(self) -> None:
-        from nl2board.prompts import knowledge_section
+        from kicad_pcb_agent.prompts import knowledge_section
 
         text = knowledge_section("design", "BODY")
         self.assertIn("pcb-layout", text)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.planner import Plan, PlanPart, generate_plan, review_plan  # noqa: E402
+from kicad_pcb_agent.planner import Plan, PlanPart, generate_plan, review_plan  # noqa: E402
 
 
 class _SequenceClient:
@@ -69,8 +69,8 @@ if __name__ == "__main__":
 
 class PlanFailureTest(unittest.TestCase):
     def test_transport_error_becomes_plan_error(self) -> None:
-        from nl2board.llm import LLMError
-        from nl2board.planner import PlanError, generate_plan
+        from kicad_pcb_agent.llm import LLMError
+        from kicad_pcb_agent.planner import PlanError, generate_plan
 
         class Boom:
             def chat(self, *args, **kwargs):

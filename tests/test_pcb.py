@@ -7,10 +7,10 @@ deduplication and ``REF:PIN`` -> pad-number translation.
 
 import unittest
 
-from nl2board.config import find_kicad_libs
-from nl2board.kicadlib import SymbolLibrary
-from nl2board.pcb import _net_pads, footprint_for, make_plan
-from nl2board.schema import Design
+from kicad_pcb_agent.config import find_kicad_libs
+from kicad_pcb_agent.kicadlib import SymbolLibrary
+from kicad_pcb_agent.pcb import _net_pads, footprint_for, make_plan
+from kicad_pcb_agent.schema import Design
 
 LED = {
     "spec": {"title": "led"},

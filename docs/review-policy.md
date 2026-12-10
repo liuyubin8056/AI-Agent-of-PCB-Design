@@ -4,7 +4,7 @@
 
 ## A. 任务开始前（design brief）
 
-`nl2board/src/nl2board/design_brief.py` 从用户 prompt 中抽取：
+`kicad_pcb_agent/src/kicad_pcb_agent/design_brief.py` 从用户 prompt 中抽取：
 
 - 必需电源轨（3.3V/5V/VBUS…）；
 - 必需总线/接口（I2C/SPI/UART/USB/CAN/RS485/Ethernet）；
@@ -15,7 +15,7 @@
 
 ## B. 审查反馈（evidence policy）
 
-`nl2board/src/nl2board/review_policy.py`：
+`kicad_pcb_agent/src/kicad_pcb_agent/review_policy.py`：
 
 - P0 必须同时有稳定 `code` 与可复算 `evidence`，否则降为 P1，并写 `policy_note`；
 - 模型显式 `blocking=true` 不能单独成立，必须伴随受支持的 P0；
@@ -24,7 +24,7 @@
 
 ## C. PCB 后重建：先分流，不静默改图
 
-`nl2board/src/nl2board/pcb_rebuild.py::decide_rebuild()` 把 PCB 审查/audit/DRC 的
+`kicad_pcb_agent/src/kicad_pcb_agent/pcb_rebuild.py::decide_rebuild()` 把 PCB 审查/audit/DRC 的
 `failure_mode` 分成两类：
 
 - **schematic_change**（缺件/选错/参数错/拓扑错）：说明问题在原理图，自动改图会破坏
@@ -49,7 +49,7 @@
 默认仍严格阻断；确有必要时用环境变量显式降级：
 
 ```bash
-NL2BOARD_FUNCTIONAL_ADVISORY=1   # 或 NL2BOARD_FUNCTIONAL_MODE=advisory
+KICAD_PCB_AGENT_FUNCTIONAL_ADVISORY=1   # 或 KICAD_PCB_AGENT_FUNCTIONAL_MODE=advisory
 ```
 
 打开后：

@@ -1,0 +1,617 @@
+{
+  "gate": "pcb",
+  "verdict": "fail",
+  "summary": "板框 64.00×60.00mm、2 层 FR4（JLCPCB 4/4mil 档，铜层 2 层，覆铜 1 块、58 过孔），需求中的器件齐备（U1 ESP32-S3-WROOM-1、U2 LM75B、U3 ADP3336、R1 18k/R2 10k 得 3.30V、CC1/CC2 5.1k），但整板未布通：确定性 audit 判 FAIL 19/100，DRC errors=38、unconnected=24，CONN-001 有 24 处未连接，CONN-003 有 15 个 leg 无合法走线路径。另有 A120 把 VFB 主干做成了 0.15mm（1A 预算需 0.30mm）、A136 有 8 对 courtyard 重叠（U1-U3 5.44mm²），KEEP-001 中 6 段走线跨过 U1 天线 keepout，因此不可直接投产。",
+  "issues": [
+    {
+      "code": "A111",
+      "severity": "error",
+      "category": "drc",
+      "target": "items_not_allowed",
+      "message": "DRC 报 11 项 items_not_allowed（有铜/器件落在不允许区域），配合最小间距实测 0.000mm，属必须清零的硬错误。",
+      "evidence": "audit：type=items_not_allowed count=11 severity=error；工艺行「最小线宽 0.15mm，最小间距 0.000mm」，档位 JLCPCB 4/4mil 2-layer(0.10mm)；DRC 汇总 errors=38。",
+      "fix": "按 DRC 报告逐条定位这 11 处（坐标/对象）并移出禁入区或加大间距，目标最小间距 ≥0.10mm（建议 0.15mm）；复跑 kicad-cli pcb drc，确认 items_not_allowed=0、最小间距 ≥0.10mm。",
+      "impact": "存在间距 0 的铜要素与禁入区物件，投产即短路/蚀刻不良风险，且无法通过板厂 DFM 审核。",
+      "priority": "P0",
+      "checklist_id": 11
+    },
+    {
+      "code": "A136",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1/U3/J2/J3/C1/C2/C3/C4/C5",
+      "message": "8 对元件 courtyard 重叠（DRC courtyards_overlap×3），U1 周围被 J2/J3/C2/C3/C4/C5/U3 挤占，贴片与返修空间不足。",
+      "evidence": "A136：U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²、U1-U3 5.44mm²、U1-C2 3.10mm²；A111 courtyards_overlap count=3 severity=error。",
+      "fix": "以 U1 模块为中心重排：courtyard 间至少留 0.2mm（密集区 0.3mm），把 U3 与 C2/C3/C4/C5 移出 U1 天线侧，重跑 DRC 令 courtyards_overlap=0。",
+      "impact": "回流焊时相邻元件互相干涉、贴片机无法吸嘴取放，返修无法下烙铁，量产良率不可控。",
+      "priority": "P0",
+      "checklist_id": 12
+    },
+    {
+      "code": "CONN-001",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "GND/+3V3/I2C_SDA/TEMP_OS/I2C_A1/I2C_A2",
+      "message": "板上有 24 处未连接，含 J1 的 4 个 GND 焊盘与多个信号网，电气功能不成立。",
+      "evidence": "CONN-001：unconnected=24；明细「填充区[GND]在 B.Cu 上，优先级 0；F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]；走线 [+3V3](B.Cu) 6.0000mm；走线 [+3V3](F.Cu) 0.6175mm；走线 [+3V3](F.Cu) 1.9882mm」；DRC unconnected_items×24。",
+      "fix": "逐网补线并在换层处补回流过孔（GND 优先就近打孔接 B.Cu 地平面），目标 unconnected=0、DRC unconnected_items=0。",
+      "impact": "USB-C 地回路与 3V3 主干不通，上电即无供电/无回流，I2C 与温度采集全部失效，板子不可投产。",
+      "priority": "P0",
+      "checklist_id": 3
+    },
+    {
+      "code": "CONN-003",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "+5V/I2C_SDA/USB_DP_C/USB_DM_C/VFB/I2C_A0",
+      "message": "布线器有 15 个 leg 明确标记 no legal leg to the connected component，属真实未布通而非 DRC 误报。",
+      "evidence": "CONN-003（15 leg）：+5V @ [20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]；I2C_SDA @ [55.97,0.91]；USB_DM_C @ [47.16,2.18]；USB_DP_C @ [47.96,2.18]；VFB @ [5.32,51.75]；I2C_A0 @ [0.8,56.96]。",
+      "fix": "先解除 U1 courtyard 拥堵与 keepout 误用，再按宽网优先/+5V→VFB→USB_DP/DM→I2C 顺序重布；对阻挡网做 ≤6 网/≤12 段有界 rip-up 后重试，验收 CONN-003 legs=0、unconnected=0。",
+      "impact": "USB 5V 入口到 LDO 输入段、USB 差分对、I2C 数据线与反馈网络物理断路，板子上电无 3V3、USB 无枚举、传感器无响应。",
+      "priority": "P0",
+      "checklist_id": 4
+    },
+    {
+      "code": "A120",
+      "severity": "error",
+      "category": "power",
+      "target": "VFB",
+      "message": "VFB 主干最窄 0.15mm，低于 1.00A 预算所需 0.30mm 的 80% 阈值 0.24mm。",
+      "evidence": "A120：trunk=6 段/64.1mm，min=0.150mm，ipc_required=0.300mm，threshold=0.250mm，I=1.00A，basis=通用电源类预算，ΔT=10°C，1oz external；同板 +5V 最窄 0.30mm、+3V3 最窄 0.25mm 均 pass。",
+      "fix": "把 VFB 主干由 0.15mm 加宽到 ≥0.30mm（建议 0.40mm），并按信号网在 .kicad_dru 中正确归类为 feedback（不适用 1A 电源预算）；复测 VFB min ≥0.30mm 或规则分类正确。",
+      "impact": "反馈节点被当作电流路径且铜宽不足，压降与噪声抬升，LDO 输出精度偏离需求的 ±3%，且 1oz 铜下存在过流温升。",
+      "priority": "P0",
+      "checklist_id": 8
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "emc",
+      "target": "U1 keepout(-5.24,1.88,15.76,49.88)",
+      "message": "3 个网络共 6 段走线 + 1 个过孔落在 U1 天线禁布区内，与需求的「天线区域禁铺铜」直接冲突。",
+      "evidence": "KEEP-001：+3V3 segments=1 length=0.65mm at=(1.10,49.80)；EN_RST segments=2 length=4.41mm at=(9.11,49.37)；BOOT_IO0 segments=2 length=7.47mm at=(13.60,50.74)；过孔 net=EN_RST at=(9.11,49.37)；keepout_bbox=(-5.24,1.88,15.76,49.88)。",
+      "fix": "把 +3V3/EN_RST/BOOT_IO0 绕出 keepout 并移走 (9.11,49.37) 过孔；在布线网格中将 U1 keepout 设为硬障碍（含 via），验收穿过段数=0、keepout 内 via=0。",
+      "impact": "天线近场被铜与过孔破坏，Wi-Fi/BLE 效率与方向图劣化，量产射频一致性无法保证。",
+      "priority": "P0",
+      "checklist_id": 11
+    },
+    {
+      "code": "P100",
+      "severity": "error",
+      "category": "documentation",
+      "target": "review-checklist",
+      "message": "审查清单不完整或不可追溯，审查结论无效",
+      "evidence": "checklist 6 fail 但没有对应 issue；checklist 9 fail 但没有对应 issue",
+      "fix": "按 1..12 补齐 12 项；pass/fail 必须带 audit/DRC/网络/引脚证据；fail 必须对应 issue 的 checklist_id；无法判断的项写 na 并说明原因。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "error",
+      "category": "drc",
+      "target": "courtyards_overlap",
+      "message": "DRC 检查「courtyards_overlap」报 3 项错误：Courtyards overlap",
+      "evidence": "type=courtyards_overlap count=3 severity=error",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "A136",
+      "severity": "error",
+      "category": "placement",
+      "target": "C1,C2,C3,C4,C5,J2,J3,U1,U3",
+      "message": "8 对元件的 courtyard 重叠，贴片/返修空间不足",
+      "evidence": "U1-J2 3.21mm²；U1-C4 3.10mm²；U1-C5 2.85mm²；U1-C3 1.79mm²；U1-U3 5.44mm²；U1-C2 3.10mm²",
+      "fix": "按重叠面积重排元件，courtyard 之间至少留 0.2mm（密集区 0.3mm）",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "CONN-001",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "GND, +3V3, I2C_SDA, TEMP_OS, I2C_A2, I2C_A1",
+      "message": "存在 24 处未连接网络，板子不能投板",
+      "evidence": "填充区[GND]在 B.Cu 上, 优先级 0；F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]；走线 [+3V3] (B.Cu), 长度: 6.0000 mm；走线 [+3V3] (F.Cu), 长度: 0.6175 mm；走线 [+3V3] (F.Cu), 长度: 1.9882 mm",
+      "fix": "逐网补线或在换层处补回流 via，重跑 DRC 直到 unconnected=0。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "CONN-003",
+      "severity": "error",
+      "category": "connectivity",
+      "target": "+5V, I2C_SDA, USB_DM_C, USB_DP_C, VFB, I2C_A0",
+      "message": "布线器有 15 个 leg 未布通（不是 DRC 误报）",
+      "evidence": "+5V @ [20.98, 49.95] (no legal leg to the connected component)；+5V @ [26.55, 51.62] (no legal leg to the connected component)；+5V @ [29.24, 49.95] (no legal leg to the connected component)；+5V @ [5.32, 50.45] (no legal leg to the connected component)；+5V @ [5.32, 49.8] (no legal leg to the connected component)；I2C_SDA @ [55.97, 0.91] (no legal leg to the connected component)；USB_DM_C @ [47.16, 2.18] (no legal leg to the connected component)；USB_DP_C @ [47.96, 2.18] (no legal leg to the connected component)；VFB @ [5.32, 51.75] (no legal leg to the connected component)；I2C_A0 @ [0.8, 56.96] (no legal leg to the connected component)",
+      "fix": "调整网序/扩大逃逸搜索，或对阻挡网做有界 rip-up 后重试；仍失败则明确阻断。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "error",
+      "category": "constraint",
+      "target": "C7~U1",
+      "message": "约束未满足：near C7~U1",
+      "evidence": "centers 31.77mm",
+      "fix": "按约束的目标值重新布局/改参数；不能满足时明确写出原因。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "error",
+      "category": "constraint",
+      "target": "R7~J1",
+      "message": "约束未满足：near R7~J1",
+      "evidence": "centers 52.37mm",
+      "fix": "按约束的目标值重新布局/改参数；不能满足时明确写出原因。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "KEEP-001",
+      "severity": "error",
+      "category": "placement",
+      "target": "U1",
+      "message": "网络 +3V3 有 1 段走线穿过 U1 的 keepout 区",
+      "evidence": "net=+3V3；segments=1 length=0.65mm；at=(1.10,49.80)；keepout_bbox=(-5.24, 1.88, 15.76, 49.88)",
+      "fix": "重布该网络绕开 keepout（换层/绕行），并在布线网格中把 keepout 设为硬障碍。",
+      "impact": "",
+      "priority": "P0",
+      "checklist_id": null
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "severity": "warning",
+      "category": "placement",
+      "target": "R7~J1, C7~U1",
+      "message": "两条显式就近约束未满足：USB 串联电阻远离连接器，RF 储能电容远离主控电源脚。",
+      "evidence": "约束 NEAR-0 R7~J1 要求 8.0mm，实测 52.37mm；NEAR-2 C7~U1 要求 5.0mm，实测 31.77mm。",
+      "fix": "把 R7/R8 移到 J1 A6/B6、A7/B7 焊盘 8mm 内；把 C7 移到 U1:3V3 脚 5mm 内（含 C8 100nF），复跑约束检查令实测 ≤ 目标值。",
+      "impact": "R7/R8 远离 J1 使 22Ω 终端失去抑制反射作用、D+/D- 暴露段变长；C7 100uF 距 U1 3V3 脚 31.77mm 使 RF 瞬态储能失效，发射瞬间 3V3 跌破 3.0V。",
+      "priority": "P1",
+      "checklist_id": 7
+    },
+    {
+      "code": "A140",
+      "severity": "warning",
+      "category": "placement",
+      "target": "C2/C3/C4/C5/C6/C7/C8/C9/C1",
+      "message": "9 个去耦/储能电容全部远离被去耦电源脚（15.7–35.5mm），不满足「bulk + 100nF 本地去耦」约束。",
+      "evidence": "A140：C2 +5V 距 U3:8 15.7mm、C3 +5V 距 U3:7 21.3mm、C4 +5V 距 U3:8 23.9mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C1 EN_RST 距 U1:3 17.1mm。",
+      "fix": "把 C8 100nF 放到 U1:3V3 脚 ≤2mm、C7 100uF ≤5mm；C9 放到 U2:+Vs ≤2mm；C3 100nF 与 C4 10uF 放到 U3:7/8 ≤3mm、C2 10uF 放 J1 VBUS 入口 ≤5mm；目标每颗去耦 ≤3mm（bulk ≤5mm）。",
+      "impact": "去耦回路电感过大，LDO 负载瞬态与 ESP32-S3 Wi-Fi 突发电流下 3V3 波动超出 ±3%/3.0V 下限，LM75B 读数受扰。",
+      "priority": "P1",
+      "checklist_id": 7
+    },
+    {
+      "code": "A135",
+      "severity": "warning",
+      "category": "dfm",
+      "target": "U1:14(USB_DP), U1:27(BOOT_IO0)",
+      "message": "U1 有 2 处丝印线压在焊盘上，回流时会造成焊锡偏移与丝印残留。",
+      "evidence": "A135：U1:U1:14(USB_DP)；U1:U1:27(BOOT_IO0)；DRC 另有 silk_over_copper×4、silk_overlap×1、silk_edge_clearance×2。",
+      "fix": "调整 U1 丝印线或开启 solder mask clipping，使丝印到焊盘/开窗 ≥0.15mm；复跑 DRC 令 silk_over_copper=0、silk_overlap=0、silk_edge_clearance=0。",
+      "impact": "丝印油墨污染可焊面导致虚焊/偏移，USB 与 BOOT 引脚焊接可靠性下降，外观判退。",
+      "priority": "P1",
+      "checklist_id": 10
+    },
+    {
+      "code": "CONN-002",
+      "severity": "warning",
+      "category": "connectivity",
+      "target": "+3V3, +5V",
+      "message": "6 段走线端点悬空（最长 6.5mm），构成电源网上的开路短桩。",
+      "evidence": "CONN-002：+3V3 (B.Cu) 6.5000mm、(B.Cu) 6.0000mm；+5V (F.Cu) 0.9250mm ×2、(B.Cu) 1.9961mm、(B.Cu) 1.9854mm；DRC 对应 track_dangling×6、via_dangling×2。",
+      "fix": "删除多余段或在换层点补 via 后闭合端点；验收 track_dangling=0、via_dangling=0、unconnected=0。",
+      "impact": "悬空铜形成天线式短桩与潜在蚀刻残留，且掩盖真实未连通状态，误导后续布线验收。",
+      "priority": "P1",
+      "checklist_id": 11
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_edge_clearance",
+      "message": "DRC 检查「silk_edge_clearance」报 2 项警告：Silkscreen clipped by board edge",
+      "evidence": "type=silk_edge_clearance count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_over_copper",
+      "message": "DRC 检查「silk_over_copper」报 4 项警告：Silkscreen clipped by solder mask",
+      "evidence": "type=silk_over_copper count=4 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_overlap",
+      "message": "DRC 检查「silk_overlap」报 1 项警告：Silkscreen clearance",
+      "evidence": "type=silk_overlap count=1 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "track_dangling",
+      "message": "DRC 检查「track_dangling」报 6 项警告：Track has unconnected end",
+      "evidence": "type=track_dangling count=6 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "via_dangling",
+      "message": "DRC 检查「via_dangling」报 2 项警告：Via is not connected or connected on only one layer",
+      "evidence": "type=via_dangling count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "P112",
+      "severity": "info",
+      "category": "documentation",
+      "target": "板边与焊盘丝印",
+      "message": "丝印越板边与压阻焊开窗共 7 处警告，仅影响外观与可读性。",
+      "evidence": "A111：silk_edge_clearance count=2、silk_over_copper count=4、silk_overlap count=1（severity=warning）。",
+      "fix": "把相关位号内移，丝印到板边 ≥0.3mm、到焊盘开窗 ≥0.15mm；复跑 DRC 三类计数归零。",
+      "impact": "丝印被裁切或压在开窗上，位号可读性下降，不影响电气功能。",
+      "priority": "P2",
+      "checklist_id": 10
+    },
+    {
+      "code": "P113",
+      "severity": "info",
+      "category": "emc",
+      "target": "J1 USB_DP_C/USB_DM_C",
+      "message": "本版未装 USB ESD 阵列（需求已声明为已知缺口），D+/D- 直接引至 U1。",
+      "evidence": "BOM 29 器件中无 ESD/TVS 器件；网络表 USB_DP_C=[J1:A6, J1:B6, R7:1]、USB_DM_C=[J1:A7, J1:B7, R8:1]，串联电阻后直连 U1:USB_D+/USB_D-（此条为需求已接受的假设/待确认项）。",
+      "fix": "下一版在 J1 侧加装 USB ESD 阵列（如 IP4220CZ6/USBLC6-2SC6），钳位脚就近接 GND，走线 stub ≤2mm，并保证差分对 90Ω 与 ≤5mil 等长。",
+      "impact": "无静电泄放路径，插拔与人体放电可能损伤 U1 USB PHY，不影响本版投产判定。",
+      "priority": "P2",
+      "checklist_id": 3
+    }
+  ],
+  "checklist": [
+    {
+      "id": 1,
+      "name": "主芯片/关键器件与需求一致性",
+      "status": "pass",
+      "evidence": "BOM 与需求逐项对齐：U1=ESP32-S3-WROOM-1（RF_Module:ESP32-S3-WROOM-1）、U2=LM75B（Sensor_Temperature:LM75B）、U3=ADP3336ARMZ、J1=USB_C_Receptacle；网络表 I2C_SDA=[U1:IO8, R9:2, U2:SDA]、I2C_SCL=[U1:IO18, R10:2, U2:SCL]，与需求 SDA=IO8/SCL=IO18 一致；R1=18k/R2=10k 按 1.178×(1+18/10)=3.30V 与需求相符。"
+    },
+    {
+      "id": 2,
+      "name": "BOM/封装/焊盘匹配",
+      "status": "pass",
+      "evidence": "audit 覆盖：设计焊盘 94 / 板上焊盘 164，缺 0、多余或未分配 0；板上封装 35 个（含 H1–H4 安装孔、FID1–FID3 光点等非 BOM 件），29 个电气器件全部有焊盘实体，无孤立焊盘。"
+    },
+    {
+      "id": 3,
+      "name": "连接器逐 pad 网络",
+      "status": "fail",
+      "evidence": "CONN-001 明确列出 J1 的 GND 焊盘未连接：「F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]」；CONN-003 另报 USB_DP_C @ [47.96,2.18]、USB_DM_C @ [47.16,2.18] 均 no legal leg；CC1/CC2 网络本身正确（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]）。"
+    },
+    {
+      "id": 4,
+      "name": "电源链逐段",
+      "status": "fail",
+      "evidence": "CONN-003：+5V 有 5 个 leg 未布通（[20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]，理由均为 no legal leg to the connected component）；VFB @ [5.32,51.75] 同样未布通。链路拓扑本身正确：U3:IN/U3:7/U3:8 接 +5V，U3:OUT 与 U3:1/U3:2 接 +3V3，U3:~{SD} 接 GND。"
+    },
+    {
+      "id": 5,
+      "name": "充电参数与配置网络",
+      "status": "pass",
+      "evidence": "CC1/CC2 sink 下拉到位（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]，R5/R6 均 5.1k）；地址配置 I2C_A0=[U2:A0,R11:1]、I2C_A1=[U2:A1,R12:1]、I2C_A2=[U2:A2,R13:1]，R11–R13 为 0Ω 接地；O.S. 有上拉 TEMP_OS=[U2:O.S., R14:1]，R14=10k 到 +3V3，不浮空。"
+    },
+    {
+      "id": 6,
+      "name": "I2C/状态/中断引脚",
+      "status": "fail",
+      "evidence": "CONN-003 报 I2C_SDA @ [55.97,0.91] (no legal leg to the connected component)、I2C_A0 @ [0.8,56.96] 未布通，导致 U2 的 SDA 与 A0 实际不连通；CONN-001 的未连接网列表同时包含 I2C_SDA、TEMP_OS、I2C_A1、I2C_A2。"
+    },
+    {
+      "id": 7,
+      "name": "去耦电容与电源脚距离",
+      "status": "fail",
+      "evidence": "A140：C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C4 +5V 距 U3:8 23.9mm、C3 +5V 距 U3:7 21.3mm、C2 +5V 距 U3:8 15.7mm、C1 EN_RST 距 U1:3 17.1mm；显式约束 C7~U1 要求 5.0mm，实测 31.77mm（CONSTRAINT-001）。"
+    },
+    {
+      "id": 8,
+      "name": "电源/大电流走线与过孔",
+      "status": "fail",
+      "evidence": "A120：VFB 主干 6 段/64.1mm，最窄 0.150mm，IPC-2221 10°C/1oz 在 I=1.00A 下需 0.300mm，低于 80% 阈值 0.250mm；其余电源网 pass（+5V 7 段/12.4mm 最窄 0.30mm、+3V3 73 段/241.6mm 最窄 0.25mm、GND 7 段/9.7mm 最窄 0.25mm）。"
+    },
+    {
+      "id": 9,
+      "name": "铺铜/接地/回流",
+      "status": "fail",
+      "evidence": "覆铜 1 块（B.Cu 填充区[GND]，优先级 0），但 J1 的 A1/B1/A12/B12 四个 GND 焊盘仍未与地平面连通（CONN-001），GND 网络仅 7 段/9.7mm 走线、最窄 0.25mm 却承担 1.0A 预算；KEEP-001 另报 +3V3（1 段 0.65mm）、EN_RST（2 段 4.41mm）穿越 U1 keepout_bbox=(-5.24,1.88,15.76,49.88)，即天线禁布区被走线侵入，地平面与禁布区完整性均不成立。"
+    },
+    {
+      "id": 10,
+      "name": "板框/安装孔/丝印/极性",
+      "status": "fail",
+      "evidence": "板框 64.00×60.00mm、面积 38.4cm²、板边间距 0.35mm 合规；但 A135 报 U1 有 2 处丝印压焊盘（U1:U1:14(USB_DP)、U1:U1:27(BOOT_IO0)），DRC 另有 silk_edge_clearance×2、silk_over_copper×4、silk_overlap×1。"
+    },
+    {
+      "id": 11,
+      "name": "DRC/短路/间距/孔径环宽",
+      "status": "fail",
+      "evidence": "DRC errors=38 / warnings=15 / unconnected=24；其中 items_not_allowed×11、courtyards_overlap×3、unconnected_items×24；工艺最小间距实测 0.000mm（0.10mm 规则上限被突破），最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm；DRC 另有 track_dangling×6、via_dangling×2。"
+    },
+    {
+      "id": 12,
+      "name": "可制造性与测试点",
+      "status": "fail",
+      "evidence": "A136：8 对 courtyard 重叠（U1-U3 5.44mm²、U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C2 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²），贴片/返修空间不足；CONN-002 另有 6 段悬空走线（+3V3 6.5mm、6.0mm，+5V 0.925mm×2、1.9961mm、1.9854mm）；板图与网络表中均无专门测试焊盘/ICT 点。"
+    }
+  ],
+  "score": 42,
+  "blocking": true,
+  "raw": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "content": "{\"verdict\": \"fail\", \"score\": 42, \"blocking\": true, \"summary\": \"板框 64.00×60.00mm、2 层 FR4（JLCPCB 4/4mil 档，铜层 2 层，覆铜 1 块、58 过孔），需求中的器件齐备（U1 ESP32-S3-WROOM-1、U2 LM75B、U3 ADP3336、R1 18k/R2 10k 得 3.30V、CC1/CC2 5.1k），但整板未布通：确定性 audit 判 FAIL 19/100，DRC errors=38、unconnected=24，CONN-001 有 24 处未连接，CONN-003 有 15 个 leg 无合法走线路径。另有 A120 把 VFB 主干做成了 0.15mm（1A 预算需 0.30mm）、A136 有 8 对 courtyard 重叠（U1-U3 5.44mm²），KEEP-001 中 6 段走线跨过 U1 天线 keepout，因此不可直接投产。\", \"checklist\": [{\"id\": 1, \"name\": \"主芯片/关键器件与需求一致性\", \"status\": \"pass\", \"evidence\": \"BOM 与需求逐项对齐：U1=ESP32-S3-WROOM-1（RF_Module:ESP32-S3-WROOM-1）、U2=LM75B（Sensor_Temperature:LM75B）、U3=ADP3336ARMZ、J1=USB_C_Receptacle；网络表 I2C_SDA=[U1:IO8, R9:2, U2:SDA]、I2C_SCL=[U1:IO18, R10:2, U2:SCL]，与需求 SDA=IO8/SCL=IO18 一致；R1=18k/R2=10k 按 1.178×(1+18/10)=3.30V 与需求相符。\"}, {\"id\": 2, \"name\": \"BOM/封装/焊盘匹配\", \"status\": \"pass\", \"evidence\": \"audit 覆盖：设计焊盘 94 / 板上焊盘 164，缺 0、多余或未分配 0；板上封装 35 个（含 H1–H4 安装孔、FID1–FID3 光点等非 BOM 件），29 个电气器件全部有焊盘实体，无孤立焊盘。\"}, {\"id\": 3, \"name\": \"连接器逐 pad 网络\", \"status\": \"fail\", \"evidence\": \"CONN-001 明确列出 J1 的 GND 焊盘未连接：「F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]」；CONN-003 另报 USB_DP_C @ [47.96,2.18]、USB_DM_C @ [47.16,2.18] 均 no legal leg；CC1/CC2 网络本身正确（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]）。\"}, {\"id\": 4, \"name\": \"电源链逐段\", \"status\": \"fail\", \"evidence\": \"CONN-003：+5V 有 5 个 leg 未布通（[20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]，理由均为 no legal leg to the connected component）；VFB @ [5.32,51.75] 同样未布通。链路拓扑本身正确：U3:IN/U3:7/U3:8 接 +5V，U3:OUT 与 U3:1/U3:2 接 +3V3，U3:~{SD} 接 GND。\"}, {\"id\": 5, \"name\": \"充电参数与配置网络\", \"status\": \"pass\", \"evidence\": \"CC1/CC2 sink 下拉到位（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]，R5/R6 均 5.1k）；地址配置 I2C_A0=[U2:A0,R11:1]、I2C_A1=[U2:A1,R12:1]、I2C_A2=[U2:A2,R13:1]，R11–R13 为 0Ω 接地；O.S. 有上拉 TEMP_OS=[U2:O.S., R14:1]，R14=10k 到 +3V3，不浮空。\"}, {\"id\": 6, \"name\": \"I2C/状态/中断引脚\", \"status\": \"fail\", \"evidence\": \"CONN-003 报 I2C_SDA @ [55.97,0.91] (no legal leg to the connected component)、I2C_A0 @ [0.8,56.96] 未布通，导致 U2 的 SDA 与 A0 实际不连通；CONN-001 的未连接网列表同时包含 I2C_SDA、TEMP_OS、I2C_A1、I2C_A2。\"}, {\"id\": 7, \"name\": \"去耦电容与电源脚距离\", \"status\": \"fail\", \"evidence\": \"A140：C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C4 +5V 距 U3:8 23.9mm、C3 +5V 距 U3:7 21.3mm、C2 +5V 距 U3:8 15.7mm、C1 EN_RST 距 U1:3 17.1mm；显式约束 C7~U1 要求 5.0mm，实测 31.77mm（CONSTRAINT-001）。\"}, {\"id\": 8, \"name\": \"电源/大电流走线与过孔\", \"status\": \"fail\", \"evidence\": \"A120：VFB 主干 6 段/64.1mm，最窄 0.150mm，IPC-2221 10°C/1oz 在 I=1.00A 下需 0.300mm，低于 80% 阈值 0.250mm；其余电源网 pass（+5V 7 段/12.4mm 最窄 0.30mm、+3V3 73 段/241.6mm 最窄 0.25mm、GND 7 段/9.7mm 最窄 0.25mm）。\"}, {\"id\": 9, \"name\": \"铺铜/接地/回流\", \"status\": \"fail\", \"evidence\": \"覆铜 1 块（B.Cu 填充区[GND]，优先级 0），但 J1 的 A1/B1/A12/B12 四个 GND 焊盘仍未与地平面连通（CONN-001），GND 网络仅 7 段/9.7mm 走线、最窄 0.25mm 却承担 1.0A 预算；KEEP-001 另报 +3V3（1 段 0.65mm）、EN_RST（2 段 4.41mm）穿越 U1 keepout_bbox=(-5.24,1.88,15.76,49.88)，即天线禁布区被走线侵入，地平面与禁布区完整性均不成立。\"}, {\"id\": 10, \"name\": \"板框/安装孔/丝印/极性\", \"status\": \"fail\", \"evidence\": \"板框 64.00×60.00mm、面积 38.4cm²、板边间距 0.35mm 合规；但 A135 报 U1 有 2 处丝印压焊盘（U1:U1:14(USB_DP)、U1:U1:27(BOOT_IO0)），DRC 另有 silk_edge_clearance×2、silk_over_copper×4、silk_overlap×1。\"}, {\"id\": 11, \"name\": \"DRC/短路/间距/孔径环宽\", \"status\": \"fail\", \"evidence\": \"DRC errors=38 / warnings=15 / unconnected=24；其中 items_not_allowed×11、courtyards_overlap×3、unconnected_items×24；工艺最小间距实测 0.000mm（0.10mm 规则上限被突破），最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm；DRC 另有 track_dangling×6、via_dangling×2。\"}, {\"id\": 12, \"name\": \"可制造性与测试点\", \"status\": \"fail\", \"evidence\": \"A136：8 对 courtyard 重叠（U1-U3 5.44mm²、U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C2 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²），贴片/返修空间不足；CONN-002 另有 6 段悬空走线（+3V3 6.5mm、6.0mm，+5V 0.925mm×2、1.9961mm、1.9854mm）；板图与网络表中均无专门测试焊盘/ICT 点。\"}], \"issues\": [{\"code\": \"A111\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"drc\", \"target\": \"items_not_allowed\", \"checklist_id\": 11, \"message\": \"DRC 报 11 项 items_not_allowed（有铜/器件落在不允许区域），配合最小间距实测 0.000mm，属必须清零的硬错误。\", \"evidence\": \"audit：type=items_not_allowed count=11 severity=error；工艺行「最小线宽 0.15mm，最小间距 0.000mm」，档位 JLCPCB 4/4mil 2-layer(0.10mm)；DRC 汇总 errors=38。\", \"impact\": \"存在间距 0 的铜要素与禁入区物件，投产即短路/蚀刻不良风险，且无法通过板厂 DFM 审核。\", \"fix\": \"按 DRC 报告逐条定位这 11 处（坐标/对象）并移出禁入区或加大间距，目标最小间距 ≥0.10mm（建议 0.15mm）；复跑 kicad-cli pcb drc，确认 items_not_allowed=0、最小间距 ≥0.10mm。\"}, {\"code\": \"A136\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"placement\", \"target\": \"U1/U3/J2/J3/C1/C2/C3/C4/C5\", \"checklist_id\": 12, \"message\": \"8 对元件 courtyard 重叠（DRC courtyards_overlap×3），U1 周围被 J2/J3/C2/C3/C4/C5/U3 挤占，贴片与返修空间不足。\", \"evidence\": \"A136：U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²、U1-U3 5.44mm²、U1-C2 3.10mm²；A111 courtyards_overlap count=3 severity=error。\", \"impact\": \"回流焊时相邻元件互相干涉、贴片机无法吸嘴取放，返修无法下烙铁，量产良率不可控。\", \"fix\": \"以 U1 模块为中心重排：courtyard 间至少留 0.2mm（密集区 0.3mm），把 U3 与 C2/C3/C4/C5 移出 U1 天线侧，重跑 DRC 令 courtyards_overlap=0。\"}, {\"code\": \"CONN-001\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"connectivity\", \"target\": \"GND/+3V3/I2C_SDA/TEMP_OS/I2C_A1/I2C_A2\", \"checklist_id\": 3, \"message\": \"板上有 24 处未连接，含 J1 的 4 个 GND 焊盘与多个信号网，电气功能不成立。\", \"evidence\": \"CONN-001：unconnected=24；明细「填充区[GND]在 B.Cu 上，优先级 0；F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]；走线 [+3V3](B.Cu) 6.0000mm；走线 [+3V3](F.Cu) 0.6175mm；走线 [+3V3](F.Cu) 1.9882mm」；DRC unconnected_items×24。\", \"impact\": \"USB-C 地回路与 3V3 主干不通，上电即无供电/无回流，I2C 与温度采集全部失效，板子不可投产。\", \"fix\": \"逐网补线并在换层处补回流过孔（GND 优先就近打孔接 B.Cu 地平面），目标 unconnected=0、DRC unconnected_items=0。\"}, {\"code\": \"CONN-003\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"connectivity\", \"target\": \"+5V/I2C_SDA/USB_DP_C/USB_DM_C/VFB/I2C_A0\", \"checklist_id\": 4, \"message\": \"布线器有 15 个 leg 明确标记 no legal leg to the connected component，属真实未布通而非 DRC 误报。\", \"evidence\": \"CONN-003（15 leg）：+5V @ [20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]；I2C_SDA @ [55.97,0.91]；USB_DM_C @ [47.16,2.18]；USB_DP_C @ [47.96,2.18]；VFB @ [5.32,51.75]；I2C_A0 @ [0.8,56.96]。\", \"impact\": \"USB 5V 入口到 LDO 输入段、USB 差分对、I2C 数据线与反馈网络物理断路，板子上电无 3V3、USB 无枚举、传感器无响应。\", \"fix\": \"先解除 U1 courtyard 拥堵与 keepout 误用，再按宽网优先/+5V→VFB→USB_DP/DM→I2C 顺序重布；对阻挡网做 ≤6 网/≤12 段有界 rip-up 后重试，验收 CONN-003 legs=0、unconnected=0。\"}, {\"code\": \"A120\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"power\", \"target\": \"VFB\", \"checklist_id\": 8, \"message\": \"VFB 主干最窄 0.15mm，低于 1.00A 预算所需 0.30mm 的 80% 阈值 0.24mm。\", \"evidence\": \"A120：trunk=6 段/64.1mm，min=0.150mm，ipc_required=0.300mm，threshold=0.250mm，I=1.00A，basis=通用电源类预算，ΔT=10°C，1oz external；同板 +5V 最窄 0.30mm、+3V3 最窄 0.25mm 均 pass。\", \"impact\": \"反馈节点被当作电流路径且铜宽不足，压降与噪声抬升，LDO 输出精度偏离需求的 ±3%，且 1oz 铜下存在过流温升。\", \"fix\": \"把 VFB 主干由 0.15mm 加宽到 ≥0.30mm（建议 0.40mm），并按信号网在 .kicad_dru 中正确归类为 feedback（不适用 1A 电源预算）；复测 VFB min ≥0.30mm 或规则分类正确。\"}, {\"code\": \"KEEP-001\", \"priority\": \"P0\", \"severity\": \"error\", \"category\": \"emc\", \"target\": \"U1 keepout(-5.24,1.88,15.76,49.88)\", \"checklist_id\": 11, \"message\": \"3 个网络共 6 段走线 + 1 个过孔落在 U1 天线禁布区内，与需求的「天线区域禁铺铜」直接冲突。\", \"evidence\": \"KEEP-001：+3V3 segments=1 length=0.65mm at=(1.10,49.80)；EN_RST segments=2 length=4.41mm at=(9.11,49.37)；BOOT_IO0 segments=2 length=7.47mm at=(13.60,50.74)；过孔 net=EN_RST at=(9.11,49.37)；keepout_bbox=(-5.24,1.88,15.76,49.88)。\", \"impact\": \"天线近场被铜与过孔破坏，Wi-Fi/BLE 效率与方向图劣化，量产射频一致性无法保证。\", \"fix\": \"把 +3V3/EN_RST/BOOT_IO0 绕出 keepout 并移走 (9.11,49.37) 过孔；在布线网格中将 U1 keepout 设为硬障碍（含 via），验收穿过段数=0、keepout 内 via=0。\"}, {\"code\": \"CONSTRAINT-001\", \"priority\": \"P1\", \"severity\": \"warning\", \"category\": \"placement\", \"target\": \"R7~J1, C7~U1\", \"checklist_id\": 7, \"message\": \"两条显式就近约束未满足：USB 串联电阻远离连接器，RF 储能电容远离主控电源脚。\", \"evidence\": \"约束 NEAR-0 R7~J1 要求 8.0mm，实测 52.37mm；NEAR-2 C7~U1 要求 5.0mm，实测 31.77mm。\", \"impact\": \"R7/R8 远离 J1 使 22Ω 终端失去抑制反射作用、D+/D- 暴露段变长；C7 100uF 距 U1 3V3 脚 31.77mm 使 RF 瞬态储能失效，发射瞬间 3V3 跌破 3.0V。\", \"fix\": \"把 R7/R8 移到 J1 A6/B6、A7/B7 焊盘 8mm 内；把 C7 移到 U1:3V3 脚 5mm 内（含 C8 100nF），复跑约束检查令实测 ≤ 目标值。\"}, {\"code\": \"A140\", \"priority\": \"P1\", \"severity\": \"warning\", \"category\": \"placement\", \"target\": \"C2/C3/C4/C5/C6/C7/C8/C9/C1\", \"checklist_id\": 7, \"message\": \"9 个去耦/储能电容全部远离被去耦电源脚（15.7–35.5mm），不满足「bulk + 100nF 本地去耦」约束。\", \"evidence\": \"A140：C2 +5V 距 U3:8 15.7mm、C3 +5V 距 U3:7 21.3mm、C4 +5V 距 U3:8 23.9mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C1 EN_RST 距 U1:3 17.1mm。\", \"impact\": \"去耦回路电感过大，LDO 负载瞬态与 ESP32-S3 Wi-Fi 突发电流下 3V3 波动超出 ±3%/3.0V 下限，LM75B 读数受扰。\", \"fix\": \"把 C8 100nF 放到 U1:3V3 脚 ≤2mm、C7 100uF ≤5mm；C9 放到 U2:+Vs ≤2mm；C3 100nF 与 C4 10uF 放到 U3:7/8 ≤3mm、C2 10uF 放 J1 VBUS 入口 ≤5mm；目标每颗去耦 ≤3mm（bulk ≤5mm）。\"}, {\"code\": \"A135\", \"priority\": \"P1\", \"severity\": \"warning\", \"category\": \"dfm\", \"target\": \"U1:14(USB_DP), U1:27(BOOT_IO0)\", \"checklist_id\": 10, \"message\": \"U1 有 2 处丝印线压在焊盘上，回流时会造成焊锡偏移与丝印残留。\", \"evidence\": \"A135：U1:U1:14(USB_DP)；U1:U1:27(BOOT_IO0)；DRC 另有 silk_over_copper×4、silk_overlap×1、silk_edge_clearance×2。\", \"impact\": \"丝印油墨污染可焊面导致虚焊/偏移，USB 与 BOOT 引脚焊接可靠性下降，外观判退。\", \"fix\": \"调整 U1 丝印线或开启 solder mask clipping，使丝印到焊盘/开窗 ≥0.15mm；复跑 DRC 令 silk_over_copper=0、silk_overlap=0、silk_edge_clearance=0。\"}, {\"code\": \"CONN-002\", \"priority\": \"P1\", \"severity\": \"warning\", \"category\": \"connectivity\", \"target\": \"+3V3, +5V\", \"checklist_id\": 11, \"message\": \"6 段走线端点悬空（最长 6.5mm），构成电源网上的开路短桩。\", \"evidence\": \"CONN-002：+3V3 (B.Cu) 6.5000mm、(B.Cu) 6.0000mm；+5V (F.Cu) 0.9250mm ×2、(B.Cu) 1.9961mm、(B.Cu) 1.9854mm；DRC 对应 track_dangling×6、via_dangling×2。\", \"impact\": \"悬空铜形成天线式短桩与潜在蚀刻残留，且掩盖真实未连通状态，误导后续布线验收。\", \"fix\": \"删除多余段或在换层点补 via 后闭合端点；验收 track_dangling=0、via_dangling=0、unconnected=0。\"}, {\"code\": \"P112\", \"priority\": \"P2\", \"severity\": \"info\", \"category\": \"documentation\", \"target\": \"板边与焊盘丝印\", \"checklist_id\": 10, \"message\": \"丝印越板边与压阻焊开窗共 7 处警告，仅影响外观与可读性。\", \"evidence\": \"A111：silk_edge_clearance count=2、silk_over_copper count=4、silk_overlap count=1（severity=warning）。\", \"impact\": \"丝印被裁切或压在开窗上，位号可读性下降，不影响电气功能。\", \"fix\": \"把相关位号内移，丝印到板边 ≥0.3mm、到焊盘开窗 ≥0.15mm；复跑 DRC 三类计数归零。\"}, {\"code\": \"P113\", \"priority\": \"P2\", \"severity\": \"info\", \"category\": \"emc\", \"target\": \"J1 USB_DP_C/USB_DM_C\", \"checklist_id\": 3, \"message\": \"本版未装 USB ESD 阵列（需求已声明为已知缺口），D+/D- 直接引至 U1。\", \"evidence\": \"BOM 29 器件中无 ESD/TVS 器件；网络表 USB_DP_C=[J1:A6, J1:B6, R7:1]、USB_DM_C=[J1:A7, J1:B7, R8:1]，串联电阻后直连 U1:USB_D+/USB_D-（此条为需求已接受的假设/待确认项）。\", \"impact\": \"无静电泄放路径，插拔与人体放电可能损伤 U1 USB PHY，不影响本版投产判定。\", \"fix\": \"下一版在 J1 侧加装 USB ESD 阵列（如 IP4220CZ6/USBLC6-2SC6），钳位脚就近接 GND，走线 stub ≤2mm，并保证差分对 90Ω 与 ≤5mil 等长。\"}]}"
+      }
+    ],
+    "payload": {
+      "verdict": "fail",
+      "score": 42,
+      "blocking": true,
+      "summary": "板框 64.00×60.00mm、2 层 FR4（JLCPCB 4/4mil 档，铜层 2 层，覆铜 1 块、58 过孔），需求中的器件齐备（U1 ESP32-S3-WROOM-1、U2 LM75B、U3 ADP3336、R1 18k/R2 10k 得 3.30V、CC1/CC2 5.1k），但整板未布通：确定性 audit 判 FAIL 19/100，DRC errors=38、unconnected=24，CONN-001 有 24 处未连接，CONN-003 有 15 个 leg 无合法走线路径。另有 A120 把 VFB 主干做成了 0.15mm（1A 预算需 0.30mm）、A136 有 8 对 courtyard 重叠（U1-U3 5.44mm²），KEEP-001 中 6 段走线跨过 U1 天线 keepout，因此不可直接投产。",
+      "checklist": [
+        {
+          "id": 1,
+          "name": "主芯片/关键器件与需求一致性",
+          "status": "pass",
+          "evidence": "BOM 与需求逐项对齐：U1=ESP32-S3-WROOM-1（RF_Module:ESP32-S3-WROOM-1）、U2=LM75B（Sensor_Temperature:LM75B）、U3=ADP3336ARMZ、J1=USB_C_Receptacle；网络表 I2C_SDA=[U1:IO8, R9:2, U2:SDA]、I2C_SCL=[U1:IO18, R10:2, U2:SCL]，与需求 SDA=IO8/SCL=IO18 一致；R1=18k/R2=10k 按 1.178×(1+18/10)=3.30V 与需求相符。"
+        },
+        {
+          "id": 2,
+          "name": "BOM/封装/焊盘匹配",
+          "status": "pass",
+          "evidence": "audit 覆盖：设计焊盘 94 / 板上焊盘 164，缺 0、多余或未分配 0；板上封装 35 个（含 H1–H4 安装孔、FID1–FID3 光点等非 BOM 件），29 个电气器件全部有焊盘实体，无孤立焊盘。"
+        },
+        {
+          "id": 3,
+          "name": "连接器逐 pad 网络",
+          "status": "fail",
+          "evidence": "CONN-001 明确列出 J1 的 GND 焊盘未连接：「F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]」；CONN-003 另报 USB_DP_C @ [47.96,2.18]、USB_DM_C @ [47.16,2.18] 均 no legal leg；CC1/CC2 网络本身正确（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]）。"
+        },
+        {
+          "id": 4,
+          "name": "电源链逐段",
+          "status": "fail",
+          "evidence": "CONN-003：+5V 有 5 个 leg 未布通（[20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]，理由均为 no legal leg to the connected component）；VFB @ [5.32,51.75] 同样未布通。链路拓扑本身正确：U3:IN/U3:7/U3:8 接 +5V，U3:OUT 与 U3:1/U3:2 接 +3V3，U3:~{SD} 接 GND。"
+        },
+        {
+          "id": 5,
+          "name": "充电参数与配置网络",
+          "status": "pass",
+          "evidence": "CC1/CC2 sink 下拉到位（USB_CC1=[J1:A5,R5:1]、USB_CC2=[J1:B5,R6:1]，R5/R6 均 5.1k）；地址配置 I2C_A0=[U2:A0,R11:1]、I2C_A1=[U2:A1,R12:1]、I2C_A2=[U2:A2,R13:1]，R11–R13 为 0Ω 接地；O.S. 有上拉 TEMP_OS=[U2:O.S., R14:1]，R14=10k 到 +3V3，不浮空。"
+        },
+        {
+          "id": 6,
+          "name": "I2C/状态/中断引脚",
+          "status": "fail",
+          "evidence": "CONN-003 报 I2C_SDA @ [55.97,0.91] (no legal leg to the connected component)、I2C_A0 @ [0.8,56.96] 未布通，导致 U2 的 SDA 与 A0 实际不连通；CONN-001 的未连接网列表同时包含 I2C_SDA、TEMP_OS、I2C_A1、I2C_A2。"
+        },
+        {
+          "id": 7,
+          "name": "去耦电容与电源脚距离",
+          "status": "fail",
+          "evidence": "A140：C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C4 +5V 距 U3:8 23.9mm、C3 +5V 距 U3:7 21.3mm、C2 +5V 距 U3:8 15.7mm、C1 EN_RST 距 U1:3 17.1mm；显式约束 C7~U1 要求 5.0mm，实测 31.77mm（CONSTRAINT-001）。"
+        },
+        {
+          "id": 8,
+          "name": "电源/大电流走线与过孔",
+          "status": "fail",
+          "evidence": "A120：VFB 主干 6 段/64.1mm，最窄 0.150mm，IPC-2221 10°C/1oz 在 I=1.00A 下需 0.300mm，低于 80% 阈值 0.250mm；其余电源网 pass（+5V 7 段/12.4mm 最窄 0.30mm、+3V3 73 段/241.6mm 最窄 0.25mm、GND 7 段/9.7mm 最窄 0.25mm）。"
+        },
+        {
+          "id": 9,
+          "name": "铺铜/接地/回流",
+          "status": "fail",
+          "evidence": "覆铜 1 块（B.Cu 填充区[GND]，优先级 0），但 J1 的 A1/B1/A12/B12 四个 GND 焊盘仍未与地平面连通（CONN-001），GND 网络仅 7 段/9.7mm 走线、最窄 0.25mm 却承担 1.0A 预算；KEEP-001 另报 +3V3（1 段 0.65mm）、EN_RST（2 段 4.41mm）穿越 U1 keepout_bbox=(-5.24,1.88,15.76,49.88)，即天线禁布区被走线侵入，地平面与禁布区完整性均不成立。"
+        },
+        {
+          "id": 10,
+          "name": "板框/安装孔/丝印/极性",
+          "status": "fail",
+          "evidence": "板框 64.00×60.00mm、面积 38.4cm²、板边间距 0.35mm 合规；但 A135 报 U1 有 2 处丝印压焊盘（U1:U1:14(USB_DP)、U1:U1:27(BOOT_IO0)），DRC 另有 silk_edge_clearance×2、silk_over_copper×4、silk_overlap×1。"
+        },
+        {
+          "id": 11,
+          "name": "DRC/短路/间距/孔径环宽",
+          "status": "fail",
+          "evidence": "DRC errors=38 / warnings=15 / unconnected=24；其中 items_not_allowed×11、courtyards_overlap×3、unconnected_items×24；工艺最小间距实测 0.000mm（0.10mm 规则上限被突破），最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm；DRC 另有 track_dangling×6、via_dangling×2。"
+        },
+        {
+          "id": 12,
+          "name": "可制造性与测试点",
+          "status": "fail",
+          "evidence": "A136：8 对 courtyard 重叠（U1-U3 5.44mm²、U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C2 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²），贴片/返修空间不足；CONN-002 另有 6 段悬空走线（+3V3 6.5mm、6.0mm，+5V 0.925mm×2、1.9961mm、1.9854mm）；板图与网络表中均无专门测试焊盘/ICT 点。"
+        }
+      ],
+      "issues": [
+        {
+          "code": "A111",
+          "priority": "P0",
+          "severity": "error",
+          "category": "drc",
+          "target": "items_not_allowed",
+          "checklist_id": 11,
+          "message": "DRC 报 11 项 items_not_allowed（有铜/器件落在不允许区域），配合最小间距实测 0.000mm，属必须清零的硬错误。",
+          "evidence": "audit：type=items_not_allowed count=11 severity=error；工艺行「最小线宽 0.15mm，最小间距 0.000mm」，档位 JLCPCB 4/4mil 2-layer(0.10mm)；DRC 汇总 errors=38。",
+          "impact": "存在间距 0 的铜要素与禁入区物件，投产即短路/蚀刻不良风险，且无法通过板厂 DFM 审核。",
+          "fix": "按 DRC 报告逐条定位这 11 处（坐标/对象）并移出禁入区或加大间距，目标最小间距 ≥0.10mm（建议 0.15mm）；复跑 kicad-cli pcb drc，确认 items_not_allowed=0、最小间距 ≥0.10mm。"
+        },
+        {
+          "code": "A136",
+          "priority": "P0",
+          "severity": "error",
+          "category": "placement",
+          "target": "U1/U3/J2/J3/C1/C2/C3/C4/C5",
+          "checklist_id": 12,
+          "message": "8 对元件 courtyard 重叠（DRC courtyards_overlap×3），U1 周围被 J2/J3/C2/C3/C4/C5/U3 挤占，贴片与返修空间不足。",
+          "evidence": "A136：U1-J2 3.21mm²、U1-C4 3.10mm²、U1-C5 2.85mm²、U1-C3 1.79mm²、U1-U3 5.44mm²、U1-C2 3.10mm²；A111 courtyards_overlap count=3 severity=error。",
+          "impact": "回流焊时相邻元件互相干涉、贴片机无法吸嘴取放，返修无法下烙铁，量产良率不可控。",
+          "fix": "以 U1 模块为中心重排：courtyard 间至少留 0.2mm（密集区 0.3mm），把 U3 与 C2/C3/C4/C5 移出 U1 天线侧，重跑 DRC 令 courtyards_overlap=0。"
+        },
+        {
+          "code": "CONN-001",
+          "priority": "P0",
+          "severity": "error",
+          "category": "connectivity",
+          "target": "GND/+3V3/I2C_SDA/TEMP_OS/I2C_A1/I2C_A2",
+          "checklist_id": 3,
+          "message": "板上有 24 处未连接，含 J1 的 4 个 GND 焊盘与多个信号网，电气功能不成立。",
+          "evidence": "CONN-001：unconnected=24；明细「填充区[GND]在 B.Cu 上，优先级 0；F.Cu 上 J1 的焊盘 A1 [GND]；J1 的PTH 焊盘 B12 [GND]；J1 的PTH 焊盘 B1 [GND]；F.Cu 上 J1 的焊盘 A12 [GND]；走线 [+3V3](B.Cu) 6.0000mm；走线 [+3V3](F.Cu) 0.6175mm；走线 [+3V3](F.Cu) 1.9882mm」；DRC unconnected_items×24。",
+          "impact": "USB-C 地回路与 3V3 主干不通，上电即无供电/无回流，I2C 与温度采集全部失效，板子不可投产。",
+          "fix": "逐网补线并在换层处补回流过孔（GND 优先就近打孔接 B.Cu 地平面），目标 unconnected=0、DRC unconnected_items=0。"
+        },
+        {
+          "code": "CONN-003",
+          "priority": "P0",
+          "severity": "error",
+          "category": "connectivity",
+          "target": "+5V/I2C_SDA/USB_DP_C/USB_DM_C/VFB/I2C_A0",
+          "checklist_id": 4,
+          "message": "布线器有 15 个 leg 明确标记 no legal leg to the connected component，属真实未布通而非 DRC 误报。",
+          "evidence": "CONN-003（15 leg）：+5V @ [20.98,49.95]、[26.55,51.62]、[29.24,49.95]、[5.32,50.45]、[5.32,49.8]；I2C_SDA @ [55.97,0.91]；USB_DM_C @ [47.16,2.18]；USB_DP_C @ [47.96,2.18]；VFB @ [5.32,51.75]；I2C_A0 @ [0.8,56.96]。",
+          "impact": "USB 5V 入口到 LDO 输入段、USB 差分对、I2C 数据线与反馈网络物理断路，板子上电无 3V3、USB 无枚举、传感器无响应。",
+          "fix": "先解除 U1 courtyard 拥堵与 keepout 误用，再按宽网优先/+5V→VFB→USB_DP/DM→I2C 顺序重布；对阻挡网做 ≤6 网/≤12 段有界 rip-up 后重试，验收 CONN-003 legs=0、unconnected=0。"
+        },
+        {
+          "code": "A120",
+          "priority": "P0",
+          "severity": "error",
+          "category": "power",
+          "target": "VFB",
+          "checklist_id": 8,
+          "message": "VFB 主干最窄 0.15mm，低于 1.00A 预算所需 0.30mm 的 80% 阈值 0.24mm。",
+          "evidence": "A120：trunk=6 段/64.1mm，min=0.150mm，ipc_required=0.300mm，threshold=0.250mm，I=1.00A，basis=通用电源类预算，ΔT=10°C，1oz external；同板 +5V 最窄 0.30mm、+3V3 最窄 0.25mm 均 pass。",
+          "impact": "反馈节点被当作电流路径且铜宽不足，压降与噪声抬升，LDO 输出精度偏离需求的 ±3%，且 1oz 铜下存在过流温升。",
+          "fix": "把 VFB 主干由 0.15mm 加宽到 ≥0.30mm（建议 0.40mm），并按信号网在 .kicad_dru 中正确归类为 feedback（不适用 1A 电源预算）；复测 VFB min ≥0.30mm 或规则分类正确。"
+        },
+        {
+          "code": "KEEP-001",
+          "priority": "P0",
+          "severity": "error",
+          "category": "emc",
+          "target": "U1 keepout(-5.24,1.88,15.76,49.88)",
+          "checklist_id": 11,
+          "message": "3 个网络共 6 段走线 + 1 个过孔落在 U1 天线禁布区内，与需求的「天线区域禁铺铜」直接冲突。",
+          "evidence": "KEEP-001：+3V3 segments=1 length=0.65mm at=(1.10,49.80)；EN_RST segments=2 length=4.41mm at=(9.11,49.37)；BOOT_IO0 segments=2 length=7.47mm at=(13.60,50.74)；过孔 net=EN_RST at=(9.11,49.37)；keepout_bbox=(-5.24,1.88,15.76,49.88)。",
+          "impact": "天线近场被铜与过孔破坏，Wi-Fi/BLE 效率与方向图劣化，量产射频一致性无法保证。",
+          "fix": "把 +3V3/EN_RST/BOOT_IO0 绕出 keepout 并移走 (9.11,49.37) 过孔；在布线网格中将 U1 keepout 设为硬障碍（含 via），验收穿过段数=0、keepout 内 via=0。"
+        },
+        {
+          "code": "CONSTRAINT-001",
+          "priority": "P1",
+          "severity": "warning",
+          "category": "placement",
+          "target": "R7~J1, C7~U1",
+          "checklist_id": 7,
+          "message": "两条显式就近约束未满足：USB 串联电阻远离连接器，RF 储能电容远离主控电源脚。",
+          "evidence": "约束 NEAR-0 R7~J1 要求 8.0mm，实测 52.37mm；NEAR-2 C7~U1 要求 5.0mm，实测 31.77mm。",
+          "impact": "R7/R8 远离 J1 使 22Ω 终端失去抑制反射作用、D+/D- 暴露段变长；C7 100uF 距 U1 3V3 脚 31.77mm 使 RF 瞬态储能失效，发射瞬间 3V3 跌破 3.0V。",
+          "fix": "把 R7/R8 移到 J1 A6/B6、A7/B7 焊盘 8mm 内；把 C7 移到 U1:3V3 脚 5mm 内（含 C8 100nF），复跑约束检查令实测 ≤ 目标值。"
+        },
+        {
+          "code": "A140",
+          "priority": "P1",
+          "severity": "warning",
+          "category": "placement",
+          "target": "C2/C3/C4/C5/C6/C7/C8/C9/C1",
+          "checklist_id": 7,
+          "message": "9 个去耦/储能电容全部远离被去耦电源脚（15.7–35.5mm），不满足「bulk + 100nF 本地去耦」约束。",
+          "evidence": "A140：C2 +5V 距 U3:8 15.7mm、C3 +5V 距 U3:7 21.3mm、C4 +5V 距 U3:8 23.9mm、C5 +3V3 距 U1:2 21.5mm、C6 +3V3 距 U1:2 24.7mm、C7 +3V3 距 U1:2 28.3mm、C8 +3V3 距 U1:2 33.0mm、C9 +3V3 距 U1:2 35.5mm、C1 EN_RST 距 U1:3 17.1mm。",
+          "impact": "去耦回路电感过大，LDO 负载瞬态与 ESP32-S3 Wi-Fi 突发电流下 3V3 波动超出 ±3%/3.0V 下限，LM75B 读数受扰。",
+          "fix": "把 C8 100nF 放到 U1:3V3 脚 ≤2mm、C7 100uF ≤5mm；C9 放到 U2:+Vs ≤2mm；C3 100nF 与 C4 10uF 放到 U3:7/8 ≤3mm、C2 10uF 放 J1 VBUS 入口 ≤5mm；目标每颗去耦 ≤3mm（bulk ≤5mm）。"
+        },
+        {
+          "code": "A135",
+          "priority": "P1",
+          "severity": "warning",
+          "category": "dfm",
+          "target": "U1:14(USB_DP), U1:27(BOOT_IO0)",
+          "checklist_id": 10,
+          "message": "U1 有 2 处丝印线压在焊盘上，回流时会造成焊锡偏移与丝印残留。",
+          "evidence": "A135：U1:U1:14(USB_DP)；U1:U1:27(BOOT_IO0)；DRC 另有 silk_over_copper×4、silk_overlap×1、silk_edge_clearance×2。",
+          "impact": "丝印油墨污染可焊面导致虚焊/偏移，USB 与 BOOT 引脚焊接可靠性下降，外观判退。",
+          "fix": "调整 U1 丝印线或开启 solder mask clipping，使丝印到焊盘/开窗 ≥0.15mm；复跑 DRC 令 silk_over_copper=0、silk_overlap=0、silk_edge_clearance=0。"
+        },
+        {
+          "code": "CONN-002",
+          "priority": "P1",
+          "severity": "warning",
+          "category": "connectivity",
+          "target": "+3V3, +5V",
+          "checklist_id": 11,
+          "message": "6 段走线端点悬空（最长 6.5mm），构成电源网上的开路短桩。",
+          "evidence": "CONN-002：+3V3 (B.Cu) 6.5000mm、(B.Cu) 6.0000mm；+5V (F.Cu) 0.9250mm ×2、(B.Cu) 1.9961mm、(B.Cu) 1.9854mm；DRC 对应 track_dangling×6、via_dangling×2。",
+          "impact": "悬空铜形成天线式短桩与潜在蚀刻残留，且掩盖真实未连通状态，误导后续布线验收。",
+          "fix": "删除多余段或在换层点补 via 后闭合端点；验收 track_dangling=0、via_dangling=0、unconnected=0。"
+        },
+        {
+          "code": "P112",
+          "priority": "P2",
+          "severity": "info",
+          "category": "documentation",
+          "target": "板边与焊盘丝印",
+          "checklist_id": 10,
+          "message": "丝印越板边与压阻焊开窗共 7 处警告，仅影响外观与可读性。",
+          "evidence": "A111：silk_edge_clearance count=2、silk_over_copper count=4、silk_overlap count=1（severity=warning）。",
+          "impact": "丝印被裁切或压在开窗上，位号可读性下降，不影响电气功能。",
+          "fix": "把相关位号内移，丝印到板边 ≥0.3mm、到焊盘开窗 ≥0.15mm；复跑 DRC 三类计数归零。"
+        },
+        {
+          "code": "P113",
+          "priority": "P2",
+          "severity": "info",
+          "category": "emc",
+          "target": "J1 USB_DP_C/USB_DM_C",
+          "checklist_id": 3,
+          "message": "本版未装 USB ESD 阵列（需求已声明为已知缺口），D+/D- 直接引至 U1。",
+          "evidence": "BOM 29 器件中无 ESD/TVS 器件；网络表 USB_DP_C=[J1:A6, J1:B6, R7:1]、USB_DM_C=[J1:A7, J1:B7, R8:1]，串联电阻后直连 U1:USB_D+/USB_D-（此条为需求已接受的假设/待确认项）。",
+          "impact": "无静电泄放路径，插拔与人体放电可能损伤 U1 USB PHY，不影响本版投产判定。",
+          "fix": "下一版在 J1 侧加装 USB ESD 阵列（如 IP4220CZ6/USBLC6-2SC6），钳位脚就近接 GND，走线 stub ≤2mm，并保证差分对 90Ω 与 ≤5mil 等长。"
+        }
+      ]
+    }
+  }
+}

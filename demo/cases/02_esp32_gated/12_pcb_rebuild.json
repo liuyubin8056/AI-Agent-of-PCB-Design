@@ -1,0 +1,170 @@
+{
+  "action": "relayout",
+  "message": "原理图功能正确，问题在布局/布线/DFM；将用不同网序自动重建一次。",
+  "design_issues": [],
+  "layout_issues": [
+    {
+      "code": "A111",
+      "failure_mode": "unknown",
+      "message": "DRC 报 11 项 items_not_allowed（有铜/器件落在不允许区域），配合最小间距实测 0.000mm，属必须清零的硬错误。",
+      "target": "items_not_allowed"
+    },
+    {
+      "code": "A136",
+      "failure_mode": "unknown",
+      "message": "8 对元件 courtyard 重叠（DRC courtyards_overlap×3），U1 周围被 J2/J3/C2/C3/C4/C5/U3 挤占，贴片与返修空间不足。",
+      "target": "U1/U3/J2/J3/C1/C2/C3/C4/C5"
+    },
+    {
+      "code": "CONN-001",
+      "failure_mode": "unknown",
+      "message": "板上有 24 处未连接，含 J1 的 4 个 GND 焊盘与多个信号网，电气功能不成立。",
+      "target": "GND/+3V3/I2C_SDA/TEMP_OS/I2C_A1/I2C_A2"
+    },
+    {
+      "code": "CONN-003",
+      "failure_mode": "unknown",
+      "message": "布线器有 15 个 leg 明确标记 no legal leg to the connected component，属真实未布通而非 DRC 误报。",
+      "target": "+5V/I2C_SDA/USB_DP_C/USB_DM_C/VFB/I2C_A0"
+    },
+    {
+      "code": "A120",
+      "failure_mode": "unknown",
+      "message": "VFB 主干最窄 0.15mm，低于 1.00A 预算所需 0.30mm 的 80% 阈值 0.24mm。",
+      "target": "VFB"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "3 个网络共 6 段走线 + 1 个过孔落在 U1 天线禁布区内，与需求的「天线区域禁铺铜」直接冲突。",
+      "target": "U1 keepout(-5.24,1.88,15.76,49.88)"
+    },
+    {
+      "code": "P100",
+      "failure_mode": "unknown",
+      "message": "审查清单不完整或不可追溯，审查结论无效",
+      "target": "review-checklist"
+    },
+    {
+      "code": "A111",
+      "failure_mode": "unknown",
+      "message": "DRC 检查「courtyards_overlap」报 3 项错误：Courtyards overlap",
+      "target": "courtyards_overlap"
+    },
+    {
+      "code": "A136",
+      "failure_mode": "unknown",
+      "message": "8 对元件的 courtyard 重叠，贴片/返修空间不足",
+      "target": "C1,C2,C3,C4,C5,J2,J3,U1,U3"
+    },
+    {
+      "code": "CONN-001",
+      "failure_mode": "unknown",
+      "message": "存在 24 处未连接网络，板子不能投板",
+      "target": "GND, +3V3, I2C_SDA, TEMP_OS, I2C_A2, I2C_A1"
+    },
+    {
+      "code": "CONN-003",
+      "failure_mode": "unknown",
+      "message": "布线器有 15 个 leg 未布通（不是 DRC 误报）",
+      "target": "+5V, I2C_SDA, USB_DM_C, USB_DP_C, VFB, I2C_A0"
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "failure_mode": "unknown",
+      "message": "约束未满足：near C7~U1",
+      "target": "C7~U1"
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "failure_mode": "unknown",
+      "message": "约束未满足：near R7~J1",
+      "target": "R7~J1"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "网络 +3V3 有 1 段走线穿过 U1 的 keepout 区",
+      "target": "U1"
+    },
+    {
+      "code": "A111",
+      "failure_mode": "unknown",
+      "message": "DRC 检查「courtyards_overlap」报 3 项错误：Courtyards overlap",
+      "target": "courtyards_overlap"
+    },
+    {
+      "code": "A111",
+      "failure_mode": "unknown",
+      "message": "DRC 检查「items_not_allowed」报 11 项错误：Items not allowed",
+      "target": "items_not_allowed"
+    },
+    {
+      "code": "A120",
+      "failure_mode": "unknown",
+      "message": "VFB 主干（≥2mm 段）最窄 0.15mm；1.00A 预算（通用电源类预算）按 IPC-2221 10°C/1oz 需 0.30mm，低于 80% 阈值 0.24mm",
+      "target": "VFB"
+    },
+    {
+      "code": "A136",
+      "failure_mode": "unknown",
+      "message": "8 对元件的 courtyard 重叠，贴片/返修空间不足",
+      "target": "C1,C2,C3,C4,C5,J2,J3,U1,U3"
+    },
+    {
+      "code": "CONN-001",
+      "failure_mode": "unknown",
+      "message": "存在 24 处未连接网络，板子不能投板",
+      "target": "GND, +3V3, I2C_SDA, TEMP_OS, I2C_A2, I2C_A1"
+    },
+    {
+      "code": "CONN-003",
+      "failure_mode": "unknown",
+      "message": "布线器有 15 个 leg 未布通（不是 DRC 误报）",
+      "target": "+5V, I2C_SDA, USB_DM_C, USB_DP_C, VFB, I2C_A0"
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "failure_mode": "unmet_constraint",
+      "message": "约束未满足：near C7~U1",
+      "target": "C7~U1"
+    },
+    {
+      "code": "CONSTRAINT-001",
+      "failure_mode": "unmet_constraint",
+      "message": "约束未满足：near R7~J1",
+      "target": "R7~J1"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "网络 +3V3 有 1 段走线穿过 U1 的 keepout 区",
+      "target": "U1"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "网络 EN_RST 有 2 段走线穿过 U1 的 keepout 区",
+      "target": "U1"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "网络 BOOT_IO0 有 2 段走线穿过 U1 的 keepout 区",
+      "target": "U1"
+    },
+    {
+      "code": "KEEP-001",
+      "failure_mode": "unknown",
+      "message": "过孔落在 U1 的 keepout 区内",
+      "target": "U1"
+    },
+    {
+      "code": "CONN-001",
+      "failure_mode": "unrouted",
+      "message": "24 unconnected item(s)",
+      "target": ""
+    }
+  ],
+  "retry_order": "span"
+}

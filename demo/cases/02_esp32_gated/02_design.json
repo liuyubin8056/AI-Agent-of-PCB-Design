@@ -1,0 +1,528 @@
+{
+  "spec": {
+    "title": "ESP32-S3 传感器扩展板（I²C 温度采集 + USB-C 供电，双层 PCB）",
+    "board_type": "sensor_extension_board",
+    "supply": "USB-C 5V (VBUS) → ADP3336 可调 LDO → 3.3V",
+    "functions": [
+      "ESP32-S3-WROOM-1 Wi-Fi/BLE 主控与传感器采集",
+      "板载 LM75B I²C 数字温度传感器（地址 0x48，SDA=IO8 / SCL=IO18）",
+      "USB-C 5V 供电与原生 USB 2.0 数据（D+/D- 经 22Ω 串联）",
+      "外部 RESET（EN）与 BOOT（IO0）排针入口",
+      "双层 FR4 PCB 布局：完整地平面、天线禁布区、USB 差分 90Ω"
+    ],
+    "constraints": [
+      "2 层 FR4 板，底层完整地平面，天线区域禁铺铜",
+      "USB 2.0 差分对内等长 ≤5 mil，参考地连续，不跨分割",
+      "VBUS 入口/ LDO 输入输出 / U1 3V3 / U2 VDD 均有 bulk + 100 nF 本地去耦",
+      "3.3 V 输出在 0–500 mA 范围内 ±3%，RF 瞬态不低于约 3.0 V",
+      "I2C SDA/SCL 各 4.7k 上拉到 3.3 V",
+      "LM75B A0/A1/A2 全部接 GND 确定地址 0x48，O.S. 上拉不浮空",
+      "USB-C CC1/CC2 各 5.1k 下拉（sink 角色），SBU/SS 引脚明确未用",
+      "ESD 防护缺口已知：本版未装 USB ESD 阵列，产品化需后续补上"
+    ]
+  },
+  "ir": {
+    "components": [
+      {
+        "ref": "J1",
+        "lib_id": "Connector:USB_C_Receptacle",
+        "value": "USB_C_Receptacle",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "USB-C 5V 供电 + 原生 USB2.0 数据，靠板边、插拔方向朝外；未用的 SBU/SS/TX 引脚全部标记 no_connect",
+        "unit": 1
+      },
+      {
+        "ref": "R5",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "CC1 sink 下拉（Rd）",
+        "unit": 1
+      },
+      {
+        "ref": "R6",
+        "lib_id": "Device:R",
+        "value": "5.1k",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "CC2 sink 下拉（Rd）",
+        "unit": 1
+      },
+      {
+        "ref": "C2",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "VBUS 入口 bulk",
+        "unit": 1
+      },
+      {
+        "ref": "C3",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "USB 输入",
+        "notes": "VBUS 入口高频去耦",
+        "unit": 1
+      },
+      {
+        "ref": "R7",
+        "lib_id": "Device:R",
+        "value": "22",
+        "footprint": "",
+        "block": "USB 数据",
+        "notes": "D+ 串联终端，靠近连接器",
+        "unit": 1
+      },
+      {
+        "ref": "R8",
+        "lib_id": "Device:R",
+        "value": "22",
+        "footprint": "",
+        "block": "USB 数据",
+        "notes": "D- 串联终端，靠近连接器",
+        "unit": 1
+      },
+      {
+        "ref": "U3",
+        "lib_id": "Regulator_Linear:ADP3336ARMZ",
+        "value": "ADP3336ARMZ",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "500 mA 可调 LDO；~{SD} 为低有效关断，接 GND 保持常开（原先误接 VBUS 会永久关断）",
+        "unit": 1
+      },
+      {
+        "ref": "R1",
+        "lib_id": "Device:R",
+        "value": "18k",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "反馈上臂 OUT-FB，Vout=1.178×(1+18k/10k)=3.30V（原 12k 仅得 2.59V，已修正）",
+        "unit": 1
+      },
+      {
+        "ref": "R2",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "反馈下臂 FB-GND",
+        "unit": 1
+      },
+      {
+        "ref": "C4",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "LDO 输入 bulk",
+        "unit": 1
+      },
+      {
+        "ref": "C5",
+        "lib_id": "Device:C",
+        "value": "10uF",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "LDO 输出 bulk",
+        "unit": 1
+      },
+      {
+        "ref": "C6",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "稳压输出",
+        "notes": "LDO 输出高频去耦",
+        "unit": 1
+      },
+      {
+        "ref": "C7",
+        "lib_id": "Device:C",
+        "value": "100uF",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "3V3 RF 瞬态储能，紧靠 U1",
+        "unit": 1
+      },
+      {
+        "ref": "C8",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "U1 3V3 本地去耦",
+        "unit": 1
+      },
+      {
+        "ref": "U1",
+        "lib_id": "RF_Module:ESP32-S3-WROOM-1",
+        "value": "ESP32-S3-WROOM-1",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "Wi-Fi/BLE 主控，I2C 主机，原生 USB；天线端置于板边禁布区；未用 GPIO 全部标记 no_connect",
+        "unit": 1
+      },
+      {
+        "ref": "R3",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "EN 上拉到 3.3V",
+        "unit": 1
+      },
+      {
+        "ref": "R4",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "IO0 上拉到 3.3V（BOOT 释放时为高）",
+        "unit": 1
+      },
+      {
+        "ref": "C1",
+        "lib_id": "Device:C",
+        "value": "1uF",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "EN 复位延时电容",
+        "unit": 1
+      },
+      {
+        "ref": "J2",
+        "lib_id": "Connector:Conn_01x02_Pin",
+        "value": "RESET",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "外部复位按钮排针：pin1=EN，pin2=GND",
+        "unit": 1
+      },
+      {
+        "ref": "J3",
+        "lib_id": "Connector:Conn_01x02_Pin",
+        "value": "BOOT",
+        "footprint": "",
+        "block": "主控与USB",
+        "notes": "外部 BOOT 按钮排针：pin1=IO0，pin2=GND",
+        "unit": 1
+      },
+      {
+        "ref": "U2",
+        "lib_id": "Sensor_Temperature:LM75B",
+        "value": "LM75B",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "I2C 数字温度传感器，地址 0x48",
+        "unit": 1
+      },
+      {
+        "ref": "R9",
+        "lib_id": "Device:R",
+        "value": "4.7k",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "I2C SDA 上拉到 3.3V",
+        "unit": 1
+      },
+      {
+        "ref": "R10",
+        "lib_id": "Device:R",
+        "value": "4.7k",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "I2C SCL 上拉到 3.3V",
+        "unit": 1
+      },
+      {
+        "ref": "R11",
+        "lib_id": "Device:R",
+        "value": "0",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "A0 接地（0Ω 跳线，便于改址）",
+        "unit": 1
+      },
+      {
+        "ref": "R12",
+        "lib_id": "Device:R",
+        "value": "0",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "A1 接地（0Ω 跳线）",
+        "unit": 1
+      },
+      {
+        "ref": "R13",
+        "lib_id": "Device:R",
+        "value": "0",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "A2 接地（0Ω 跳线）",
+        "unit": 1
+      },
+      {
+        "ref": "R14",
+        "lib_id": "Device:R",
+        "value": "10k",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "O.S. 开漏输出上拉，避免悬空",
+        "unit": 1
+      },
+      {
+        "ref": "C9",
+        "lib_id": "Device:C",
+        "value": "100nF",
+        "footprint": "",
+        "block": "温度采集",
+        "notes": "U2 +Vs 本地去耦",
+        "unit": 1
+      }
+    ],
+    "nets": [
+      {
+        "name": "VBUS",
+        "pins": [
+          "J1:A4",
+          "J1:B4",
+          "J1:A9",
+          "J1:B9",
+          "C2:1",
+          "C3:1",
+          "C4:1",
+          "U3:IN"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "+3V3",
+        "pins": [
+          "U3:OUT",
+          "R1:1",
+          "C5:1",
+          "C6:1",
+          "C7:1",
+          "C8:1",
+          "U1:3V3",
+          "R3:1",
+          "R4:1",
+          "R9:1",
+          "R10:1",
+          "R14:2",
+          "U2:+Vs",
+          "C9:1"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "GND",
+        "pins": [
+          "J1:A1",
+          "J1:A12",
+          "J1:B1",
+          "J1:B12",
+          "J1:SHIELD",
+          "C1:2",
+          "C2:2",
+          "C3:2",
+          "C4:2",
+          "C5:2",
+          "C6:2",
+          "C7:2",
+          "C8:2",
+          "C9:2",
+          "U3:GND",
+          "U3:~{SD}",
+          "U1:GND",
+          "U2:GND",
+          "R2:2",
+          "R5:2",
+          "R6:2",
+          "R11:2",
+          "R12:2",
+          "R13:2",
+          "J2:2",
+          "J3:2"
+        ],
+        "class": "power"
+      },
+      {
+        "name": "VFB",
+        "pins": [
+          "R1:2",
+          "R2:1",
+          "U3:FB"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "EN_RST",
+        "pins": [
+          "U1:EN",
+          "R3:2",
+          "C1:1",
+          "J2:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "BOOT_IO0",
+        "pins": [
+          "U1:IO0",
+          "R4:2",
+          "J3:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_CC1",
+        "pins": [
+          "J1:A5",
+          "R5:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_CC2",
+        "pins": [
+          "J1:B5",
+          "R6:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_DP_C",
+        "pins": [
+          "J1:A6",
+          "J1:B6",
+          "R7:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_DM_C",
+        "pins": [
+          "J1:A7",
+          "J1:B7",
+          "R8:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_DP",
+        "pins": [
+          "R7:2",
+          "U1:USB_D+"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "USB_DM",
+        "pins": [
+          "R8:2",
+          "U1:USB_D-"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "I2C_SDA",
+        "pins": [
+          "U1:IO8",
+          "R9:2",
+          "U2:SDA"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "I2C_SCL",
+        "pins": [
+          "U1:IO18",
+          "R10:2",
+          "U2:SCL"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "I2C_A0",
+        "pins": [
+          "U2:A0",
+          "R11:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "I2C_A1",
+        "pins": [
+          "U2:A1",
+          "R12:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "I2C_A2",
+        "pins": [
+          "U2:A2",
+          "R13:1"
+        ],
+        "class": "signal"
+      },
+      {
+        "name": "TEMP_OS",
+        "pins": [
+          "U2:O.S.",
+          "R14:1"
+        ],
+        "class": "signal"
+      }
+    ],
+    "no_connect": [
+      "J1:A2",
+      "J1:A3",
+      "J1:A8",
+      "J1:A10",
+      "J1:A11",
+      "J1:B2",
+      "J1:B3",
+      "J1:B8",
+      "J1:B10",
+      "J1:B11",
+      "U1:IO3",
+      "U1:IO4",
+      "U1:IO5",
+      "U1:IO6",
+      "U1:IO7",
+      "U1:IO15",
+      "U1:IO16",
+      "U1:IO17",
+      "U1:IO46",
+      "U1:17",
+      "U1:18",
+      "U1:19",
+      "U1:20",
+      "U1:21",
+      "U1:22",
+      "U1:23",
+      "U1:24",
+      "U1:25",
+      "U1:26",
+      "U1:28",
+      "U1:29",
+      "U1:30",
+      "U1:31",
+      "U1:32",
+      "U1:33",
+      "U1:34",
+      "U1:35",
+      "U1:36",
+      "U1:37",
+      "U1:38",
+      "U1:39"
+    ]
+  }
+}

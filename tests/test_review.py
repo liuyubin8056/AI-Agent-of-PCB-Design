@@ -7,9 +7,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board import html as html_mod  # noqa: E402
-from nl2board.pipeline import _final_status  # noqa: E402
-from nl2board.review import ReviewResult, review_visual  # noqa: E402
+from kicad_pcb_agent import html as html_mod  # noqa: E402
+from kicad_pcb_agent.pipeline import _final_status  # noqa: E402
+from kicad_pcb_agent.review import ReviewResult, review_visual  # noqa: E402
 
 
 class VisualReviewTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class VisualReviewTests(unittest.TestCase):
                 )
 
         with patch(
-            "nl2board.review.image_message",
+            "kicad_pcb_agent.review.image_message",
             return_value={"role": "user", "content": []},
         ):
             result = review_visual(
@@ -45,7 +45,7 @@ class VisualReviewTests(unittest.TestCase):
                 )
 
         with patch(
-            "nl2board.review.image_message",
+            "kicad_pcb_agent.review.image_message",
             return_value={"role": "user", "content": []},
         ):
             result = review_visual(

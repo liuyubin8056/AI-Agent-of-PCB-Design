@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kicad_pcb_agent · 答辩演示</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --accent:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
+  header { padding:48px 8vw 24px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 8px; font-size:34px; letter-spacing:.5px; }
+  .sub { color:var(--muted); max-width:900px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); margin-right:8px; }
+  main { padding:32px 8vw 64px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .card img { width:100%; height:240px; object-fit:contain; background:#fff; border-bottom:1px solid var(--line); }
+  .card .body { padding:18px 20px 20px; }
+  .card h2 { margin:0 0 4px; font-size:20px; }
+  .tag { font-size:12px; color:var(--muted); }
+  .metric { display:flex; gap:18px; flex-wrap:wrap; margin:14px 0; }
+  .metric div { min-width:86px; }
+  .metric b { display:block; font-size:22px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:3px 0; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .note { border-left:3px solid var(--accent); padding:10px 14px; background:#0f1720; margin:18px 0; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin-top:18px; font-size:14px; }
+  th,td { border-bottom:1px solid var(--line); padding:10px 8px; text-align:left; vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  footer { padding:24px 8vw 48px; color:var(--muted); font-size:13px; border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>kicad_pcb_agent · 从一句话到可检查的 PCB</h1>
+  <div class="sub">
+    <span class="pill">KiCad 10</span><span class="pill">facts + rules</span><span class="pill">功能契约</span><span class="pill">ngspice DC</span><span class="pill">pre-PCB gate</span>
+    <p>答辩演示只展示三类可复现状态：<b>能通过</b>的简单板、<b>被门禁拦下</b>的复杂板、<b>被功能仿真拦下</b>的电源板。所有数字来自保存的运行快照，不依赖现场 LLM。</p>
+  </div>
+</header>
+<main>
+  <div class="grid">
+
+    <section class="card">
+      <img src="cases/01_divider/pcb3d.png" alt="12V 转 3.3V 分压板 3D 预览">
+      <div class="body">
+        <div class="tag">CASE 01 · 极简 · 当前代码重建</div>
+        <h2>12V → 3.3V 电阻分压</h2>
+        <div class="metric">
+          <div><span class="tag">DRC error</span><b class="ok">0</b></div>
+          <div><span class="tag">unconnected</span><b class="ok">0</b></div>
+          <div><span class="tag">audit</span><b class="ok">88</b></div>
+          <div><span class="tag">板框</span><b>15×31</b></div>
+        </div>
+        <ul>
+          <li>R1=470Ω / R2=180Ω，空载 3.323V；R1 功耗 160mW</li>
+          <li>KiCad ngspice 工作点：<code>+3V3=3.323V</code></li>
+          <li>5 个器件、0 条未布通；3 个安装孔、3 个 fiducial</li>
+        </ul>
+        <p><a href="cases/01_divider/schematic.pdf">原理图 PDF</a> · <a href="cases/01_divider/pcb.pdf">PCB PDF</a> · <a href="cases/01_divider/11_pcb_audit.json">审计 JSON</a></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <img src="cases/02_esp32_gated/pcb3d.png" alt="ESP32-S3 扩展板 3D 预览">
+      <div class="body">
+        <div class="tag">CASE 02 · 复杂 · 审查拦截样例</div>
+        <h2>ESP32-S3 传感器扩展板</h2>
+        <div class="metric">
+          <div><span class="tag">DRC error</span><b class="bad">38</b></div>
+          <div><span class="tag">unconnected</span><b class="bad">24</b></div>
+          <div><span class="tag">audit</span><b class="bad">19</b></div>
+          <div><span class="tag">未布通</span><b class="bad">15</b></div>
+        </div>
+        <ul>
+          <li>功能契约通过：I²C 上拉 4.7k、LDO 反馈 3.298V、CC 5.1k</li>
+          <li>但几何审查不通过：keepout 11 处、courtyard 重叠、24 条未连接</li>
+          <li>系统结论：<b>不可直接投产</b>，不隐藏板图、不伪造 pass</li>
+        </ul>
+        <p><a href="cases/02_esp32_gated/11_pcb_audit.json">审计 JSON</a> · <a href="cases/02_esp32_gated/11_pcb_review.json">评审 JSON</a></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <img src="cases/03_bq_blocked/schematic.png" alt="BQ24295 充电板原理图">
+      <div class="body">
+        <div class="tag">CASE 03 · 电源 · 建板前拦截</div>
+        <h2>BQ24295 Li-ion 充电板</h2>
+        <div class="metric">
+          <div><span class="tag">pre-PCB gate</span><b class="bad">BLOCKED</b></div>
+          <div><span class="tag">功能检查</span><b class="warn">SIM-EN-001</b></div>
+          <div><span class="tag">建板</span><b>未执行</b></div>
+        </div>
+        <ul>
+          <li>使能脚网络被功能契约/仿真判为不可判定或错误</li>
+          <li>门禁在 <code>build_pcb</code> 之前终止，避免“带病建板”</li>
+          <li>报告明确写出原因，而不是等到 PCB 阶段才发现</li>
+        </ul>
+        <p><a href="cases/03_bq_blocked/09_pre_pcb_gate.json">gate JSON</a> · <a href="cases/03_bq_blocked/schematic.pdf">原理图 PDF</a></p>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="note">
+    <b>演示口径：</b>不声称“所有板都可用”。CASE 01 是完整闭环；CASE 02 证明审查能拦住复杂板；CASE 03 证明功能门禁能在建板前止损。三者共同说明系统“能生成、能检查、敢拒绝”。
+  </div>
+
+  <h2>一页看懂流水线</h2>
+  <table>
+    <tr><th>阶段</th><th>做什么</th><th>证据</th></tr>
+    <tr><td>设计</td><td>自然语言 → 设计 IR；必需外围由功能契约检查</td><td><code>02_design.json</code>、<code>PWR-* / BUS-* / USB-* / IO-PATH</code></td></tr>
+    <tr><td>仿真</td><td>KiCad 自带 ngspice 跑 DC 工作点；失败转诊断</td><td><code>07_behavior.json</code>、<code>07_behavior.cir</code></td></tr>
+    <tr><td>建板前门禁</td><td>封装覆盖、命名、功能/仿真未通过则不建板</td><td><code>09_pre_pcb_gate.json</code></td></tr>
+    <tr><td>PCB</td><td>合法化 → keepout/边缘 → 布线 → DRC</td><td><code>10_pcb.json</code>、<code>pcb.kicad_pcb</code></td></tr>
+    <tr><td>审查</td><td>facts/rules + 12 项 checklist；error 强制 P0</td><td><code>11_pcb_audit.json</code>、<code>11_pcb_review.json</code></td></tr>
+    <tr><td>重建</td><td>几何问题自动 relayout；需改原理图则明确告知</td><td><code>12_pcb_rebuild.json</code></td></tr>
+  </table>
+
+  <h2>已知边界（答辩主动说）</h2>
+  <ul>
+    <li>复杂双层板的布通率仍不足；ESP32 案例 24 条未连接是真实限制，不是展示误差。</li>
+    <li>0.5mm pitch USB-C 在 2 层板缺少 fanout，需要 4 层或手工补线。</li>
+    <li>安装孔/基准点当前是“尽量放置”，不保证 4/4、3/3。</li>
+    <li>自然语言端到端只跑了 4 个基准用例，未做大规模统计。</li>
+  </ul>
+</main>
+<footer>
+  KiCad-PCB-Agent · 演示快照 · 数据源：<code>demo/cases/</code>（从真实 run 目录提取的关键产物）。
+  本地打开：<code>python -m http.server 8000 -d demo</code>，访问 <code>http://127.0.0.1:8000/</code>。
+</footer>
+</body>
+</html>

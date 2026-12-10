@@ -1,0 +1,73 @@
+{
+  "checks": [
+    {
+      "id": "SIM-EN-001",
+      "status": "pass",
+      "severity": "error",
+      "target": "U3:~{SD}",
+      "message": "使能电平正确",
+      "evidence": "GND = 0.000V，低有效应接近 0V",
+      "failure_mode": "wrong_topology",
+      "measured": 0.0,
+      "limit": null
+    }
+  ],
+  "node_voltages": {
+    "+3V3": 3.298,
+    "BOOT_IO0": 3.298,
+    "EN_RST": 3.298,
+    "GND": 0.0,
+    "I2C_A0": 0.0,
+    "I2C_A1": 0.0,
+    "I2C_A2": 0.0,
+    "I2C_SCL": 3.298,
+    "I2C_SDA": 3.298,
+    "TEMP_OS": 3.298,
+    "USB_CC1": 0.0,
+    "USB_CC2": 0.0,
+    "USB_DM": 0.0,
+    "USB_DM_C": 0.0,
+    "USB_DP": 0.0,
+    "USB_DP_C": 0.0,
+    "VBUS": 5.0,
+    "VFB": 1.1779
+  },
+  "currents": {
+    "R1": 0.000118,
+    "R10": 0.0,
+    "R14": -0.0,
+    "R2": 0.000118,
+    "R3": 0.0,
+    "R4": 0.0,
+    "R5": 0.0,
+    "R6": 0.0,
+    "R7": 0.0,
+    "R8": 0.0,
+    "R9": 0.0
+  },
+  "warnings": [],
+  "engine": "kicad-ngspice",
+  "downgraded": false,
+  "ngspice": {
+    "_3v3": 3.298,
+    "boot_io0": 3.298,
+    "en_rst": 3.298,
+    "i2c_scl": 3.298,
+    "i2c_sda": 3.298,
+    "temp_os": 3.298,
+    "usb_cc1": 0.0,
+    "usb_cc2": 0.0,
+    "usb_dm": 0.0,
+    "usb_dm_c": 0.0,
+    "usb_dp": 0.0,
+    "usb_dp_c": 0.0,
+    "vbus": 5.0,
+    "vfb": 1.1779
+  },
+  "summary": {
+    "total": 1,
+    "pass": 1,
+    "fail": 0,
+    "passed": true
+  }
+}

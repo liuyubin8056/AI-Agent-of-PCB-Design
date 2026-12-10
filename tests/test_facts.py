@@ -14,8 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from nl2board.facts import PadFact, build_facts, load_facts
-from nl2board.pcb_audit import _parse_board
+from kicad_pcb_agent.facts import PadFact, build_facts, load_facts
+from kicad_pcb_agent.pcb_audit import _parse_board
 BOARD = """(kicad_pcb
   (layers (0 "F.Cu" signal) (31 "B.Cu" signal))
   (gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts") (width 0.1))

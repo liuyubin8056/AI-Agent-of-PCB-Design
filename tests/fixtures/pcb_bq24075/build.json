@@ -1,5 +1,5 @@
 {
-  "board": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.kicad_pcb",
+  "board": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.kicad_pcb",
   "footprints": 14,
   "nets": 11,
   "skipped": [
@@ -23,7 +23,7 @@
     "violations": 3,
     "errors": 2,
     "unconnected": 1,
-    "path": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb_drc.json",
+    "path": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb_drc.json",
     "items": [
       {
         "description": "间距违规 ( 间距 0.2000 mm; 实际 0.1550 mm)",
@@ -88,8 +88,8 @@
       }
     ]
   },
-  "preview": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.png",
-  "log": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\build_board.log",
-  "preview3d": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb3d.png",
-  "board_workspace": "F:\\刘毓彬\\SB作业\\人工智能workbuddy\\AI电路板设计大作业\\nl2board\\runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb.kicad_pcb"
+  "preview": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb.png",
+  "log": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\build_board.log",
+  "preview3d": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb\\pcb3d.png",
+  "board_workspace": "runs\\20261208-163842-基于BQ24295的Li-ion充电板-支持5V-USB输入-具\\pcb.kicad_pcb"
 }

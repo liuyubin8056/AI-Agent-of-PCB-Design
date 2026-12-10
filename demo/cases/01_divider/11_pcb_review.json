@@ -1,0 +1,365 @@
+{
+  "gate": "pcb",
+  "verdict": "warning",
+  "summary": "15.00×31.00mm、2 层铜的无源电阻分压板，DRC errors=0/unconnected=0，仅 5 项丝印警告；+12V 干线 7 段/29.1mm、最窄 0.30mm 已满足 1.0A 预算，GND 由 1 块覆铜加 2 个过孔连通，板级布通性成立。电气需求核对通过：R1 470R/R2 180R 分压比 180/650=0.2769 → 12V×0.2769=3.32V（+0.7%，在 1% 电阻内），R1 耗散 (18.46mA)²×470=160mW < 0.5W，戴维南内阻 130.2Ω 可支持 1mA 抽头输出。唯一 P1 为 5 项丝印 DRC 警告（板边裁切×2、阻焊开窗裁切×2、丝印重叠×1），在 15×31mm 板面 5 个位号加参数时密度过高；无 P0，因此判定可以投产但需要修改丝印。",
+  "issues": [
+    {
+      "code": "P101",
+      "severity": "warning",
+      "category": "dfm",
+      "target": "丝印层：J1/J2/R1/R2/C1 位号与参数文字",
+      "message": "丝印层有 5 项 DRC 警告，位号/参数文字压阻焊开窗或被板边裁切，装配与返修时可能识别不到对应器件。",
+      "evidence": "DRC 汇总 errors=0 warnings=5，按类型：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板框仅 15.00×31.00mm，BOM 5 器件全部挤在同一区域，板图可见丝印文字密集、紧贴左侧板边。",
+      "fix": "丝印字高统一 ≤0.8mm、线宽 ≤0.13mm；R1/R2 参数分别放到各自本体上方/下方（垂直偏移 ≥1.0mm），距板边 ≥0.30mm、距焊盘阻焊开窗 ≥0.15mm；J1/J2 的 pin1 标记外移；复跑 kicad-cli pcb drc，要求 silk_edge_clearance、silk_over_copper、silk_overlap 三类计数均为 0。",
+      "impact": "阻焊/板边裁切会切掉位号笔画，贴片与返修时易混淆 R1(470R) 与 R2(180R) 参数，属于可制造性缺陷，不影响电气功能。",
+      "priority": "P1",
+      "checklist_id": 10
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_edge_clearance",
+      "message": "DRC 检查「silk_edge_clearance」报 2 项警告：Silkscreen clipped by board edge",
+      "evidence": "type=silk_edge_clearance count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_over_copper",
+      "message": "DRC 检查「silk_over_copper」报 2 项警告：Silkscreen clipped by solder mask",
+      "evidence": "type=silk_over_copper count=2 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "A111",
+      "severity": "warning",
+      "category": "drc",
+      "target": "silk_overlap",
+      "message": "DRC 检查「silk_overlap」报 1 项警告：Silkscreen clearance",
+      "evidence": "type=silk_overlap count=1 severity=warning",
+      "fix": "按 DRC 报告逐项修复；修复后必须复跑 kicad-cli pcb drc 并确认该类型计数为 0",
+      "impact": "短路或安全间距违规会导致上电即失效，甚至批量报废。",
+      "priority": "P1",
+      "checklist_id": null
+    },
+    {
+      "code": "P102",
+      "severity": "info",
+      "category": "documentation",
+      "target": "3V3_OUT / 审计 finding IO-PATH-001",
+      "message": "审计功能契约 IO-PATH-001 报「连接器信号未落到主控/传感器/接口器件」，但本板为无源分压，3V3_OUT 的终端器件即输出排针，规则语义不适用。",
+      "evidence": "审计原文：IO-PATH-001 warning，net=3V3_OUT，refs=['C1','J2','R1','R2']；本板 BOM 只有 R1、R2、C1、J1、J2 共 5 个无源/连接器件，无主控（假设：本板按要求不带主控），3V3_OUT 已在 J2:Pin_1 落脚，unconnected=0。",
+      "fix": "在项目说明/设计 IR 中登记 3V3_OUT 为「无源抽头输出，终端为 J2:Pin_1」，或在审计规则中对该 power_divider 板型豁免 IO-PATH-001。",
+      "impact": "不影响功能与投产，仅影响审计中「信号到达终端」这一通用规则的判定，使告警计数虚高。",
+      "priority": "P2",
+      "checklist_id": 3
+    },
+    {
+      "code": "P103",
+      "severity": "info",
+      "category": "power",
+      "target": "+12V 短桩（4 段 0.30mm）",
+      "message": "+12V 有 4 段 0.30mm 的细间距逃逸短桩，窄于 0.40mm 主干，但载流由主干承载，且实际电流远低于预算。",
+      "evidence": "A121：escape_min=0.300mm，escape_segments=4，escape_length=4.6mm，trunk_min=0.400mm，I=1.00A，basis=通用电源类预算；实测+12V 实际负载 12V/650Ω=18.5mA 加输出 1mA ≈19.5mA，占 1.0A 预算约 2%。",
+      "fix": "无需改线；如需进一步降低电阻，可把主干由 0.40mm 加宽至 0.60mm，或对短桩段开窗加锡，复测 escape_min ≥ 0.40mm。",
+      "impact": "无功能与可靠性风险，仅为载流裕量提示。",
+      "priority": "P2",
+      "checklist_id": 8
+    },
+    {
+      "code": "P104",
+      "severity": "info",
+      "category": "drc",
+      "target": "DRC 规则配置（5 类检查被忽略）",
+      "message": "DRC 运行时忽略了 5 类检查，其中过孔居中、封装过滤等不在本次审计的独立复核范围内，存在漏检可能。",
+      "evidence": "A112：ignored_checks=['missing_courtyard','track_not_centered_on_via','tuning_profile_track_geometries','footprint_filters_mismatch','footprint_type_mismatch']；审计已独立复核 courtyard 与封装过滤（14 个封装 courtyard 不重叠、11 个封装均有 F.CrtYd），但 track_not_centered_on_via 等仍可能漏检。",
+      "fix": "发布前用完整规则集（删除 ignore 项）复跑一次 kicad-cli pcb drc，保留「违规数 + unconnected 数」两项证据；若保留忽略，需逐类写明豁免理由。",
+      "impact": "当前 0 error 结论建立在缩减规则集之上，无法证明忽略项下无违规。",
+      "priority": "P2",
+      "checklist_id": 11
+    },
+    {
+      "code": "P105",
+      "severity": "info",
+      "category": "dfm",
+      "target": "测试点/探测焊盘",
+      "message": "全板无测试焊盘（test_points=0），Bring-up 只能靠排针探测；A151 列举的四条电源轨与本板实际网络不对应。",
+      "evidence": "A151：test_points=0，power_rails=4（VBUS/BAT/SYS/+3V3）；本板实际只有 +12V、GND、3V3_OUT 共 3 个网络，需探测点仅 +12V 与 3V3_OUT，两者已在 J1:Pin_1、J2:Pin_1 处。",
+      "fix": "在 3V3_OUT 与 +12V 各加 1 个 1.5mm 测试焊盘（或 0.8mm 过孔测试点），并在丝印标注「12V」「3V3」；同时把 A151 的通用轨名改写为本板实际 3 网络的名称。",
+      "impact": "不影响功能与投产；批量测试时探针只能落在 2.54mm 排针上，定位精度略低。",
+      "priority": "P2",
+      "checklist_id": 12
+    },
+    {
+      "code": "P106",
+      "severity": "info",
+      "category": "documentation",
+      "target": "3V3_OUT（R1:2/R2:1/C1:1/J2:Pin_1）",
+      "message": "1mA 负载下抽头电压会跌到约 3.19V，需求只规定「输出能力不低于 1mA」的能力，而非稳压到 3.3V，属于已经声明的非稳压特性。",
+      "evidence": "分压空载 12V×180/650=3.32V；戴维南内阻 470∥180=130.2Ω，1mA 时压降 130.2mV → 3.32−0.130=3.19V（−3.9%）；静态支路电流 12V/650Ω=18.46mA。",
+      "fix": "在板面丝印或说明中标注「3V3_OUT 非稳压抽头，1mA 时约 3.19V」；如果要求 3.3V±2%，将分压电阻等比降为 47Ω/18Ω（内阻 13Ω，静态约 185mA）或增设射极跟随缓冲级。",
+      "impact": "不阻断投产；如果下游误认为该板是稳压 3.3V 源，在 1mA 满载时会有约 4% 欠压。",
+      "priority": "P2",
+      "checklist_id": 1
+    }
+  ],
+  "checklist": [
+    {
+      "id": 1,
+      "name": "主芯片/关键器件与需求一致性",
+      "status": "pass",
+      "evidence": "本板为无源分压，无主芯片；BOM 关键件 R1=470R 0.5W 1%、R2=180R 0.25W 1%，分压比 180/(470+180)=180/650=0.2769，12V×0.2769=3.32V（需求 3.3V，偏差 +0.7%，在 1% 电阻容差内）；分压支路电流 12V/650Ω=18.46mA，R1 耗散 18.46²×470=160mW < 0.5W，R2 耗散 18.46²×180=61mW < 0.25W；戴维南内阻 470∥180=130.2Ω，1mA 负载压降 130mV，抽头具备 ≥1mA 输出能力（非稳压，设计摘要已声明）。"
+    },
+    {
+      "id": 2,
+      "name": "BOM/封装/焊盘匹配",
+      "status": "pass",
+      "evidence": "BOM 5 器件（J1、R1、R2、C1、J2）/网络 3 个；封面 11 封装、板上 16 焊盘；PCB 审计报告覆盖「设计焊盘 10 / 板上 16，缺 0，多余/未分配 0」；J1、J2 = Connector_Generic:Conn_01x02（2.54mm 2 脚），R1、R2 = Device:R，C1 = Device:C；16 个焊盘全部有编号，11 个封装全部有 F.CrtYd。"
+    },
+    {
+      "id": 3,
+      "name": "连接器逐 pad 网络",
+      "status": "pass",
+      "evidence": "+12V=[J1:Pin_1, R1:1]；3V3_OUT=[R1:2, R2:1, C1:1, J2:Pin_1]；GND=[J1:Pin_2, R2:2, C1:2, J2:Pin_2]，与需求「输入/输出各一个 2.54mm 2 脚排针、共用 GND」逐脚一致；DRC unconnected=0，audit 覆盖缺 0、多余/未分配 0。审计 IO-PATH-001 的「未落到主控/接口器件」在本无源板中语义不适用（见 P2 issue）。"
+    },
+    {
+      "id": 4,
+      "name": "电源链逐段",
+      "status": "pass",
+      "evidence": "+12V：7 段/29.1mm，最窄 0.30mm，按 1.0A 预算需 0.30mm，过孔 0 → 覆盖检查通过；GND：0 段走线，100% 由 1 块覆铜加 2 个过孔连通，DRC unconnected=0、shorting_items=0；实际电流仅约 18.5mA（静态）加 1mA（负载），远小于 1.0A 预算；A121 显示 0.30mm × 4 段（4.6mm）逃逸段，由 0.40mm 主干承载（正常缩颈，见 P2）。"
+    },
+    {
+      "id": 5,
+      "name": "充电参数与配置网络",
+      "status": "na",
+      "evidence": "本板无电池/充电管理电路，全板仅 3 个网络（+12V、GND、3V3_OUT），不存在充电电流设定、终止电压或 NTC 等配置脚，无对应对象可查。"
+    },
+    {
+      "id": 6,
+      "name": "I2C/状态/中断引脚",
+      "status": "na",
+      "evidence": "无主控、无数字接口器件，网络表中不存在 SDA/SCL/INT/EN 类网络；J1、J2 共 4 个脚（J1:Pin_1=+12V、J1:Pin_2=GND、J2:Pin_1=3V3_OUT、J2:Pin_2=GND）已全部纳入网络，无悬空脚。"
+    },
+    {
+      "id": 7,
+      "name": "去耦电容与电源脚距离",
+      "status": "pass",
+      "evidence": "C1（100nF）与 R1:2、R2:1、J2:Pin_1 同属 3V3_OUT，直接挂在抽头节点，起旁路作用；板框 15×31mm、最长网络 49.7mm，分压与旁路在同一 2.54mm 排针扇出区域内（审计没有给出 C1 到抽头的具体距离数值，仅按网络归属判定）。"
+    },
+    {
+      "id": 8,
+      "name": "电源/大电流走线与过孔",
+      "status": "pass",
+      "evidence": "全板最小线宽 0.15mm ≥ 工艺下限 0.15mm；+12V 主干 0.40mm、最窄 0.30mm ≥ 1.0A 预算的 0.30mm；过孔 6 个，最小钻孔 0.20mm 等于档位下限 0.20mm，最小环宽 0.125mm ≥ 档位 0.10mm；实际负载 18.5mA+1mA 远低于 1.0A 预算，载流裕量充足。"
+    },
+    {
+      "id": 9,
+      "name": "铺铜/接地/回流",
+      "status": "pass",
+      "evidence": "覆铜 1 块，GND 无独立走线（0 段/0.0mm）完全由覆铜连通，配套 2 个过孔；DRC unconnected=0，shorting_items=0，最小实测铜间距 0.700mm；所有 GND 焊盘（J1:Pin_2、R2:2、C1:2、J2:Pin_2）均落在同一 GND 网络。"
+    },
+    {
+      "id": 10,
+      "name": "板框/安装孔/丝印/极性",
+      "status": "fail",
+      "evidence": "板框 15.00×31.00mm 矩形，Edge.Cuts 4 段无缺口（通过）；但 DRC 有 5 项丝印警告：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板面仅 15mm 宽却要容纳 5 个位号和参数文字，板图显示丝印文字密集、相互挤靠于左侧板边；板上没有 NPTH 安装孔（依靠 J1、J2 的 2.54mm 排针固定，不影响功能）。"
+    },
+    {
+      "id": 11,
+      "name": "DRC/短路/间距/孔径环宽",
+      "status": "pass",
+      "evidence": "DRC errors=0、warnings=5（均属丝印类，见 checklist 10）、unconnected=0；shorting_items=0；最小实测铜间距 0.700mm ≥ DRC 规则 0.20mm 和工艺 0.15mm；最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm 均不低于工艺档位（0.15/0.20/0.10mm）。A112 提示 DRC 忽略了 5 类检查（missing_courtyard、track_not_centered_on_via、tuning_profile_track_geometries、footprint_filters_mismatch、footprint_type_mismatch），其中 courtyard/封装过滤已由审计独立复核通过（14 个封装 courtyard 不重叠、11 个封装都有 F.CrtYd）。"
+    },
+    {
+      "id": 12,
+      "name": "可制造性与测试点",
+      "status": "pass",
+      "evidence": "工艺档位 JLCPCB 4/4mil 2-layer：最小线宽 0.15mm、最小间距 0.700mm、最小钻孔 0.20mm、最小环宽 0.125mm 均达标；板边间距 0.57mm ≥ 0.30mm；4.7cm² 小板、28 段/78.8mm 走线可制造；test_points=0（A151），但 J1:Pin_1(+12V)、J2:Pin_1(3V3_OUT)、J1:Pin_2/J2:Pin_2(GND) 均为 2.54mm 通孔排针，可直接探测；A151 列出的 VBUS/BAT/SYS/+3V3 四条轨在本板不存在（实际仅 3 网络），属通用模板条目。"
+    }
+  ],
+  "score": 88,
+  "blocking": false,
+  "raw": {
+    "attempts": [
+      {
+        "attempt": 0,
+        "content": "{\"verdict\":\"warning\",\"score\":88,\"blocking\":false,\"summary\":\"15.00×31.00mm、2 层铜的无源电阻分压板，DRC errors=0/unconnected=0，仅 5 项丝印警告；+12V 干线 7 段/29.1mm、最窄 0.30mm 已满足 1.0A 预算，GND 由 1 块覆铜加 2 个过孔连通，板级布通性成立。电气需求核对通过：R1 470R/R2 180R 分压比 180/650=0.2769 → 12V×0.2769=3.32V（+0.7%，在 1% 电阻内），R1 耗散 (18.46mA)²×470=160mW < 0.5W，戴维南内阻 130.2Ω 可支持 1mA 抽头输出。唯一 P1 为 5 项丝印 DRC 警告（板边裁切×2、阻焊开窗裁切×2、丝印重叠×1），在 15×31mm 板面 5 个位号加参数时密度过高；无 P0，因此判定可以投产但需要修改丝印。\",\"checklist\":[{\"id\":1,\"name\":\"主芯片/关键器件与需求一致性\",\"status\":\"pass\",\"evidence\":\"本板为无源分压，无主芯片；BOM 关键件 R1=470R 0.5W 1%、R2=180R 0.25W 1%，分压比 180/(470+180)=180/650=0.2769，12V×0.2769=3.32V（需求 3.3V，偏差 +0.7%，在 1% 电阻容差内）；分压支路电流 12V/650Ω=18.46mA，R1 耗散 18.46²×470=160mW < 0.5W，R2 耗散 18.46²×180=61mW < 0.25W；戴维南内阻 470∥180=130.2Ω，1mA 负载压降 130mV，抽头具备 ≥1mA 输出能力（非稳压，设计摘要已声明）。\",\"fix\":\"\"},{\"id\":2,\"name\":\"BOM/封装/焊盘匹配\",\"status\":\"pass\",\"evidence\":\"BOM 5 器件（J1、R1、R2、C1、J2）/网络 3 个；封面 11 封装、板上 16 焊盘；PCB 审计报告覆盖「设计焊盘 10 / 板上 16，缺 0，多余/未分配 0」；J1、J2 = Connector_Generic:Conn_01x02（2.54mm 2 脚），R1、R2 = Device:R，C1 = Device:C；16 个焊盘全部有编号，11 个封装全部有 F.CrtYd。\",\"fix\":\"\"},{\"id\":3,\"name\":\"连接器逐 pad 网络\",\"status\":\"pass\",\"evidence\":\"+12V=[J1:Pin_1, R1:1]；3V3_OUT=[R1:2, R2:1, C1:1, J2:Pin_1]；GND=[J1:Pin_2, R2:2, C1:2, J2:Pin_2]，与需求「输入/输出各一个 2.54mm 2 脚排针、共用 GND」逐脚一致；DRC unconnected=0，audit 覆盖缺 0、多余/未分配 0。审计 IO-PATH-001 的「未落到主控/接口器件」在本无源板中语义不适用（见 P2 issue）。\",\"fix\":\"\"},{\"id\":4,\"name\":\"电源链逐段\",\"status\":\"pass\",\"evidence\":\"+12V：7 段/29.1mm，最窄 0.30mm，按 1.0A 预算需 0.30mm，过孔 0 → 覆盖检查通过；GND：0 段走线，100% 由 1 块覆铜加 2 个过孔连通，DRC unconnected=0、shorting_items=0；实际电流仅约 18.5mA（静态）加 1mA（负载），远小于 1.0A 预算；A121 显示 0.30mm × 4 段（4.6mm）逃逸段，由 0.40mm 主干承载（正常缩颈，见 P2）。\",\"fix\":\"\"},{\"id\":5,\"name\":\"充电参数与配置网络\",\"status\":\"na\",\"evidence\":\"本板无电池/充电管理电路，全板仅 3 个网络（+12V、GND、3V3_OUT），不存在充电电流设定、终止电压或 NTC 等配置脚，无对应对象可查。\",\"fix\":\"\"},{\"id\":6,\"name\":\"I2C/状态/中断引脚\",\"status\":\"na\",\"evidence\":\"无主控、无数字接口器件，网络表中不存在 SDA/SCL/INT/EN 类网络；J1、J2 共 4 个脚（J1:Pin_1=+12V、J1:Pin_2=GND、J2:Pin_1=3V3_OUT、J2:Pin_2=GND）已全部纳入网络，无悬空脚。\",\"fix\":\"\"},{\"id\":7,\"name\":\"去耦电容与电源脚距离\",\"status\":\"pass\",\"evidence\":\"C1（100nF）与 R1:2、R2:1、J2:Pin_1 同属 3V3_OUT，直接挂在抽头节点，起旁路作用；板框 15×31mm、最长网络 49.7mm，分压与旁路在同一 2.54mm 排针扇出区域内（审计没有给出 C1 到抽头的具体距离数值，仅按网络归属判定）。\",\"fix\":\"\"},{\"id\":8,\"name\":\"电源/大电流走线与过孔\",\"status\":\"pass\",\"evidence\":\"全板最小线宽 0.15mm ≥ 工艺下限 0.15mm；+12V 主干 0.40mm、最窄 0.30mm ≥ 1.0A 预算的 0.30mm；过孔 6 个，最小钻孔 0.20mm 等于档位下限 0.20mm，最小环宽 0.125mm ≥ 档位 0.10mm；实际负载 18.5mA+1mA 远低于 1.0A 预算，载流裕量充足。\",\"fix\":\"\"},{\"id\":9,\"name\":\"铺铜/接地/回流\",\"status\":\"pass\",\"evidence\":\"覆铜 1 块，GND 无独立走线（0 段/0.0mm）完全由覆铜连通，配套 2 个过孔；DRC unconnected=0，shorting_items=0，最小实测铜间距 0.700mm；所有 GND 焊盘（J1:Pin_2、R2:2、C1:2、J2:Pin_2）均落在同一 GND 网络。\",\"fix\":\"\"},{\"id\":10,\"name\":\"板框/安装孔/丝印/极性\",\"status\":\"fail\",\"evidence\":\"板框 15.00×31.00mm 矩形，Edge.Cuts 4 段无缺口（通过）；但 DRC 有 5 项丝印警告：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板面仅 15mm 宽却要容纳 5 个位号和参数文字，板图显示丝印文字密集、相互挤靠于左侧板边；板上没有 NPTH 安装孔（依靠 J1、J2 的 2.54mm 排针固定，不影响功能）。\",\"fix\":\"\"},{\"id\":11,\"name\":\"DRC/短路/间距/孔径环宽\",\"status\":\"pass\",\"evidence\":\"DRC errors=0、warnings=5（均属丝印类，见 checklist 10）、unconnected=0；shorting_items=0；最小实测铜间距 0.700mm ≥ DRC 规则 0.20mm 和工艺 0.15mm；最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm 均不低于工艺档位（0.15/0.20/0.10mm）。A112 提示 DRC 忽略了 5 类检查（missing_courtyard、track_not_centered_on_via、tuning_profile_track_geometries、footprint_filters_mismatch、footprint_type_mismatch），其中 courtyard/封装过滤已由审计独立复核通过（14 个封装 courtyard 不重叠、11 个封装都有 F.CrtYd）。\",\"fix\":\"\"},{\"id\":\"12\",\"name\":\"可制造性与测试点\",\"status\":\"pass\",\"evidence\":\"工艺档位 JLCPCB 4/4mil 2-layer：最小线宽 0.15mm、最小间距 0.700mm、最小钻孔 0.20mm、最小环宽 0.125mm 均达标；板边间距 0.57mm ≥ 0.30mm；4.7cm² 小板、28 段/78.8mm 走线可制造；test_points=0（A151），但 J1:Pin_1(+12V)、J2:Pin_1(3V3_OUT)、J1:Pin_2/J2:Pin_2(GND) 均为 2.54mm 通孔排针，可直接探测；A151 列出的 VBUS/BAT/SYS/+3V3 四条轨在本板不存在（实际仅 3 网络），属通用模板条目。\",\"fix\":\"\"}],\"issues\":[{\"code\":\"P101\",\"priority\":\"P1\",\"severity\":\"warning\",\"category\":\"dfm\",\"target\":\"丝印层：J1/J2/R1/R2/C1 位号与参数文字\",\"checklist_id\":10,\"message\":\"丝印层有 5 项 DRC 警告，位号/参数文字压阻焊开窗或被板边裁切，装配与返修时可能识别不到对应器件。\",\"evidence\":\"DRC 汇总 errors=0 warnings=5，按类型：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板框仅 15.00×31.00mm，BOM 5 器件全部挤在同一区域，板图可见丝印文字密集、紧贴左侧板边。\",\"impact\":\"阻焊/板边裁切会切掉位号笔画，贴片与返修时易混淆 R1(470R) 与 R2(180R) 参数，属于可制造性缺陷，不影响电气功能。\",\"fix\":\"丝印字高统一 ≤0.8mm、线宽 ≤0.13mm；R1/R2 参数分别放到各自本体上方/下方（垂直偏移 ≥1.0mm），距板边 ≥0.30mm、距焊盘阻焊开窗 ≥0.15mm；J1/J2 的 pin1 标记外移；复跑 kicad-cli pcb drc，要求 silk_edge_clearance、silk_over_copper、silk_overlap 三类计数均为 0。\"},{\"code\":\"P102\",\"priority\":\"P2\",\"severity\":\"info\",\"category\":\"documentation\",\"target\":\"3V3_OUT / 审计 finding IO-PATH-001\",\"checklist_id\":3,\"message\":\"审计功能契约 IO-PATH-001 报「连接器信号未落到主控/传感器/接口器件」，但本板为无源分压，3V3_OUT 的终端器件即输出排针，规则语义不适用。\",\"evidence\":\"审计原文：IO-PATH-001 warning，net=3V3_OUT，refs=['C1','J2','R1','R2']；本板 BOM 只有 R1、R2、C1、J1、J2 共 5 个无源/连接器件，无主控（假设：本板按要求不带主控），3V3_OUT 已在 J2:Pin_1 落脚，unconnected=0。\",\"impact\":\"不影响功能与投产，仅影响审计中「信号到达终端」这一通用规则的判定，使告警计数虚高。\",\"fix\":\"在项目说明/设计 IR 中登记 3V3_OUT 为「无源抽头输出，终端为 J2:Pin_1」，或在审计规则中对该 power_divider 板型豁免 IO-PATH-001。\"},{\"code\":\"P103\",\"priority\":\"P2\",\"severity\":\"info\",\"category\":\"power\",\"target\":\"+12V 短桩（4 段 0.30mm）\",\"checklist_id\":8,\"message\":\"+12V 有 4 段 0.30mm 的细间距逃逸短桩，窄于 0.40mm 主干，但载流由主干承载，且实际电流远低于预算。\",\"evidence\":\"A121：escape_min=0.300mm，escape_segments=4，escape_length=4.6mm，trunk_min=0.400mm，I=1.00A，basis=通用电源类预算；实测+12V 实际负载 12V/650Ω=18.5mA 加输出 1mA ≈19.5mA，占 1.0A 预算约 2%。\",\"impact\":\"无功能与可靠性风险，仅为载流裕量提示。\",\"fix\":\"无需改线；如需进一步降低电阻，可把主干由 0.40mm 加宽至 0.60mm，或对短桩段开窗加锡，复测 escape_min ≥ 0.40mm。\"},{\"code\":\"P104\",\"priority\":\"P2\",\"severity\":\"info\",\"category\":\"drc\",\"target\":\"DRC 规则配置（5 类检查被忽略）\",\"checklist_id\":11,\"message\":\"DRC 运行时忽略了 5 类检查，其中过孔居中、封装过滤等不在本次审计的独立复核范围内，存在漏检可能。\",\"evidence\":\"A112：ignored_checks=['missing_courtyard','track_not_centered_on_via','tuning_profile_track_geometries','footprint_filters_mismatch','footprint_type_mismatch']；审计已独立复核 courtyard 与封装过滤（14 个封装 courtyard 不重叠、11 个封装均有 F.CrtYd），但 track_not_centered_on_via 等仍可能漏检。\",\"impact\":\"当前 0 error 结论建立在缩减规则集之上，无法证明忽略项下无违规。\",\"fix\":\"发布前用完整规则集（删除 ignore 项）复跑一次 kicad-cli pcb drc，保留「违规数 + unconnected 数」两项证据；若保留忽略，需逐类写明豁免理由。\"},{\"code\":\"P105\",\"priority\":\"P2\",\"severity\":\"info\",\"category\":\"dfm\",\"target\":\"测试点/探测焊盘\",\"checklist_id\":12,\"message\":\"全板无测试焊盘（test_points=0），Bring-up 只能靠排针探测；A151 列举的四条电源轨与本板实际网络不对应。\",\"evidence\":\"A151：test_points=0，power_rails=4（VBUS/BAT/SYS/+3V3）；本板实际只有 +12V、GND、3V3_OUT 共 3 个网络，需探测点仅 +12V 与 3V3_OUT，两者已在 J1:Pin_1、J2:Pin_1 处。\",\"impact\":\"不影响功能与投产；批量测试时探针只能落在 2.54mm 排针上，定位精度略低。\",\"fix\":\"在 3V3_OUT 与 +12V 各加 1 个 1.5mm 测试焊盘（或 0.8mm 过孔测试点），并在丝印标注「12V」「3V3」；同时把 A151 的通用轨名改写为本板实际 3 网络的名称。\"},{\"code\":\"P106\",\"priority\":\"P2\",\"severity\":\"info\",\"category\":\"documentation\",\"target\":\"3V3_OUT（R1:2/R2:1/C1:1/J2:Pin_1）\",\"checklist_id\":1,\"message\":\"1mA 负载下抽头电压会跌到约 3.19V，需求只规定「输出能力不低于 1mA」的能力，而非稳压到 3.3V，属于已经声明的非稳压特性。\",\"evidence\":\"分压空载 12V×180/650=3.32V；戴维南内阻 470∥180=130.2Ω，1mA 时压降 130.2mV → 3.32−0.130=3.19V（−3.9%）；静态支路电流 12V/650Ω=18.46mA。\",\"impact\":\"不阻断投产；如果下游误认为该板是稳压 3.3V 源，在 1mA 满载时会有约 4% 欠压。\",\"fix\":\"在板面丝印或说明中标注「3V3_OUT 非稳压抽头，1mA 时约 3.19V」；如果要求 3.3V±2%，将分压电阻等比降为 47Ω/18Ω（内阻 13Ω，静态约 185mA）或增设射极跟随缓冲级。\"}]}"
+      }
+    ],
+    "payload": {
+      "verdict": "warning",
+      "score": 88,
+      "blocking": false,
+      "summary": "15.00×31.00mm、2 层铜的无源电阻分压板，DRC errors=0/unconnected=0，仅 5 项丝印警告；+12V 干线 7 段/29.1mm、最窄 0.30mm 已满足 1.0A 预算，GND 由 1 块覆铜加 2 个过孔连通，板级布通性成立。电气需求核对通过：R1 470R/R2 180R 分压比 180/650=0.2769 → 12V×0.2769=3.32V（+0.7%，在 1% 电阻内），R1 耗散 (18.46mA)²×470=160mW < 0.5W，戴维南内阻 130.2Ω 可支持 1mA 抽头输出。唯一 P1 为 5 项丝印 DRC 警告（板边裁切×2、阻焊开窗裁切×2、丝印重叠×1），在 15×31mm 板面 5 个位号加参数时密度过高；无 P0，因此判定可以投产但需要修改丝印。",
+      "checklist": [
+        {
+          "id": 1,
+          "name": "主芯片/关键器件与需求一致性",
+          "status": "pass",
+          "evidence": "本板为无源分压，无主芯片；BOM 关键件 R1=470R 0.5W 1%、R2=180R 0.25W 1%，分压比 180/(470+180)=180/650=0.2769，12V×0.2769=3.32V（需求 3.3V，偏差 +0.7%，在 1% 电阻容差内）；分压支路电流 12V/650Ω=18.46mA，R1 耗散 18.46²×470=160mW < 0.5W，R2 耗散 18.46²×180=61mW < 0.25W；戴维南内阻 470∥180=130.2Ω，1mA 负载压降 130mV，抽头具备 ≥1mA 输出能力（非稳压，设计摘要已声明）。",
+          "fix": ""
+        },
+        {
+          "id": 2,
+          "name": "BOM/封装/焊盘匹配",
+          "status": "pass",
+          "evidence": "BOM 5 器件（J1、R1、R2、C1、J2）/网络 3 个；封面 11 封装、板上 16 焊盘；PCB 审计报告覆盖「设计焊盘 10 / 板上 16，缺 0，多余/未分配 0」；J1、J2 = Connector_Generic:Conn_01x02（2.54mm 2 脚），R1、R2 = Device:R，C1 = Device:C；16 个焊盘全部有编号，11 个封装全部有 F.CrtYd。",
+          "fix": ""
+        },
+        {
+          "id": 3,
+          "name": "连接器逐 pad 网络",
+          "status": "pass",
+          "evidence": "+12V=[J1:Pin_1, R1:1]；3V3_OUT=[R1:2, R2:1, C1:1, J2:Pin_1]；GND=[J1:Pin_2, R2:2, C1:2, J2:Pin_2]，与需求「输入/输出各一个 2.54mm 2 脚排针、共用 GND」逐脚一致；DRC unconnected=0，audit 覆盖缺 0、多余/未分配 0。审计 IO-PATH-001 的「未落到主控/接口器件」在本无源板中语义不适用（见 P2 issue）。",
+          "fix": ""
+        },
+        {
+          "id": 4,
+          "name": "电源链逐段",
+          "status": "pass",
+          "evidence": "+12V：7 段/29.1mm，最窄 0.30mm，按 1.0A 预算需 0.30mm，过孔 0 → 覆盖检查通过；GND：0 段走线，100% 由 1 块覆铜加 2 个过孔连通，DRC unconnected=0、shorting_items=0；实际电流仅约 18.5mA（静态）加 1mA（负载），远小于 1.0A 预算；A121 显示 0.30mm × 4 段（4.6mm）逃逸段，由 0.40mm 主干承载（正常缩颈，见 P2）。",
+          "fix": ""
+        },
+        {
+          "id": 5,
+          "name": "充电参数与配置网络",
+          "status": "na",
+          "evidence": "本板无电池/充电管理电路，全板仅 3 个网络（+12V、GND、3V3_OUT），不存在充电电流设定、终止电压或 NTC 等配置脚，无对应对象可查。",
+          "fix": ""
+        },
+        {
+          "id": 6,
+          "name": "I2C/状态/中断引脚",
+          "status": "na",
+          "evidence": "无主控、无数字接口器件，网络表中不存在 SDA/SCL/INT/EN 类网络；J1、J2 共 4 个脚（J1:Pin_1=+12V、J1:Pin_2=GND、J2:Pin_1=3V3_OUT、J2:Pin_2=GND）已全部纳入网络，无悬空脚。",
+          "fix": ""
+        },
+        {
+          "id": 7,
+          "name": "去耦电容与电源脚距离",
+          "status": "pass",
+          "evidence": "C1（100nF）与 R1:2、R2:1、J2:Pin_1 同属 3V3_OUT，直接挂在抽头节点，起旁路作用；板框 15×31mm、最长网络 49.7mm，分压与旁路在同一 2.54mm 排针扇出区域内（审计没有给出 C1 到抽头的具体距离数值，仅按网络归属判定）。",
+          "fix": ""
+        },
+        {
+          "id": 8,
+          "name": "电源/大电流走线与过孔",
+          "status": "pass",
+          "evidence": "全板最小线宽 0.15mm ≥ 工艺下限 0.15mm；+12V 主干 0.40mm、最窄 0.30mm ≥ 1.0A 预算的 0.30mm；过孔 6 个，最小钻孔 0.20mm 等于档位下限 0.20mm，最小环宽 0.125mm ≥ 档位 0.10mm；实际负载 18.5mA+1mA 远低于 1.0A 预算，载流裕量充足。",
+          "fix": ""
+        },
+        {
+          "id": 9,
+          "name": "铺铜/接地/回流",
+          "status": "pass",
+          "evidence": "覆铜 1 块，GND 无独立走线（0 段/0.0mm）完全由覆铜连通，配套 2 个过孔；DRC unconnected=0，shorting_items=0，最小实测铜间距 0.700mm；所有 GND 焊盘（J1:Pin_2、R2:2、C1:2、J2:Pin_2）均落在同一 GND 网络。",
+          "fix": ""
+        },
+        {
+          "id": 10,
+          "name": "板框/安装孔/丝印/极性",
+          "status": "fail",
+          "evidence": "板框 15.00×31.00mm 矩形，Edge.Cuts 4 段无缺口（通过）；但 DRC 有 5 项丝印警告：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板面仅 15mm 宽却要容纳 5 个位号和参数文字，板图显示丝印文字密集、相互挤靠于左侧板边；板上没有 NPTH 安装孔（依靠 J1、J2 的 2.54mm 排针固定，不影响功能）。",
+          "fix": ""
+        },
+        {
+          "id": 11,
+          "name": "DRC/短路/间距/孔径环宽",
+          "status": "pass",
+          "evidence": "DRC errors=0、warnings=5（均属丝印类，见 checklist 10）、unconnected=0；shorting_items=0；最小实测铜间距 0.700mm ≥ DRC 规则 0.20mm 和工艺 0.15mm；最小线宽 0.15mm、最小钻孔 0.20mm、最小环宽 0.125mm 均不低于工艺档位（0.15/0.20/0.10mm）。A112 提示 DRC 忽略了 5 类检查（missing_courtyard、track_not_centered_on_via、tuning_profile_track_geometries、footprint_filters_mismatch、footprint_type_mismatch），其中 courtyard/封装过滤已由审计独立复核通过（14 个封装 courtyard 不重叠、11 个封装都有 F.CrtYd）。",
+          "fix": ""
+        },
+        {
+          "id": "12",
+          "name": "可制造性与测试点",
+          "status": "pass",
+          "evidence": "工艺档位 JLCPCB 4/4mil 2-layer：最小线宽 0.15mm、最小间距 0.700mm、最小钻孔 0.20mm、最小环宽 0.125mm 均达标；板边间距 0.57mm ≥ 0.30mm；4.7cm² 小板、28 段/78.8mm 走线可制造；test_points=0（A151），但 J1:Pin_1(+12V)、J2:Pin_1(3V3_OUT)、J1:Pin_2/J2:Pin_2(GND) 均为 2.54mm 通孔排针，可直接探测；A151 列出的 VBUS/BAT/SYS/+3V3 四条轨在本板不存在（实际仅 3 网络），属通用模板条目。",
+          "fix": ""
+        }
+      ],
+      "issues": [
+        {
+          "code": "P101",
+          "priority": "P1",
+          "severity": "warning",
+          "category": "dfm",
+          "target": "丝印层：J1/J2/R1/R2/C1 位号与参数文字",
+          "checklist_id": 10,
+          "message": "丝印层有 5 项 DRC 警告，位号/参数文字压阻焊开窗或被板边裁切，装配与返修时可能识别不到对应器件。",
+          "evidence": "DRC 汇总 errors=0 warnings=5，按类型：silk_edge_clearance×2「Silkscreen clipped by board edge」、silk_over_copper×2「Silkscreen clipped by solder mask」、silk_overlap×1「Silkscreen clearance」；板框仅 15.00×31.00mm，BOM 5 器件全部挤在同一区域，板图可见丝印文字密集、紧贴左侧板边。",
+          "impact": "阻焊/板边裁切会切掉位号笔画，贴片与返修时易混淆 R1(470R) 与 R2(180R) 参数，属于可制造性缺陷，不影响电气功能。",
+          "fix": "丝印字高统一 ≤0.8mm、线宽 ≤0.13mm；R1/R2 参数分别放到各自本体上方/下方（垂直偏移 ≥1.0mm），距板边 ≥0.30mm、距焊盘阻焊开窗 ≥0.15mm；J1/J2 的 pin1 标记外移；复跑 kicad-cli pcb drc，要求 silk_edge_clearance、silk_over_copper、silk_overlap 三类计数均为 0。"
+        },
+        {
+          "code": "P102",
+          "priority": "P2",
+          "severity": "info",
+          "category": "documentation",
+          "target": "3V3_OUT / 审计 finding IO-PATH-001",
+          "checklist_id": 3,
+          "message": "审计功能契约 IO-PATH-001 报「连接器信号未落到主控/传感器/接口器件」，但本板为无源分压，3V3_OUT 的终端器件即输出排针，规则语义不适用。",
+          "evidence": "审计原文：IO-PATH-001 warning，net=3V3_OUT，refs=['C1','J2','R1','R2']；本板 BOM 只有 R1、R2、C1、J1、J2 共 5 个无源/连接器件，无主控（假设：本板按要求不带主控），3V3_OUT 已在 J2:Pin_1 落脚，unconnected=0。",
+          "impact": "不影响功能与投产，仅影响审计中「信号到达终端」这一通用规则的判定，使告警计数虚高。",
+          "fix": "在项目说明/设计 IR 中登记 3V3_OUT 为「无源抽头输出，终端为 J2:Pin_1」，或在审计规则中对该 power_divider 板型豁免 IO-PATH-001。"
+        },
+        {
+          "code": "P103",
+          "priority": "P2",
+          "severity": "info",
+          "category": "power",
+          "target": "+12V 短桩（4 段 0.30mm）",
+          "checklist_id": 8,
+          "message": "+12V 有 4 段 0.30mm 的细间距逃逸短桩，窄于 0.40mm 主干，但载流由主干承载，且实际电流远低于预算。",
+          "evidence": "A121：escape_min=0.300mm，escape_segments=4，escape_length=4.6mm，trunk_min=0.400mm，I=1.00A，basis=通用电源类预算；实测+12V 实际负载 12V/650Ω=18.5mA 加输出 1mA ≈19.5mA，占 1.0A 预算约 2%。",
+          "impact": "无功能与可靠性风险，仅为载流裕量提示。",
+          "fix": "无需改线；如需进一步降低电阻，可把主干由 0.40mm 加宽至 0.60mm，或对短桩段开窗加锡，复测 escape_min ≥ 0.40mm。"
+        },
+        {
+          "code": "P104",
+          "priority": "P2",
+          "severity": "info",
+          "category": "drc",
+          "target": "DRC 规则配置（5 类检查被忽略）",
+          "checklist_id": 11,
+          "message": "DRC 运行时忽略了 5 类检查，其中过孔居中、封装过滤等不在本次审计的独立复核范围内，存在漏检可能。",
+          "evidence": "A112：ignored_checks=['missing_courtyard','track_not_centered_on_via','tuning_profile_track_geometries','footprint_filters_mismatch','footprint_type_mismatch']；审计已独立复核 courtyard 与封装过滤（14 个封装 courtyard 不重叠、11 个封装均有 F.CrtYd），但 track_not_centered_on_via 等仍可能漏检。",
+          "impact": "当前 0 error 结论建立在缩减规则集之上，无法证明忽略项下无违规。",
+          "fix": "发布前用完整规则集（删除 ignore 项）复跑一次 kicad-cli pcb drc，保留「违规数 + unconnected 数」两项证据；若保留忽略，需逐类写明豁免理由。"
+        },
+        {
+          "code": "P105",
+          "priority": "P2",
+          "severity": "info",
+          "category": "dfm",
+          "target": "测试点/探测焊盘",
+          "checklist_id": 12,
+          "message": "全板无测试焊盘（test_points=0），Bring-up 只能靠排针探测；A151 列举的四条电源轨与本板实际网络不对应。",
+          "evidence": "A151：test_points=0，power_rails=4（VBUS/BAT/SYS/+3V3）；本板实际只有 +12V、GND、3V3_OUT 共 3 个网络，需探测点仅 +12V 与 3V3_OUT，两者已在 J1:Pin_1、J2:Pin_1 处。",
+          "impact": "不影响功能与投产；批量测试时探针只能落在 2.54mm 排针上，定位精度略低。",
+          "fix": "在 3V3_OUT 与 +12V 各加 1 个 1.5mm 测试焊盘（或 0.8mm 过孔测试点），并在丝印标注「12V」「3V3」；同时把 A151 的通用轨名改写为本板实际 3 网络的名称。"
+        },
+        {
+          "code": "P106",
+          "priority": "P2",
+          "severity": "info",
+          "category": "documentation",
+          "target": "3V3_OUT（R1:2/R2:1/C1:1/J2:Pin_1）",
+          "checklist_id": 1,
+          "message": "1mA 负载下抽头电压会跌到约 3.19V，需求只规定「输出能力不低于 1mA」的能力，而非稳压到 3.3V，属于已经声明的非稳压特性。",
+          "evidence": "分压空载 12V×180/650=3.32V；戴维南内阻 470∥180=130.2Ω，1mA 时压降 130.2mV → 3.32−0.130=3.19V（−3.9%）；静态支路电流 12V/650Ω=18.46mA。",
+          "impact": "不阻断投产；如果下游误认为该板是稳压 3.3V 源，在 1mA 满载时会有约 4% 欠压。",
+          "fix": "在板面丝印或说明中标注「3V3_OUT 非稳压抽头，1mA 时约 3.19V」；如果要求 3.3V±2%，将分压电阻等比降为 47Ω/18Ω（内阻 13Ω，静态约 185mA）或增设射极跟随缓冲级。"
+        }
+      ]
+    }
+  }
+}

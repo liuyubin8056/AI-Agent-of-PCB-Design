@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from nl2board.pcb_review import (
+from kicad_pcb_agent.pcb_review import (
     _normalise,
     _normalise_full,
     _parse_checklist,
@@ -291,7 +291,7 @@ def test_review_pcb_with_fake_client_returns_new_fields() -> None:
                 {
                     "ref": "U1",
                     "value": "BQ24075RGT",
-                    "lib_id": "nl2board:BQ24075RGT",
+                    "lib_id": "kicad_pcb_agent:BQ24075RGT",
                     "footprint": "Package_DFN_QFN:QFN-16",
                     "block": "charger",
                     "notes": "替代 BQ24295",

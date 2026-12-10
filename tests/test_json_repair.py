@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nl2board.llm import parse_json_text  # noqa: E402
+from kicad_pcb_agent.llm import parse_json_text  # noqa: E402
 
 
 def _design_json() -> str:

@@ -1,0 +1,14 @@
+* kicad_pcb_agent behavioural netlist: BQ24230 单节锂离子充电板（5V USB-C 输入 / 电源路径 / 3.3V 输出）
+.options nopage
+V_3V3 _3V3 0 DC 3.3
+V_5V _5V 0 DC 5
+RR1 USB_CC1 GND 5100
+RR2 USB_CC2 GND 5100
+RR3 CHG_ISET GND 1780
+RR4 CHG_ILIM GND 3090
+RR5 CHG_TS GND 10000
+RR7 _5V CHG_EN1 100000
+RR8 CHG_EN2 GND 100000
+RR9 CHG_TMR GND 100000
+.op
+.end

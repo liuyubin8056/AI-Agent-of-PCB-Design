@@ -1,0 +1,2 @@
+source: .tmp_diag\demo_case1
+note: 演示用只读快照；01 由当前代码重建（0 error/0 unconnected），02/03 为 2026-12-09 基准运行快照。

@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from nl2board import config
-from nl2board.behavior import simulate
-from nl2board.functional import build_contract, parse_value
-from nl2board.schema import Component, Design, IR, Net, Spec
+from kicad_pcb_agent import config
+from kicad_pcb_agent.behavior import simulate
+from kicad_pcb_agent.functional import build_contract, parse_value
+from kicad_pcb_agent.schema import Component, Design, IR, Net, Spec
 
 
 class _Pin:
@@ -90,14 +90,14 @@ _LIBS = _Libs(
 
 
 def test_advisory_env_switch(monkeypatch):
-    monkeypatch.setenv("NL2BOARD_FUNCTIONAL_ADVISORY", "1")
+    monkeypatch.setenv("KICAD_PCB_AGENT_FUNCTIONAL_ADVISORY", "1")
     assert config.functional_advisory() is True
-    monkeypatch.setenv("NL2BOARD_FUNCTIONAL_ADVISORY", "0")
+    monkeypatch.setenv("KICAD_PCB_AGENT_FUNCTIONAL_ADVISORY", "0")
     assert config.functional_advisory() is False
 
 
 def test_advisory_switch_downgrades_complex_topology(monkeypatch):
-    monkeypatch.setattr("nl2board.functional.functional_advisory", lambda: True)
+    monkeypatch.setattr("kicad_pcb_agent.functional.functional_advisory", lambda: True)
     contract = build_contract(_complex(_design(rtop="120k")), _LIBS)
     assert contract.downgraded is True
     fb = next(c for c in contract.checks if c.id == "PWR-FB-001")
@@ -106,7 +106,7 @@ def test_advisory_switch_downgrades_complex_topology(monkeypatch):
 
 
 def test_strict_mode_keeps_complex_topology_failure(monkeypatch):
-    monkeypatch.setattr("nl2board.functional.functional_advisory", lambda: False)
+    monkeypatch.setattr("kicad_pcb_agent.functional.functional_advisory", lambda: False)
     contract = build_contract(_complex(_design(rtop="120k")), _LIBS)
     assert contract.downgraded is False
     fb = next(c for c in contract.checks if c.id == "PWR-FB-001")
@@ -114,7 +114,7 @@ def test_strict_mode_keeps_complex_topology_failure(monkeypatch):
 
 
 def test_advisory_switch_downgrades_simulation(monkeypatch):
-    monkeypatch.setattr("nl2board.functional.functional_advisory", lambda: True)
+    monkeypatch.setattr("kicad_pcb_agent.functional.functional_advisory", lambda: True)
     design = _complex(_design(rtop="120k"))
     contract = build_contract(design, _LIBS)
     report = simulate(design, _LIBS, contract)
@@ -187,8 +187,8 @@ def test_simulator_confirms_a_bad_feedback_ratio():
 
 
 def test_pipeline_maps_behavior_failure_to_error_diagnostic():
-    from nl2board.behavior import BehaviorCheck, BehaviorReport
-    from nl2board.pipeline import _behavior_diagnostics
+    from kicad_pcb_agent.behavior import BehaviorCheck, BehaviorReport
+    from kicad_pcb_agent.pipeline import _behavior_diagnostics
 
     check = BehaviorCheck(
         id="SIM-EN-001",

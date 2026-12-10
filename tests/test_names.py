@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from nl2board.names import canonical_net, check_names
-from nl2board.schema import Component, Design, IR, Net, Spec
+from kicad_pcb_agent.names import canonical_net, check_names
+from kicad_pcb_agent.schema import Component, Design, IR, Net, Spec
 
 
 class _Pin:

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from nl2board.pcb_audit import audit, audit_board, audit_to_diagnostics, format_audit
-from nl2board.schema import Design
+from kicad_pcb_agent.pcb_audit import audit, audit_board, audit_to_diagnostics, format_audit
+from kicad_pcb_agent.schema import Design
 
 FIXTURES = Path(__file__).parent / "fixtures" / "pcb_bq24075"
 
