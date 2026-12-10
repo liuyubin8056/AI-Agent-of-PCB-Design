@@ -281,8 +281,10 @@ KiCad-PCB-Agent/
 | [docs/review-policy.md](docs/review-policy.md) | 审查证据要求、P0 判定、返修分流 |
 | [docs/simulation-review.md](docs/simulation-review.md) | 行为契约、仿真覆盖和 `SIM-*` 规则 |
 | [docs/benchmark-2026-12-09.md](docs/benchmark-2026-12-09.md) | 四个真实用例的评分、失败原因和改进项 |
-| [docs/design-report.md](docs/design-report.md) | 2026-12-04 的课程阶段报告，数字已过时，只作历史材料 |
+| [docs/design-report.md](docs/design-report.md) | 最终设计报告：需求、架构、Prompt/Skill、开发历程、实验与参考 |
+| [docs/course/defense-outline-3to5min.md](docs/course/defense-outline-3to5min.md) | 3–5 分钟答辩大纲、逐字稿和 Q&A |
 | [docs/course/](docs/course/) | 答辩脚本、幻灯片和课程要求 |
+| [docs/archive/](docs/archive/) | 历史阶段报告，只作留档 |
 
 新手顺序：README → `docs/DEVELOPMENT.md` → `docs/pcb-design-contract.md` → 基准报告。
 
@@ -298,6 +300,47 @@ KiCad-PCB-Agent/
 8. **依赖外部 LLM。** prompt 会发送到你配置的 API。运行记录和产物只写本地 `runs/`。
 9. **不用于生产。** 本项目适合教学、演示和设计辅助。任何要打样的板子都要经过人工原理图复核、DRC 复核和 DFM 检查。
 
-## 10. 许可
+## 11. 参考与致谢
+
+完整清单（含许可证、用途和对应设计）见[设计报告第 12 节](docs/design-report.md#12-参考与致谢)。这里只列对实现影响最大的资料。
+
+### 论文与方法
+
+- [Schemato，arXiv:2411.13899](https://arxiv.org/abs/2411.13899)：LLM 生成原理图的可编译性研究，说明“先生成网表、再发射文件”的必要性。
+- [Weave，arXiv:2607.03835](https://arxiv.org/abs/2607.03835)：分层布局与往返连通性校验，启发了本项目的网表回读硬门禁。
+- [Constraint Graph-based Irregular PCB Legalization，DAC 2025](https://doi.org/10.1109/DAC63849.2025.11133304)：合法化中的间距与约束图模型。
+- [ELK layered 算法](https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html)：ELK 布局候选的层分配依据。
+
+### 开源项目
+
+| 项目 | 用途 | 使用方式 |
+| --- | --- | --- |
+| [kicad-happy](https://github.com/aklofas/kicad-happy) | 原理图规则分析器，补 ERC 不覆盖的电源树、去耦、ESD、几何近连 | 运行时调用，不复制源码；MIT |
+| [ELK / elkjs](https://github.com/kieler/elkjs) | 可选布局后端 | `tools/elk` 的 npm 依赖；EPL-2.0 |
+| [KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) | 早期可选 KiCad 工具后端 | 接口思路 |
+| [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams) | 多 Agent 分工、结构化回传、门禁回退 | 思路 |
+| [pcb-agent-workflow](https://github.com/John-owo/pcb-agent-workflow) | 网表等价门禁、release checks、“摘要不是证据” | 思路 |
+| [netlistsvg](https://github.com/nturley/netlistsvg) | 超边拆分与原理图可读性 | 思路 |
+| [Freerouting](https://freerouting.org/llms-full.txt) | net class、keepout、rip-up 布线策略 | 思路 |
+| [tscircuit](https://github.com/tscircuit/circuit-json-to-kicad) | 电路 JSON → KiCad 的数据模型对照 | 思路 |
+
+### 规范与文档
+
+- [KiCad CLI](https://docs.kicad.org/9.0/en/cli/cli.html) 与 [PCB 编辑器](https://docs.kicad.org/9.0/en/pcbnew/pcbnew.html)：ERC、网表导出、DRC 的命令与返回格式。
+- [IPC-2221](https://www.ipc.org/TOC/IPC-2221.pdf)、IPC-2222、IPC-7351、IPC-A-610：线宽、间距、焊盘和验收阈值。
+- [Espressif ESP32-S3 硬件设计指南](https://docs.espressif.com/projects/esp-hardware-design-guidelines/zh_CN/latest/esp32s3/pcb-layout-design.html)：天线 keepout、电源去耦、USB 走线。
+- [TI 电源路径管理文档](https://www.ti.com/lit/an/slvaeri/slvaeri.pdf)：BQ24295/BQ24230 的 Power Path 与使能逻辑。
+- [USB-IF 文档](https://www.usb.org/documents)：USB Type-C 的 CC 电阻与 Source/Sink 角色。
+- [JLCPCB 设计规则](https://jlcpcb.com/blog/pcb-design-rules-best-practices)：两层板线宽/间距预算与 DFM 阈值。
+
+### 博客与社区
+
+- [知乎《KiCad MCP + plan 模式》](https://zhuanlan.zhihu.com/p/2068000857023583744)：计划先行 + 工具调用的思路参考。
+- [DeepSeek 分享《测试一句话生成电路板的智能体》](https://chat.deepseek.com/share/bwtvata9vc51tuu6ki)：四个基准用例的来源。
+- [awesome-pcb-workflow](https://github.com/salitronic/awesome-pcb-workflow)：PCB 工具与工作流索引。
+
+引用边界：kicad-happy 通过 `external.py` 在运行时调用，仓库不复制其源码；ELK 以 npm 依赖使用；表中标“思路”的项目未拷贝代码。AI 使用声明见[设计报告附录 B](docs/design-report.md#附录-bai-使用声明)。
+
+## 12. 许可
 
 MIT License，见 [LICENSE](LICENSE)。

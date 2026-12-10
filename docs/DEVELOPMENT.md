@@ -197,6 +197,46 @@ python -m pytest tests -q
 
 2026-12-10 共 239 个用例并已全量跑通，覆盖门禁四态、封装可解析性、PCB 审计、评审策略、JSON 抢救与多会话并发。这个数字随新增回归会变。
 
+## Prompt、知识包与 Skill 的分工
+
+这条链路上有三种“告诉模型怎么做”的方式，职责不能混：
+
+| 层 | 放什么 | 不放什么 | 为什么 |
+| --- | --- | --- | --- |
+| Prompt | 角色、输出契约、当前阶段的硬规则、本次请求 | 整本 PCB 规范、历史日志、所有器件知识 | 每次调用都要付 token；规则必须和阶段相关 |
+| 知识包 | 可复用的领域规则（layout/power/usb/rf/dfm/review）和电路积木 | 和本次请求无关的章节 | 改规则只改 Markdown，不碰 Prompt 代码；按 stage/tag 选入，整包进出 |
+| Skill | 可执行的方法或外部检查（kicad 分析器、guardrails 路由） | 项目自己的设计意图、用户需求 | Skill 是工具，不是决策者；它的 finding 只作参考，不替代 ERC |
+
+Prompt 拆成五个角色，而不是一个万能提示词：计划、计划评审、设计、修复、审查。计划评审明确写“你没有写这份计划”，避免自己批自己；修复要求“改根因，不许为了消错删网络”。这些隔离不是形式，是因为同一次上下文里让模型既设计又验收，通常会放过自己的错误。
+
+知识包的选择在 `src/kicad_pcb_agent/knowledge/`，入口是 `_knowledge(stage, prompt, budget=1200)`。它按阶段、标签、优先级选文件，整包注入、不截断；知识包缺失时返回空，不阻断主流程。这样 PCB 规则可以独立迭代，也能被单独测试。
+
+## 参考来源与影响
+
+完整清单、许可证和逐条用途见 [README 第 11 节](../README.md#11-参考与致谢) 与[设计报告第 12 节](design-report.md#12-参考与致谢)。这里只列直接改变了设计的资料。
+
+| 来源 | 类型 | 影响了哪条设计 | 使用方式 |
+| --- | --- | --- | --- |
+| [Schemato，arXiv:2411.13899](https://arxiv.org/abs/2411.13899) | 论文 | 模型只写 IR；先生成网表再发射 | 阅读与对照 |
+| [Weave，arXiv:2607.03835](https://arxiv.org/abs/2607.03835) | 论文 | 网表回读硬门禁、分层布局 | 阅读与对照 |
+| [DAC 2025 不规则 PCB 合法化](https://doi.org/10.1109/DAC63849.2025.11133304) | 论文 | 合法化中的间距/约束图模型 | 阅读 |
+| [ELK layered](https://eclipse.dev/elk/reference/algorithms/org-eclipse-elk-layered.html) | 算法文档 | classic/labels/ELK 多候选布局 | `tools/elk` 依赖 |
+| [kicad-happy](https://github.com/aklofas/kicad-happy) | 开源代码 | `external.py` 的规则化 finding、噪声规则降级 | 运行时调用，MIT |
+| [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams) | 开源项目 | 计划/评审/修复分工、结构化回传 | 思路 |
+| [pcb-agent-workflow](https://github.com/John-owo/pcb-agent-workflow) | 开源项目 | “摘要不是证据”、网表等价门禁 | 思路 |
+| [netlistsvg](https://github.com/nturley/netlistsvg) | 开源项目 | 超边拆分与原理图可读性 | 思路 |
+| [KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) | 开源项目 | 早期可选工具后端 | 接口思路 |
+| [Freerouting](https://freerouting.org/llms-full.txt) / [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) | 开源项目 | net class、keepout、rip-up、双层迷宫布线 | 思路 |
+| IPC-2221 / IPC-2222 / IPC-7351 / IPC-A-610 | 标准 | 线宽、间距、焊盘、DFM 阈值 | 规则依据 |
+| [Espressif ESP32-S3 硬件设计指南](https://docs.espressif.com/projects/esp-hardware-design-guidelines/zh_CN/latest/esp32s3/pcb-layout-design.html) | 厂商文档 | 天线 keepout、去耦、USB 走线检查 | 规则依据 |
+| [TI 电源路径文档](https://www.ti.com/lit/an/slvaeri/slvaeri.pdf) | 厂商文档 | BQ 用例的 SYS/EN 根因分析 | 案例分析 |
+| [USB-IF 文档](https://www.usb.org/documents) | 规范 | USB-C CC 电阻与角色检查 | 规则依据 |
+| [JLCPCB 设计规则](https://jlcpcb.com/blog/pcb-design-rules-best-practices) | 厂商文档 | 两层板 0.10mm 预算与 DFM 阈值 | 审计阈值 |
+| [DeepSeek 分享](https://chat.deepseek.com/share/bwtvata9vc51tuu6ki) | 社区 | 四个基准用例 | 用例来源 |
+| [知乎《KiCad MCP + plan 模式》](https://zhuanlan.zhihu.com/p/2068000857023583744) | 博客 | 计划先行 + 工具调用 | 思路 |
+
+使用边界：kicad-happy 只在运行时调用，不复制源码；ELK 以 npm 依赖使用；标“思路”的项目未拷贝代码。
+
 ## 这套方法不解决什么
 
 - 选型仍可能错：BQ24230 冒充 BQ24295 是模型层的错误，门禁只能阻断它进入 PCB，不能替人选对料。
