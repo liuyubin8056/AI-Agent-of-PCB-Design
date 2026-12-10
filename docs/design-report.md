@@ -29,7 +29,7 @@
 | 简单交互修正 | 网页会话、修改指令、子 run 保留父 run | `webapp.py`、`/api/modify` |
 | 进阶：自动布局布线 | classic / labels / ELK 多候选，迷宫布线 | `layout.py`、`pcb.py` |
 | 进阶：DRC 闭环 | 建板 → DRC 回读 → 审计 → 审查 → 重建或阻断 | `pipeline.py`、`pcb_audit.py` |
-| 进阶：多 Agent 协作 | 计划、独立计划评审、设计、网表评审、PCB 审查分工 | `planner.py`、`prompts.py` |
+| 进阶：多 Agent 协作 | 需求澄清、计划、计划评审、设计、原理图评审、修复、PCB 评审、视觉审查分工 | `clarify.py`、`planner.py`、`prompts.py`、`pcb_review.py` |
 | 进阶：仿真评测 | ngspice 直流工作点 + `SIM-*` 规则 + 四用例基准 | `behavior.py`、[benchmark-2026-12-09.md](benchmark-2026-12-09.md) |
 
 ### 1.2 范围
@@ -70,13 +70,14 @@
 
 | # | 阶段 | 谁执行 | 产物 | 失败后果 |
 | --- | --- | --- | --- | --- |
-| 1 | 需求 → 设计简报 / IR | 模型 | `02_design.json` | schema 不过则重试；超限 fail |
-| 2 | 计划与独立评审 | 模型 ×2 | 计划、`review1` | 评审不过则返修 |
-| 3 | 多候选发射 + ERC + 网表回读 | 代码 + `kicad-cli` | `.kicad_sch`、网表 | 不合格候选淘汰；全不合格 fail |
-| 4 | 导出 | `kicad-cli` | PDF/SVG/PNG/网表/BOM | 不干净则标记 withheld |
-| 5 | 视觉审查 | 模型 | `review2` | 只降级为 warning，不改判 |
-| 6 | PCB 门禁 → 建板 → 审计 → 审查 | 代码 + 模型 | `.kicad_pcb`、审计、审查 | 门禁不过 `pcb_blocked`；审查阻断 fail |
-| 7 | 汇总 | 代码 | `manifest.json`、`preview.html` | 四态之一 |
+| 1 | 需求澄清 → 设计简报 | 模型 + 用户确认 | 设计简报 | 范围不清则追问；用户不确认不进入 |
+| 2 | 计划与独立评审 | 模型 ×2 | 计划、计划评审 | 评审不过则返修 |
+| 3 | 设计 IR 与原理图评审 | 模型 ×2 | IR、`review1` | 评审不过则返修 |
+| 4 | 多候选发射 + ERC + 网表回读 | 代码 + `kicad-cli` | `.kicad_sch`、网表 | 不合格候选淘汰；全不合格 fail |
+| 5 | 导出 | `kicad-cli` | PDF/SVG/PNG/网表/BOM | 不干净则标记 withheld |
+| 6 | 视觉审查（原理图渲染后） | 模型 | `review2` | 只降级为 warning，不改判 |
+| 7 | PCB 门禁 → 建板 → DRC → 独立审计 → PCB 评审 | 代码 + 模型 | `.kicad_pcb`、审计、评审 | 门禁不过 `pcb_blocked`；评审阻断 fail |
+| 8 | 汇总 | 代码 | `manifest.json`、`preview.html` | 四态之一 |
 
 顺序的原则是“便宜的检查放前面”：schema 和引脚检查在毫秒级，ERC 和网表在秒级，布局布线在几十秒，PCB 审计和视觉审查最贵。前面失败，后面不跑。
 
@@ -137,7 +138,7 @@ KiCad-PCB-Agent/
 | 报告里的内容 | 代码 / 文档位置 |
 | --- | --- |
 | 七阶段、重试、四态汇总 | `src/kicad_pcb_agent/pipeline.py`（`run`、`_final_status`） |
-| 五个 Prompt 角色与硬规则 | `src/kicad_pcb_agent/prompts.py`、`planner.py` |
+| 多角色 Prompt 与硬规则 | `src/kicad_pcb_agent/prompts.py`、`planner.py` |
 | IR 与板框契约 | `docs/pcb-design-contract.md`、`src/kicad_pcb_agent/schema.py`、`board_contract.py` |
 | 网表硬门禁 | `src/kicad_pcb_agent/validate.py`、`emitter.py` |
 | 布局、布线、建板 | `src/kicad_pcb_agent/layout.py`、`pcb.py`、`tools/kicad_pcb/build_board.py` |
@@ -151,15 +152,18 @@ KiCad-PCB-Agent/
 
 ## 4. Prompt 设计
 
-### 4.1 五个角色，不是一个万能提示词
+### 4.1 多个角色，不是一个万能提示词
 
 | Prompt | 角色 | 输入 | 输出 |
 | --- | --- | --- | --- |
+| `clarify._SYSTEM` | 需求澄清助手 | 用户原话、已确认字段 | 追问 + 设计简报 |
 | `PLAN_SYSTEM` | 计划工程师 | 用户需求、符号目录、可复用积木 | 功能块、选型、电源轨、接口、验收点、风险 |
 | `PLAN_CRITIC_SYSTEM` | 独立计划评审 | 需求 + 计划 | `pass/fail` + `P1xx` 问题 |
 | `DESIGN_SYSTEM` | 设计工程师 | 需求、计划、目录、知识包 | 完整 IR JSON |
+| `REVIEWER1_SYSTEM` | 独立原理图评审 | IR、网表 | `review1` 结论 + evidence |
 | `REPAIR_SYSTEM` | 修复工程师 | 原 IR + 问题列表 | 完整修正后的 IR |
-| 视觉/PCB 审查 | 审查员 | 渲染图、审计、DRC | 带 evidence 的结论 |
+| `REVIEWER2_SYSTEM` | 视觉审查 | 原理图渲染图 | 极性、标注、遮挡建议 |
+| `pcb_review.REVIEW_SYSTEM` | PCB 评审 | DRC、审计 finding、预览图 | 带 evidence 的结论 |
 
 拆开的原因不是“多 Agent 听起来高级”，而是这几种判断互相冲突：设计者倾向于把图画完，评审者才愿意说“这里不对”。同一个上下文里让模型既设计又验收，通常会放过自己的错误。
 
@@ -319,7 +323,7 @@ Prompt 不携带全部规则。`_knowledge(stage, prompt, budget=1200)` 按阶�
 | 12-01 | 多候选 | 单一路线在某些板上必然失败 | classic/labels/ELK 并排、几何评分、网表闸门 | 不合格候选被淘汰 |
 | 12-04 | 原理图加固 | 四次真实生成连续失败 | JSON 截断重试、电源总线、中文映射、稳定排序 | 39 → 50 tests |
 | 12-05 | PCB MVP | 只有原理图不够 | 封装、布局、双层 A*、DRC 回读 | 简单板 0 error |
-| 12-08 | 审计与重建 | “假干净”run 暴露 | 独立审计、PCB 审查、重建分流、布局意图 | 错误不再靠视觉放行 |
+| 12-08 | 审计与重建 | “假干净”run 暴露 | 独立审计、PCB 评审、重建分流、布局意图 | 错误不再靠视觉放行 |
 | 12-09 | 基准 | 需要知道真实水平 | 四个复杂度用例端到端评测 | 2.6 / 5，问题清单 |
 | 12-10 | 回归 | 基准里的 P0 还会复发 | `FOOTPRINT-001` 前移、`pcb_blocked → fail`、测试补齐 | 245 tests，文档定稿 |
 

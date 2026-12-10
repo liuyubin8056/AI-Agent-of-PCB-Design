@@ -5,6 +5,10 @@ SmartArt, no grouped blobs.  The page is laid out as four swimlanes (user,
 model agents, deterministic code, KiCad) across five stages, so it can be
 edited box by box after generation.
 
+Agent names follow the prompts actually used by the pipeline: clarify, plan,
+plan review, design, independent schematic review, repair, PCB review and
+visual review.  The final verdict is deterministic code, not an agent.
+
 Run directly to produce a standalone one-page deck:
 
     python docs/course/flow_diagram.py
@@ -39,16 +43,17 @@ X0, COL_W, GAP = 1.10, 2.30, 0.11
 NODE_W = 2.14
 COLS = [X0 + index * (COL_W + GAP) for index in range(5)]
 
-STAGE_Y = 1.14
-USER_Y, USER_H = 1.44, 0.58
-MODEL_Y = 2.12
-MODEL_1, MODEL_2 = 2.18, 2.90
-CODE_Y = 3.88
-CODE_1, CODE_2 = 3.94, 4.66
-KICAD_Y = 5.64
-KICAD_1, KICAD_2 = 5.70, 6.30
-ROW_H = 0.60
-KICAD_H = 0.50
+STAGE_Y = 1.12
+USER_Y, USER_H = 1.40, 0.58
+MODEL_Y, MODEL_H = 2.06, 1.92
+MODEL_1, MODEL_2, MODEL_3 = 2.12, 2.72, 3.32
+MODEL_ROW_H = 0.52
+CODE_Y, CODE_H = 4.06, 1.78
+CODE_1, CODE_2 = 4.12, 4.70
+CODE_ROW_H = 0.50
+KICAD_Y, KICAD_H = 5.92, 1.12
+KICAD_1, KICAD_2 = 5.98, 6.52
+KICAD_ROW_H = 0.48
 
 
 def _font(run, size, color, bold=False):
@@ -184,7 +189,7 @@ def add_flow_slide(prs, page=2, total=4):
     text(slide, 0.55, 0.50, 11.9, 0.48,
          "从一句话到可验证的板：每一层只做自己能被验证的事", 24, NAVY, True)
     text(slide, 0.55, 0.96, 11.9, 0.22,
-         "工作前先对话确认需求；实线是交接/通过，红色虚线是失败回退，蓝色虚线是用户确认。",
+         "工作前先对话确认需求；原理图渲染后另有视觉审查（只提建议）；实线交接/通过，红虚线失败回退，蓝线用户确认。",
          9.0, GRAY)
     text(slide, 12.22, 0.30, 0.55, 0.22, f"{page:02d}", 10.5, MUTED, True,
          PP_ALIGN.RIGHT)
@@ -192,16 +197,16 @@ def add_flow_slide(prs, page=2, total=4):
     # Lane backgrounds
     for y, height, fill in [
         (USER_Y, USER_H, RGBColor(250, 251, 252)),
-        (MODEL_Y, 1.72, RGBColor(245, 250, 249)),
-        (CODE_Y, 1.72, RGBColor(246, 249, 252)),
-        (KICAD_Y, 1.18, RGBColor(254, 250, 243)),
+        (MODEL_Y, MODEL_H, RGBColor(245, 250, 249)),
+        (CODE_Y, CODE_H, RGBColor(246, 249, 252)),
+        (KICAD_Y, KICAD_H, RGBColor(254, 250, 243)),
     ]:
         box(slide, 1.04, y, 12.02, height, fill, fill, radius=False)
 
     lane_label(slide, "用户", "定目标", USER_Y, USER_H, NAVY)
-    lane_label(slide, "模型", "多 Agent", MODEL_Y, 1.72, ACCENT)
-    lane_label(slide, "代码", "确定性", CODE_Y, 1.72, CODE)
-    lane_label(slide, "KiCad", "电气真值", KICAD_Y, 1.18, AMBER)
+    lane_label(slide, "模型", "多 Agent", MODEL_Y, MODEL_H, ACCENT)
+    lane_label(slide, "代码", "确定性", CODE_Y, CODE_H, CODE)
+    lane_label(slide, "KiCad", "电气真值", KICAD_Y, KICAD_H, AMBER)
 
     for index, label in enumerate(
         ["① 需求与澄清", "② 计划与评审", "③ 原理图与网表", "④ PCB 与审计", "⑤ 交付与验收"]
@@ -211,95 +216,144 @@ def add_flow_slide(prs, page=2, total=4):
     # Arrows first, nodes on top, so connectors terminate cleanly under boxes.
     # Conversation + confirmation of the brief.
     connector(slide, 2.17, USER_Y + USER_H, 2.17, MODEL_1, INK, 1.1)
-    connector(slide, 1.54, MODEL_1, 1.54, USER_Y + USER_H, CODE, 0.9, dash=True)
-    connector(slide, 2.17, MODEL_1 + ROW_H, 2.17, MODEL_2, INK, 1.1)
-    polyline(slide, [(3.28, MODEL_2 + 0.30), (3.44, MODEL_2 + 0.30),
-                     (3.44, 2.10), (4.66, 2.10), (4.66, USER_Y + USER_H)],
-             CODE, 0.9, dash=True)
-    connector(slide, 4.66, USER_Y + USER_H, 4.66, MODEL_1, INK, 1.1)
-    connector(slide, 4.66, MODEL_1 + ROW_H, 4.66, MODEL_2, INK, 1.1)
+    connector(slide, 1.10, MODEL_1 + MODEL_ROW_H / 2, 1.02,
+              MODEL_1 + MODEL_ROW_H / 2, CODE, 0.9, dash=True, head=False)
+    connector(slide, 1.02, MODEL_1 + MODEL_ROW_H / 2, 1.02,
+              USER_Y + USER_H / 2, CODE, 0.9, dash=True, head=False)
+    connector(slide, 1.02, USER_Y + USER_H / 2, 1.10,
+              USER_Y + USER_H / 2, CODE, 0.9, dash=True)
+    connector(slide, 2.17, MODEL_1 + MODEL_ROW_H, 2.17, MODEL_2, INK, 1.1)
+    polyline(slide, [(3.24, MODEL_2 + MODEL_ROW_H / 2),
+                     (3.40, MODEL_2 + MODEL_ROW_H / 2),
+                     (3.40, USER_Y + USER_H / 2),
+                     (3.51, USER_Y + USER_H / 2)], CODE, 0.9, dash=True)
+    connector(slide, 4.58, USER_Y + USER_H, 4.58, MODEL_1, INK, 1.1)
+    connector(slide, 4.58, MODEL_1 + MODEL_ROW_H, 4.58, MODEL_2, INK, 1.1)
 
-    # Plan -> independent review -> IR design.
-    polyline(slide, [(5.73, MODEL_2 + 0.30), (5.92, MODEL_1 + 0.30)],
-             INK, 1.1)
-    polyline(slide, [(8.14, MODEL_1 + 0.30), (8.18, MODEL_1 + 0.30),
-                     (8.18, CODE_1 + 0.30), (8.14, CODE_1 + 0.30)], INK, 1.1)
-    connector(slide, 7.06, CODE_1 + ROW_H, 7.06, CODE_2, INK, 1.1)
-    connector(slide, 7.06, CODE_2 + ROW_H, 7.06, KICAD_1, INK, 1.1)
-    connector(slide, 7.06, KICAD_1 + KICAD_H, 7.06, KICAD_2, INK, 1.0)
-    polyline(slide, [(8.14, KICAD_2 + 0.25), (8.22, KICAD_2 + 0.25),
-                     (8.22, CODE_2 + 0.30), (8.14, CODE_2 + 0.30)],
-             INK, 1.0)
-    polyline(slide, [(6.00, CODE_2 + 0.30), (5.86, CODE_2 + 0.30),
-                     (5.86, MODEL_2 + 0.30), (6.00, MODEL_2 + 0.30)],
-             RED, 1.0, dash=True)
-    connector(slide, 7.06, MODEL_2, 7.06, MODEL_1 + ROW_H, RED, 1.0, dash=True)
+    # Plan -> independent plan review; failed review returns to the planner.
+    polyline(slide, [(3.51, MODEL_2 + MODEL_ROW_H / 2),
+                     (3.44, MODEL_2 + MODEL_ROW_H / 2),
+                     (3.44, MODEL_1 + MODEL_ROW_H / 2),
+                     (3.51, MODEL_1 + MODEL_ROW_H / 2)], RED, 0.9, dash=True)
+    polyline(slide, [(5.65, MODEL_2 + MODEL_ROW_H / 2),
+                     (5.80, MODEL_2 + MODEL_ROW_H / 2),
+                     (5.80, MODEL_1 + MODEL_ROW_H / 2),
+                     (5.92, MODEL_1 + MODEL_ROW_H / 2)], INK, 1.1)
 
-    # Pass to PCB, DRC, audit, review.
-    polyline(slide, [(8.14, CODE_2 + 0.30), (8.41, CODE_1 + 0.30)], INK, 1.1)
-    # DRC feeds the audit; the built board goes to DRC.
-    connector(slide, 9.48, KICAD_1, 9.48, CODE_2 + ROW_H, INK, 1.0)
-    polyline(slide, [(10.55, CODE_1 + 0.14), (10.62, CODE_1 + 0.14),
-                     (10.62, KICAD_1 + 0.25), (10.55, KICAD_1 + 0.25)],
-             INK, 1.0)
-    connector(slide, 10.55, CODE_1 + 0.44, 10.82, CODE_1 + 0.44, INK, 1.0)
-    polyline(slide, [(8.41, CODE_2 + 0.30), (8.30, CODE_2 + 0.30),
-                     (8.30, MODEL_1 + 0.30), (8.41, MODEL_1 + 0.30)],
-             INK, 1.0)
+    # Design -> independent schematic review; defects go to the repair agent.
+    connector(slide, 6.99, MODEL_1 + MODEL_ROW_H, 6.99, MODEL_2, INK, 1.1)
+    polyline(slide, [(5.92, MODEL_2 + MODEL_ROW_H / 2 - 0.12),
+                     (5.62, MODEL_2 + MODEL_ROW_H / 2 - 0.12),
+                     (5.62, MODEL_3 + MODEL_ROW_H / 2 - 0.12),
+                     (5.92, MODEL_3 + MODEL_ROW_H / 2 - 0.12)], RED, 0.9, dash=True)
+    polyline(slide, [(5.92, MODEL_3 + MODEL_ROW_H / 2),
+                     (5.82, MODEL_3 + MODEL_ROW_H / 2),
+                     (5.82, MODEL_1 + MODEL_ROW_H / 2),
+                     (5.92, MODEL_1 + MODEL_ROW_H / 2)], RED, 0.9, dash=True)
 
-    # Deliverables and final verdict.
-    connector(slide, 10.55, CODE_2 + 0.30, 10.82, CODE_2 + 0.30, INK, 1.0)
-    connector(slide, 10.55, MODEL_1 + 0.30, 10.82, MODEL_1 + 0.30, INK, 1.0)
-    connector(slide, 10.82, CODE_1 + 0.11, 10.55, MODEL_2 + 0.48, INK, 1.0)
-    connector(slide, 10.55, MODEL_2 + 0.30, 10.82, MODEL_2 + 0.30, INK, 1.0)
-    connector(slide, 11.88, MODEL_1, 11.88, USER_Y + USER_H, INK, 1.1)
+    # Reviewed schematic is compiled, then its netlist is read back pin by pin.
+    polyline(slide, [(8.06, MODEL_2 + MODEL_ROW_H / 2),
+                     (8.20, MODEL_2 + MODEL_ROW_H / 2),
+                     (8.20, CODE_1 + CODE_ROW_H / 2),
+                     (8.06, CODE_1 + CODE_ROW_H / 2)], INK, 1.1)
+    connector(slide, 6.99, CODE_1 + CODE_ROW_H, 6.99, CODE_2, INK, 1.1)
+    connector(slide, 6.99, CODE_2 + CODE_ROW_H, 6.99, KICAD_1, INK, 1.0)
+    connector(slide, 6.99, KICAD_1 + KICAD_ROW_H, 6.99, KICAD_2, INK, 1.0)
+    polyline(slide, [(5.92, CODE_2 + CODE_ROW_H / 2),
+                     (5.72, CODE_2 + CODE_ROW_H / 2),
+                     (5.72, MODEL_3 + MODEL_ROW_H / 2),
+                     (5.92, MODEL_3 + MODEL_ROW_H / 2)], RED, 0.9, dash=True)
+    polyline(slide, [(8.06, CODE_2 + CODE_ROW_H / 2),
+                     (8.30, CODE_2 + CODE_ROW_H / 2),
+                     (8.30, CODE_1 + CODE_ROW_H / 2),
+                     (8.33, CODE_1 + CODE_ROW_H / 2)], INK, 1.1)
+
+    # Build -> DRC -> independent audit.
+    polyline(slide, [(10.47, CODE_1 + CODE_ROW_H / 2),
+                     (10.50, CODE_1 + CODE_ROW_H / 2),
+                     (10.50, KICAD_1 + KICAD_ROW_H / 2),
+                     (10.47, KICAD_1 + KICAD_ROW_H / 2)], INK, 1.0)
+    connector(slide, 9.40, KICAD_1, 9.40, CODE_2 + CODE_ROW_H, INK, 1.0)
+
+    # Audit feeds the PCB reviewer.
+    polyline(slide, [(10.47, CODE_2 + CODE_ROW_H / 2),
+                     (10.56, CODE_2 + CODE_ROW_H / 2),
+                     (10.56, MODEL_1 + MODEL_ROW_H / 2),
+                     (10.47, MODEL_1 + MODEL_ROW_H / 2)], INK, 1.0)
+
+    # The PCB reviewer feeds the deterministic final verdict.
+    polyline(slide, [(10.47, MODEL_1 + MODEL_ROW_H / 2),
+                     (10.64, MODEL_1 + MODEL_ROW_H / 2),
+                     (10.64, CODE_1 + CODE_ROW_H / 2),
+                     (10.74, CODE_1 + CODE_ROW_H / 2)], INK, 1.0)
+    connector(slide, 11.81, CODE_1, 11.81, USER_Y + USER_H, INK, 1.1)
+    connector(slide, 11.81, CODE_1 + CODE_ROW_H, 11.81, CODE_2, INK, 1.0)
 
     # Nodes -----------------------------------------------------------------
     node(slide, 0, USER_Y, USER_H, "用户目标", "功能 / 接口 / 验收", "user")
     node(slide, 1, USER_Y, USER_H, "确认设计简报", "只确认范围与验收", "user")
     node(slide, 4, USER_Y, USER_H, "验收 / 下载", "报告 / 网表 / BOM / 预览", "user")
 
-    node(slide, 0, MODEL_1, ROW_H, "需求澄清 Agent", "多轮追问，不替用户假设", "model")
-    node(slide, 0, MODEL_2, ROW_H, "设计简报", "范围 / 电源 / 接口 / 验收点", "model")
-    node(slide, 1, MODEL_1, ROW_H, "计划 Agent", "功能块 / 选型 / 电源轨", "model")
-    node(slide, 1, MODEL_2, ROW_H, "计划评审 Agent", "P1xx：冲突 / 缺件 / 余量", "model")
-    node(slide, 2, MODEL_1, ROW_H, "设计 Agent → IR", "选型 / 连接 / 布局关系", "model")
-    node(slide, 2, MODEL_2, ROW_H, "修复 Agent", "只改根因，不删证据", "model")
-    node(slide, 3, MODEL_1, ROW_H, "PCB 审查 Agent", "DRC + 审计 finding", "model")
-    node(slide, 3, MODEL_2, ROW_H, "视觉审查 Agent", "渲染图：极性 / 标注 / 遮挡", "model")
-    node(slide, 4, MODEL_1, 1.32, "最终判定",
-         "pass / warning /\nincomplete / fail", "model")
+    node(slide, 0, MODEL_1, MODEL_ROW_H, "需求澄清 Agent",
+         "多轮追问，不替用户假设", "model")
+    node(slide, 0, MODEL_2, MODEL_ROW_H, "设计简报（产物）",
+         "Agent 产出 / 用户确认", "model")
+    node(slide, 1, MODEL_1, MODEL_ROW_H, "计划 Agent",
+         "功能块 / 选型 / 电源轨", "model")
+    node(slide, 1, MODEL_2, MODEL_ROW_H, "计划评审 Agent",
+         "P1xx：冲突 / 缺件 / 余量", "model")
+    node(slide, 2, MODEL_1, MODEL_ROW_H, "设计 Agent → IR",
+         "选型 / 连接 / 布局关系", "model")
+    node(slide, 2, MODEL_2, MODEL_ROW_H, "原理图评审 Agent",
+         "独立看网表，不信设计过程", "model")
+    node(slide, 2, MODEL_3, MODEL_ROW_H, "修复 Agent",
+         "只改根因，不删证据", "model")
+    node(slide, 3, MODEL_1, MODEL_ROW_H, "PCB 评审 Agent",
+         "DRC + 审计 finding", "model")
 
-    node(slide, 0, CODE_1, 1.32, "design_brief.py / clarify.py",
-         "多轮追问 → 简报\n范围 / 接口 / 验收", "code")
-    node(slide, 1, CODE_1, 1.32, "planner.py / prompts.py",
-         "PLAN / CRITIC\nREPAIR / MODIFY 提示词", "code")
-    node(slide, 2, CODE_1, ROW_H, "schema.py → emitter.py", "校验后发射 .kicad_sch", "code")
-    node(slide, 2, CODE_2, ROW_H, "validate.py", "网表逐引脚 V040 / V041", "code")
-    node(slide, 3, CODE_1, ROW_H, "pre-PCB gate → pcb.py", "FOOTPRINT-001 后建板", "code")
-    node(slide, 3, CODE_2, ROW_H, "pcb_audit.py", "courtyard / 焊盘 / keepout", "code")
-    node(slide, 4, CODE_1, ROW_H, "render.py", "PDF / SVG / PNG", "code")
-    node(slide, 4, CODE_2, ROW_H, "html.py / runstore.py", "preview.html / manifest", "code")
+    node(slide, 0, CODE_1, 0.92, "整理设计简报",
+         "范围 / 接口 / 验收", "code")
+    node(slide, 1, CODE_1, 0.92, "计划结构校验",
+         "JSON 修正与重试", "code")
+    node(slide, 2, CODE_1, CODE_ROW_H, "编译 IR → 原理图",
+         "符号 / 坐标 / 连接", "code")
+    node(slide, 2, CODE_2, CODE_ROW_H, "导出网表并逐脚比对",
+         "引脚级 V040 / V041", "code")
+    node(slide, 3, CODE_1, CODE_ROW_H, "封装门禁 → 建板",
+         "缺脚 / 焊盘先阻断", "code")
+    node(slide, 3, CODE_2, CODE_ROW_H, "DRC 回读 + 几何审计",
+         "间距 / 连接 / keepout", "code")
+    node(slide, 4, CODE_1, CODE_ROW_H, "四态判定",
+         "pass / warning /\nincomplete / fail", "code")
+    node(slide, 4, CODE_2, CODE_ROW_H, "渲染与报告",
+         "PDF / SVG / PNG + 预览", "code")
 
-    node(slide, 0, KICAD_1, KICAD_H, "KiCad 符号 / 封装库", "lib_id、pad 可解析", "kicad")
-    node(slide, 1, KICAD_1, KICAD_H, "符号目录", "选型时可检索", "kicad")
-    node(slide, 2, KICAD_1, KICAD_H, "ERC", "电源 / 驱动 / 悬空", "kicad")
-    node(slide, 2, KICAD_2, KICAD_H, "网表导出", "kicad-cli 给真值", "kicad")
-    node(slide, 3, KICAD_1, KICAD_H, "DRC", "间距 / 连接 / 板边", "kicad")
-    node(slide, 3, KICAD_2, KICAD_H, "仿真", "ngspice 行为契约", "kicad")
-    node(slide, 4, KICAD_1, KICAD_H, "导出", "PDF / SVG / PNG", "kicad")
-    node(slide, 4, KICAD_2, KICAD_H, "BOM", "物料 + 封装", "kicad")
+    node(slide, 0, KICAD_1, KICAD_ROW_H, "KiCad 符号 / 封装库",
+         "lib_id、pad 可解析", "kicad")
+    node(slide, 1, KICAD_1, KICAD_ROW_H, "符号目录",
+         "选型时可检索", "kicad")
+    node(slide, 2, KICAD_1, KICAD_ROW_H, "ERC",
+         "电源 / 驱动 / 悬空", "kicad")
+    node(slide, 2, KICAD_2, KICAD_ROW_H, "网表导出",
+         "kicad-cli 给真值", "kicad")
+    node(slide, 3, KICAD_1, KICAD_ROW_H, "DRC",
+         "间距 / 连接 / 板边", "kicad")
+    node(slide, 3, KICAD_2, KICAD_ROW_H, "仿真",
+         "ngspice 行为契约", "kicad")
+    node(slide, 4, KICAD_1, KICAD_ROW_H, "导出",
+         "PDF / SVG / PNG", "kicad")
+    node(slide, 4, KICAD_2, KICAD_ROW_H, "BOM",
+         "物料 + 封装", "kicad")
 
     # Small annotations on the arrows.
-    text(slide, 5.92, 3.56, 1.02, 0.18, "网表不一致", 6.4, RED, True)
-    text(slide, 7.16, 5.42, 0.78, 0.18, "电气真值", 6.4, AMBER, True)
+    text(slide, 7.08, 5.50, 0.78, 0.18, "电气真值", 6.4, AMBER, True)
 
     # Legend + footer.
-    text(slide, 0.55, 6.86, 5.8, 0.2,
+    text(slide, 0.55, 7.10, 5.8, 0.2,
          "实线：交接 / 通过    红色虚线：失败回退    蓝色虚线：追问 / 确认", 7.4, GRAY)
-    text(slide, 0.55, 7.16, 9.5, 0.2,
+    text(slide, 0.55, 7.30, 9.5, 0.2,
          "KiCad-PCB-Agent · 全部为可编辑形状 · 可直接改字、挪框、加箭头", 7.8, MUTED)
-    text(slide, 12.1, 7.16, 0.72, 0.2, f"{page} / {total}", 7.8, MUTED,
+    text(slide, 12.1, 7.30, 0.72, 0.2, f"{page} / {total}", 7.8, MUTED,
          False, PP_ALIGN.RIGHT)
     return slide
 
