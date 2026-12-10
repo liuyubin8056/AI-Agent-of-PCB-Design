@@ -944,7 +944,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
             store.save_json("01_plan_review.json", plan_review.to_dict())
         plan_brief = plan.brief()
 
-    from .design_brief import build_brief
+    from .design_brief import apply_brief_to_design, build_brief
 
     brief = build_brief(model_prompt)
     store.save_json("00_design_brief.json", brief.to_dict())
@@ -976,6 +976,9 @@ def run(prompt: str, options: Options | None = None) -> dict:
     )
     store.save_json("02_design.json", design.to_dict())
     _infer_blocks(design, libs)
+    board_notes = apply_brief_to_design(design, brief)
+    for note in board_notes:
+        _log(f"      brief: {note}")
     store.save_json("02_design.json", design.to_dict())
     store.save_json("02_diagnostics.json", [d.to_dict() for d in diagnostics])
     _log(
@@ -990,6 +993,7 @@ def run(prompt: str, options: Options | None = None) -> dict:
         design, review1 = _review1_loop(
             client, libs, model_prompt, design, catalog, store, options.max_repairs
         )
+        apply_brief_to_design(design, brief)
         store.save_json("02_design_reviewed.json", design.to_dict())
         diagnostics = validate(design, libs)
         store.save_json("02_diagnostics_reviewed.json", [d.to_dict() for d in diagnostics])

@@ -164,6 +164,7 @@ class SessionStore:
         content: str,
         run_id: str | None = None,
         agent_role: str | None = None,
+        meta: dict | None = None,
     ) -> dict:
         with self._lock:
             if role not in ("user", "assistant"):
@@ -177,6 +178,8 @@ class SessionStore:
                 "run_id": run_id,
                 "created": time.time(),
             }
+            if meta:
+                message["meta"] = dict(meta)
             data["messages"].append(message)
             data["updated"] = message["created"]
             self._save(data)

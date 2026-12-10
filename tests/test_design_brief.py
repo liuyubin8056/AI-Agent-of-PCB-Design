@@ -19,6 +19,8 @@ def test_brief_is_empty_for_vague_prompt() -> None:
         "support": [],
         "layers": "",
         "constraints": [],
+        "board_width_mm": 0.0,
+        "board_height_mm": 0.0,
     }
     assert brief.text() == ""
 
@@ -30,3 +32,11 @@ def test_brief_text_mentions_each_contract_section() -> None:
     assert "Required buses" in text
     assert "Required support" in text
     assert "4-layer" in text
+
+
+def test_brief_extracts_board_outline() -> None:
+    brief = build_brief("做一个 50×40mm 的双层 ESP32 采集板，USB-C 供电。")
+    assert brief.board_width_mm == 50.0
+    assert brief.board_height_mm == 40.0
+    assert brief.layers == "2-layer"
+    assert "50 x 40 mm" in brief.text()

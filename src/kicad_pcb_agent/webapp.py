@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from . import pipeline
+from .clarify import build_clarification, confirmed_prompt
 from .config import RUNS_DIR
 from .runstore import RunStore
 from .session_store import SessionError, SessionStore
@@ -37,6 +38,7 @@ def _new_job(
     instruction: str | None,
     session_id: str | None = None,
     pcb: bool = True,
+    record_user: bool = True,
 ) -> str:
     session_context = ""
     reference_files: list[dict] = []
@@ -60,12 +62,13 @@ def _new_job(
                 + history_text
             )
         reference_files = session.get("references", [])
-        SESSION_STORE.append_message(
-            session_id,
-            role="user",
-            content=instruction if instruction else prompt,
-            run_id=parent_run,
-        )
+        if record_user:
+            SESSION_STORE.append_message(
+                session_id,
+                role="user",
+                content=instruction if instruction else prompt,
+                run_id=parent_run,
+            )
     job_id = uuid.uuid4().hex[:12]
     with _JOBS_LOCK:
         _JOBS[job_id] = {
@@ -532,6 +535,94 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         path = unquote(urlparse(self.path).path)
         body = self._read_body()
+        if path == "/api/chat/clarify":
+            message = str(body.get("message") or "").strip()
+            session_id = str(body.get("session_id") or "").strip()
+            run_id = str(body.get("run_id") or "").strip() or None
+            if not message or not session_id:
+                self._json(400, {"error": "message and session_id are required"})
+                return
+            try:
+                session = SESSION_STORE.get(session_id)
+                if not session.get("messages") and session.get("title") == "新会话":
+                    session = SESSION_STORE.update(session_id, title=message)
+            except SessionError as exc:
+                self._json(404, {"error": str(exc)})
+                return
+            history = body.get("history")
+            if not isinstance(history, list) or not history:
+                history = session.get("messages", [])[-10:]
+            try:
+                brief = build_clarification(
+                    message,
+                    session_context=str(session.get("context") or ""),
+                    history=history,
+                    run_id=run_id,
+                )
+            except Exception as exc:  # keep the page alive; show why
+                self._json(500, {"error": f"clarify failed: {type(exc).__name__}: {exc}"})
+                return
+            try:
+                SESSION_STORE.append_message(
+                    session_id,
+                    role="user",
+                    content=message,
+                    run_id=run_id,
+                )
+                SESSION_STORE.append_message(
+                    session_id,
+                    role="assistant",
+                    content=str(brief.get("summary") or ""),
+                    agent_role="clarifier",
+                    meta={"kind": "brief", "brief": brief},
+                )
+            except SessionError as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            self._json(200, brief)
+            return
+        if path == "/api/chat/start":
+            session_id = str(body.get("session_id") or "").strip()
+            brief = body.get("brief") if isinstance(body.get("brief"), dict) else {}
+            run_id = str(body.get("run_id") or "").strip() or None
+            if not session_id or not brief:
+                self._json(400, {"error": "session_id and brief are required"})
+                return
+            pcb = bool(body.get("pcb", True))
+            if run_id:
+                try:
+                    report = json.loads(
+                        (_safe_run_file(run_id, "09_report.json") or Path()).read_text(encoding="utf-8")
+                    )
+                except (OSError, ValueError):
+                    self._json(404, {"error": "run not found"})
+                    return
+                instruction = str(brief.get("instruction") or brief.get("raw") or "").strip()
+                prompt = str(report.get("prompt") or "") + "\n\n修改要求：" + instruction
+                extra = confirmed_prompt({**brief, "prompt": ""})
+                if extra:
+                    prompt += "\n\n" + extra
+                try:
+                    job_id = _new_job(
+                        prompt, run_id, instruction, session_id, pcb=pcb, record_user=False
+                    )
+                except SessionError as exc:
+                    self._json(404, {"error": str(exc)})
+                    return
+            else:
+                prompt = confirmed_prompt(brief).strip()
+                if not prompt:
+                    self._json(400, {"error": "brief has no prompt"})
+                    return
+                try:
+                    job_id = _new_job(
+                        prompt, None, None, session_id, pcb=pcb, record_user=False
+                    )
+                except SessionError as exc:
+                    self._json(404, {"error": str(exc)})
+                    return
+            self._json(200, {"job_id": job_id, "prompt": prompt})
+            return
         if path == "/api/sessions":
             try:
                 if not body.get("fresh"):

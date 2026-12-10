@@ -500,6 +500,31 @@ details.logbox > summary { font-size: 13px; color: var(--muted); min-height: 34p
 details.logbox > .logbody { padding: 0 12px 12px; }
 pre.runlog { margin: 0; max-height: 220px; }
 
+
+/* 需求简报 */
+.brief-card {
+  width: 100%; max-width: min(980px, 100%);
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px 16px 16px 4px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.brief-card.stale { opacity: .55; }
+.brief-card.loading { color: var(--muted); }
+.brief-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.brief-head h3 { margin: 0; font-size: 15px; color: var(--text); }
+.brief-summary { color: var(--text); font-size: 15.5px; line-height: 1.65; }
+.brief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.brief-sec { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: #0d151d; }
+.brief-sec h4 { margin: 0 0 6px; font-size: 12.5px; letter-spacing: .04em; color: var(--muted); font-weight: 650; }
+.brief-sec ul { margin: 0; padding-left: 18px; color: var(--text-2); line-height: 1.55; font-size: 13.5px; }
+.brief-sec li + li { margin-top: 3px; }
+.brief-sec .part { color: var(--text); font-weight: 600; }
+.brief-sec .why { color: var(--muted); font-size: 12.5px; }
+.brief-questions { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: var(--radius-sm); padding: 10px 12px; color: #ffdda6; font-size: 13.5px; line-height: 1.55; }
+.brief-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 2px; }
+.brief-actions .hint { margin-left: auto; }
+@media (max-width: 760px) { .brief-grid { grid-template-columns: 1fr; } }
+
 /* 输入区 */
 .composer { border-top: 1px solid var(--line); padding: 12px 24px 16px; background: var(--panel-2); }
 .composer textarea {
@@ -620,18 +645,16 @@ pre.runlog { margin: 0; max-height: 220px; }
 
     <div class="composer">
       <label class="sr-only" for="prompt">电路需求</label>
-      <textarea id="prompt" placeholder="例如：用 NE555 做一个 1Hz 闪烁的 LED，5V 供电，占空比接近 50%"></textarea>
+      <textarea id="prompt" placeholder="描述电路需求；也可以继续讨论、补充约束，或直接说“把 R1 改成 1k”"></textarea>
       <div class="row">
-        <button class="primary" id="generate">生成电路</button>
+        <button class="primary" id="send">发送</button>
         <label class="hint" style="display:flex;align-items:center;gap:8px">
           <input type="checkbox" id="pcbToggle" checked /> 同时生成 PCB（封装 / 布局 / 布线 / DRC）
         </label>
-        <span class="hint" id="runHint">Ctrl + Enter 快速生成</span>
+        <span class="hint" id="runHint">Ctrl + Enter 发送</span>
       </div>
-      <div class="row">
-        <label class="sr-only" for="instruction">修改指令</label>
-        <input id="instruction" placeholder="修改指令，例如：把限流电阻改成 1kΩ" disabled />
-        <button class="ghost" id="apply" disabled>应用修改</button>
+      <div class="row" style="margin-top:6px">
+        <span class="hint" id="composerState">先确认需求简报，再开始生成；有争议可继续对话。</span>
       </div>
     </div>
   </section>
@@ -652,6 +675,9 @@ const state = {
   sessionJob: {},      // sessionId -> jobId
   polls: {},           // jobId -> interval id
   lastRunLog: [],
+  pendingBrief: null,
+  pendingPrompt: "",
+  dialog: [],
 };
 
 function toast(message) {
@@ -1015,24 +1041,113 @@ async function selectSession(sessionId) {
 
 function clearCanvas() {
   $("messages").innerHTML = "";
-  $("instruction").value = "";
-  $("instruction").disabled = true;
-  $("apply").disabled = true;
   $("empty").hidden = true;
   state.run = null;
+  state.pendingBrief = null;
+  state.pendingPrompt = "";
+  state.dialog = [];
+  const send = $("send");
+  if (send) send.textContent = "发送";
+  const hint = $("composerState");
+  if (hint) hint.textContent = "先确认需求简报，再开始生成；有争议可继续对话。";
+}
+
+function userBubble(text) {
+  const user = document.createElement("div");
+  user.className = "turn-user";
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = "你";
+  const body = document.createElement("div");
+  body.className = "turn-prompt";
+  body.textContent = text || "";
+  user.append(meta, body);
+  return user;
+}
+
+function renderBriefCard(brief, opts) {
+  const card = document.createElement("div");
+  card.className = "brief-card" + (opts && opts.persisted ? "" : "");
+  const summary = escapeHtml(brief.summary || "需求理解");
+  const requirementRows = (brief.requirements || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  const componentRows = (brief.components || []).map((item) => {
+    if (typeof item === "string") return "<li>" + escapeHtml(item) + "</li>";
+    const part = escapeHtml(item.part || "待选型");
+    const role = item.role ? escapeHtml(item.role) + "：" : "";
+    const why = item.reason ? ' <span class="why">' + escapeHtml(item.reason) + "</span>" : "";
+    return "<li>" + role + '<span class="part">' + part + "</span>" + why + "</li>";
+  }).join("");
+  const interfaceRows = (brief.interfaces || []).map((item) => '<span class="chip info">' + escapeHtml(item) + "</span>").join(" ");
+  const pcbRows = (brief.pcb || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  const questionRows = (brief.questions || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  const assumptionRows = (brief.assumptions || []).map((item) => "<li>" + escapeHtml(item) + "</li>").join("");
+  const modeLabel = brief.mode === "modify" ? "修改理解" : "需求理解";
+  card.innerHTML =
+    '<div class="brief-head"><h3>' + modeLabel + '</h3><span class="chip warn">待确认</span>' +
+    '<span class="hint-sm">确认后才会开始生成</span></div>' +
+    '<div class="brief-summary">' + summary + "</div>" +
+    '<div class="brief-grid">' +
+      '<section class="brief-sec"><h4>功能与指标</h4><ul>' + (requirementRows || "<li>未提取到明确条目，请补充</li>") + "</ul></section>" +
+      '<section class="brief-sec"><h4>元件与用途</h4><ul>' + (componentRows || "<li>由设计阶段选型</li>") + "</ul></section>" +
+      '<section class="brief-sec"><h4>接口 / 总线</h4>' + (interfaceRows || '<span class="hint-sm">未指定</span>') + "</section>" +
+      '<section class="brief-sec"><h4>PCB / 工艺</h4><ul>' + (pcbRows || "<li>默认双层、常规工艺</li>") + "</ul></section>" +
+    "</div>" +
+    (assumptionRows ? '<div class="brief-sec"><h4>我补的假设</h4><ul>' + assumptionRows + "</ul></div>" : "") +
+    (questionRows ? '<div class="brief-questions"><strong>还需要你确认：</strong><ul>' + questionRows + "</ul>可以现在补充，也可以直接确认按假设生成。</div>" : "") +
+    '<div class="brief-actions">' +
+      '<button type="button" class="primary" data-act="confirm">确认并开始生成</button>' +
+      '<button type="button" class="ghost" data-act="schematic">只生成原理图</button>' +
+      '<button type="button" class="ghost" data-act="discuss">继续讨论</button>' +
+      '<span class="hint">确认前不会调用原理图/PCB 生成</span>' +
+    "</div>";
+  card.querySelector('[data-act="confirm"]').onclick = () => confirmBrief(brief, true);
+  card.querySelector('[data-act="schematic"]').onclick = () => confirmBrief(brief, false);
+  card.querySelector('[data-act="discuss"]').onclick = () => {
+    $("prompt").focus();
+    toast("在输入框补充或修改需求，发送后会重新给出简报");
+  };
+  return card;
+}
+
+function appendBrief(brief, opts) {
+  document.querySelectorAll(".brief-card").forEach((card) => card.classList.add("stale"));
+  const card = renderBriefCard(brief, opts);
+  $("messages").appendChild(card);
+  state.pendingBrief = brief;
+  state.pendingPrompt = brief.prompt || state.pendingPrompt || "";
+  const send = $("send");
+  if (send) send.textContent = "继续讨论";
+  const hint = $("composerState");
+  if (hint) hint.textContent = "请确认上方需求简报；补充文字后会重新理解。";
+  if (!(opts && opts.persisted)) scrollToBottom();
 }
 
 function renderMessages(messages, opts) {
   const host = $("messages");
   host.innerHTML = "";
+  state.pendingBrief = null;
+  state.pendingPrompt = "";
   const list = Array.isArray(messages) ? messages.slice() : [];
   if (opts && opts.skipLastUser && list.length && list[list.length - 1].role === "user") list.pop();
   let pending = null;
+  let lastBrief = null;
+  let lastWasBrief = false;
   list.forEach((message) => {
     if (message.role === "user") {
       pending = String(message.content || "");
+      lastWasBrief = false;
+      host.appendChild(userBubble(pending));
       return;
     }
+    if (message.meta && message.meta.kind === "brief" && message.meta.brief) {
+      lastBrief = message.meta.brief;
+      lastWasBrief = true;
+      host.appendChild(renderBriefCard(message.meta.brief, { persisted: true }));
+      pending = null;
+      return;
+    }
+    lastBrief = null;
+    lastWasBrief = false;
     const turn = makeTurn(pending === null ? "（继续上一次运行）" : pending, message.content || "");
     host.appendChild(turn);
     if (message.run_id) hydrateTurn(turn, message.run_id);
@@ -1051,6 +1166,12 @@ function renderMessages(messages, opts) {
     const turn = makeTurn(pending);
     host.appendChild(turn);
     setTurnState(turn, "等待生成结果", false);
+  }
+  if (lastWasBrief && lastBrief) {
+    state.pendingBrief = lastBrief;
+    state.pendingPrompt = lastBrief.prompt || "";
+    const send = $("send");
+    if (send) send.textContent = "继续讨论";
   }
 }
 
@@ -2047,85 +2168,92 @@ function updateProgress(events, turn) {
 
 /* -------------------------------------------------------------------- jobs *//* -------------------------------------------------------------------- jobs */
 
-async function startRun() {
-  const prompt = $("prompt").value.trim();
-  if (!prompt) { toast("请先输入电路需求"); $("prompt").focus(); return; }
+async function sendMessage() {
+  const message = $("prompt").value.trim();
+  if (!message) {
+    toast(state.pendingBrief ? "请补充说明，或点击简报上的“确认并开始生成”" : "请先输入电路需求");
+    $("prompt").focus();
+    return;
+  }
   if (!state.session) { toast("请先新建会话"); return; }
   if (state.sessionJob[state.session.id]) { toast("本会话正在生成，可切换到其他会话并行运行"); return; }
 
-  const turn = makeTurn(prompt);
-  $("messages").appendChild(turn);
+  $("messages").appendChild(userBubble(message));
+  const loading = document.createElement("div");
+  loading.className = "brief-card loading";
+  loading.textContent = "正在理解需求、整理元件与 PCB 约束…";
+  $("messages").appendChild(loading);
   $("empty").hidden = true;
-  setTurnState(turn, "排队中…", true);
-  setBusy(true);
+  $("prompt").value = "";
   scrollToBottom();
 
-  const created = await api("/api/sessions/" + encodeURIComponent(state.session.id) + "/run", {
-    prompt, pcb: $("pcbToggle").checked,
+  state.dialog.push({ role: "user", content: message });
+  const data = await api("/api/chat/clarify", {
+    session_id: state.session.id,
+    message,
+    run_id: state.run ? state.run.run_id : null,
+    history: state.dialog.slice(-8),
   });
-  if (created.error || !created.job_id) {
-    setTurnState(turn, "启动失败", false, "bad");
-    const sec = turnSection(turn, "result");
-    sec.hidden = false;
-    sec.open = true;
-    sec.querySelector(".turn-sec-body").innerHTML =
-      '<div class="turn-error">' + escapeHtml(created.error || "没有返回任务 id") + "</div>";
+  loading.remove();
+  if (data.error) {
+    $("prompt").value = message;
+    setBanner("需求理解失败：" + data.error, "重试", () => sendMessage(), true);
     return;
   }
-  state.sessionJob[state.session.id] = created.job_id;
-  state.activeJobs[created.job_id] = { sessionId: state.session.id, prompt, started: Date.now() / 1000 };
-  setBusy(false);
-  await loadSessions();
-  pollJob(created.job_id, turn, state.session.id);
+  state.dialog.push({ role: "assistant", content: data.summary || "" });
+  appendBrief(data);
 }
 
-async function startModify() {
-  const instruction = $("instruction").value.trim();
-  if (!instruction) { toast("请输入修改指令"); return; }
-  if (!state.run) { toast("请先生成或选择一次运行"); return; }
+async function confirmBrief(brief, pcb) {
   if (!state.session) { toast("请先新建会话"); return; }
-  if (state.sessionJob[state.session.id]) { toast("本会话正在生成，可切换到其他会话并行运行"); return; }
-
-  const turn = makeTurn("修改：" + instruction);
-  $("messages").appendChild(turn);
-  setTurnState(turn, "应用修改…", true);
-  setBusy(true);
-  scrollToBottom();
-  const created = await api("/api/modify", {
-    pcb: $("pcbToggle").checked,
-    run_id: state.run.run_id,
-    instruction: instruction,
+  if (state.sessionJob[state.session.id]) { toast("本会话正在生成，请等待完成"); return; }
+  const card = document.querySelector(".brief-card:not(.stale)");
+  card && card.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
+  const created = await api("/api/chat/start", {
     session_id: state.session.id,
+    brief,
+    run_id: state.run ? state.run.run_id : null,
+    pcb: Boolean(pcb),
   });
   if (created.error || !created.job_id) {
-    setTurnState(turn, "启动失败", false, "bad");
-    const sec = turnSection(turn, "result");
-    sec.hidden = false;
-    sec.open = true;
-    sec.querySelector(".turn-sec-body").innerHTML =
-      '<div class="turn-error">' + escapeHtml(created.error || "没有返回任务 id") + "</div>";
+    card && card.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
+    setBanner("启动失败：" + (created.error || "没有返回任务 id"), "重试", () => confirmBrief(brief, pcb), true);
     return;
   }
-  $("instruction").value = "";
+  const turn = makeTurn("");
+  const user = turn.querySelector(".turn-user");
+  if (user) user.hidden = true;
+  $("messages").appendChild(turn);
+  if (card) {
+    card.classList.add("confirmed");
+    const actions = card.querySelector(".brief-actions");
+    if (actions) actions.innerHTML = '<span class="hint">已确认，正在生成…</span>';
+  }
+  setTurnState(turn, "排队中…", true);
+  setTurnSummary(turn, "已确认需求，开始生成" + (pcb ? "原理图与 PCB…" : "原理图…"));
+  state.pendingBrief = null;
+  state.pendingPrompt = "";
+  const send = $("send");
+  if (send) send.textContent = "发送";
   state.sessionJob[state.session.id] = created.job_id;
-  state.activeJobs[created.job_id] = { sessionId: state.session.id, prompt: instruction, started: Date.now() / 1000 };
-  setBusy(false);
+  state.activeJobs[created.job_id] = { sessionId: state.session.id, prompt: brief.summary || "", started: Date.now() / 1000 };
   await loadSessions();
   pollJob(created.job_id, turn, state.session.id);
 }
 
 function setBusy(busy) {
   const active = Boolean(state.session && state.sessionJob[state.session.id]);
-  $("generate").disabled = active || Boolean(busy);
-  $("generate").textContent = busy ? "启动中…" : (active ? "本会话生成中…" : "生成电路");
+  const send = $("send");
+  if (send) {
+    send.disabled = active || Boolean(busy);
+    send.textContent = busy ? "处理中…" : (active ? "本会话生成中…" : (state.pendingBrief ? "继续讨论" : "发送"));
+  }
   $("newSession").disabled = false;
-  updateInstructionState();
 }
 
 function updateInstructionState() {
-  const active = Boolean(state.session && state.sessionJob[state.session.id]);
-  $("apply").disabled = active || !state.run;
-  $("instruction").disabled = active || !state.run;
+  // The old separate "apply modification" composer is gone; one dialog handles
+  // both generation and modifications. Kept as a no-op for older call sites.
 }
 
 function scrollToBottom() {
@@ -2225,10 +2353,11 @@ async function boot() {
   const healthy = await healthCheck();
   await loadSessions();
   if (!healthy) {
-    $("generate").disabled = true;
+    $("send").disabled = true;
     return;
   }
-  const saved = localStorage.getItem("kicad_pcb_agent.session");
+  const fromUrl = new URLSearchParams(location.search).get("session");
+  const saved = fromUrl || localStorage.getItem("kicad_pcb_agent.session");
   const target = state.sessions.find((s) => s.id === saved) || state.sessions[0];
   if (target) await selectSession(target.id);
   else {
@@ -2242,8 +2371,7 @@ $("newSession").onclick = createSession;
 $("saveSession").onclick = saveSession;
 $("saveContext").onclick = saveSession;
 $("deleteSession").onclick = () => state.session && deleteSession(state.session.id);
-$("generate").onclick = startRun;
-$("apply").onclick = startModify;
+$("send").onclick = sendMessage;
 $("referenceFile").onchange = async (event) => {
   await addReference(event.target.files && event.target.files[0]);
   event.target.value = "";
@@ -2252,10 +2380,7 @@ document.querySelectorAll("[data-example]").forEach((button) => {
   button.onclick = () => { $("prompt").value = button.dataset.example; $("prompt").focus(); };
 });
 $("prompt").addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") startRun();
-});
-$("instruction").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") startModify();
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") sendMessage();
 });
 
 boot();

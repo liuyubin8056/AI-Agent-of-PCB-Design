@@ -844,7 +844,51 @@ class Board:
     def _placement_outline(
         self, geometry: dict[str, list[float]], spec: BoardSpec
     ) -> dict:
-        """Frame the placed bodies tightly (fixed frame sizes are ignored here)."""
+        """Return the board frame; honour an explicit width/height contract.
+
+        A user-confirmed outline is a requirement, not a suggestion.  Packing
+        inside it may leave empty area; it must never silently shrink to the
+        component bbox (that was the old 21x15 mm behaviour for a 50x40 mm
+        request).  ``width_mm == 0`` keeps the derived-frame path.
+        """
+        if spec.width_mm > 0 and spec.height_mm > 0:
+            width = float(spec.width_mm)
+            height = float(spec.height_mm)
+            margin = 2.0
+            left = min(geo[0] - geo[2] / 2.0 for geo in geometry.values())
+            right = max(geo[0] + geo[2] / 2.0 for geo in geometry.values())
+            top = min(geo[1] - geo[3] / 2.0 for geo in geometry.values())
+            bottom = max(geo[1] + geo[3] / 2.0 for geo in geometry.values())
+            span_x = max(0.0, right - left)
+            span_y = max(0.0, bottom - top)
+            if span_x > width - 2 * margin or span_y > height - 2 * margin:
+                self.intent_failures.append(
+                    "components ({:.1f}x{:.1f} mm) do not fit the requested "
+                    "{:.0f}x{:.0f} mm board".format(span_x, span_y, width, height)
+                )
+            dx = ((width - span_x) / 2.0 if span_x <= width - 2 * margin else margin) - left
+            dy = ((height - span_y) / 2.0 if span_y <= height - 2 * margin else margin) - top
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                for ref, geo in geometry.items():
+                    fp = self.footprints.get(ref)
+                    if fp is None:
+                        continue
+                    position = fp.GetPosition()
+                    fp.SetPosition(
+                        pcbnew.VECTOR2I(position.x + _mm(dx), position.y + _mm(dy))
+                    )
+                    geo[0] += dx
+                    geo[1] += dy
+            return {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": width,
+                "y1": height,
+                "width_mm": width,
+                "height_mm": height,
+                "area_mm2": width * height,
+            }
+
         data = spec.to_dict()
         data["width_mm"] = 0.0
         data["height_mm"] = 0.0
