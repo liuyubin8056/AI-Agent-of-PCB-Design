@@ -4,7 +4,7 @@
 | --- | --- |
 | 课程 | AI Agent 电路板设计大作业 |
 | 项目 | KiCad-PCB-Agent：自然语言 → KiCad 原理图 / 双层 PCB |
-| 代码版本 | `c095481` 及同批文档提交（2026-12-10） |
+| 代码版本 | 2026-12-10 最终版（提交号见仓库 `git log`） |
 | 运行环境 | Python 3.13、KiCad 10.0.7、DeepSeek `deepseek-flash` |
 | 仓库 | <https://github.com/liuyubin8056/AI-Agent-of-PCB-Design> |
 
@@ -269,7 +269,7 @@ Prompt 不携带全部规则。`_knowledge(stage, prompt, budget=1200)` 按阶�
 | 12-05 | PCB MVP | 只有原理图不够 | 封装、布局、双层 A*、DRC 回读 | 简单板 0 error |
 | 12-08 | 审计与重建 | “假干净”run 暴露 | 独立审计、PCB 审查、重建分流、布局意图 | 错误不再靠视觉放行 |
 | 12-09 | 基准 | 需要知道真实水平 | 四个复杂度用例端到端评测 | 2.6 / 5，问题清单 |
-| 12-10 | 回归 | 基准里的 P0 还会复发 | `FOOTPRINT-001` 前移、`pcb_blocked → fail`、测试补齐 | 239 tests，文档定稿 |
+| 12-10 | 回归 | 基准里的 P0 还会复发 | `FOOTPRINT-001` 前移、`pcb_blocked → fail`、测试补齐 | 245 tests，文档定稿 |
 
 ### 7.2 五个转折点
 
@@ -291,7 +291,7 @@ NE555 的 DIP-4 封装错误在 PCB 审计才暴露；BQ24295 被替换成 BQ242
 
 **从“评分”到“回归”**
 
-基准报告里的 P0 问题没有停在文档里：封装可解析性、`pcb_blocked` 语义、JSON 信封、DIP-4 都补了固定输入或单元测试。测试从 39 增加到 239。基准的作用不是证明“做得好”，而是告诉下一轮该修什么。
+基准报告里的 P0 问题没有停在文档里：封装可解析性、`pcb_blocked` 语义、JSON 信封、DIP-4 都补了固定输入或单元测试。测试从 39 增加到 245。基准的作用不是证明“做得好”，而是告诉下一轮该修什么。
 
 ### 7.3 教训
 
@@ -320,7 +320,7 @@ NE555 的 DIP-4 封装错误在 PCB 审计才暴露；BQ24295 被替换成 BQ242
 
 | 检查 | 结果 |
 | --- | --- |
-| `pytest tests -q` | 239 passed，约 150 秒，不调用 LLM |
+| `pytest tests -q` | 245 passed，约 150 秒，不调用 LLM |
 | `demo/verify.py` | 13 项 PASS |
 | 案例 01 重建 | 5 封装 / 3 网 / 27 走线；DRC 0 error / 0 unconnected；审计 88 pass |
 | 案例 02 快照 | 审计 19 fail，38 DRC error / 24 unconnected |
