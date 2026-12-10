@@ -253,22 +253,65 @@ PCB 未过 DRC 或评审时，`pcb.png`、`pcb3d.png` 会被删除，`preview.ht
 
 ```text
 KiCad-PCB-Agent/
-├── src/kicad_pcb_agent/   # pipeline / schema / validate / emitter
-│   ├── layout.py          # classic 与 ELK 布局
-│   ├── pcb.py             # 封装、布局、PCB 生成
-│   ├── pcb_audit.py       # 独立 PCB 审计
-│   ├── knowledge/         # 积木定义和 PCB 知识包
-│   └── web/index.html     # 单页前端
-├── tests/                 # 245 个离线测试
-├── examples/              # 可离线发射的 JSON 示例
-├── demo/                  # 三个案例、RUNBOOK、自检脚本
+├── src/kicad_pcb_agent/
+│   ├── cli.py              # 命令入口：doctor / run / emit / pcb / list / web
+│   ├── webapp.py           # 网页会话、运行列表、修改指令
+│   ├── pipeline.py         # 七阶段编排、重试、候选比较、状态汇总
+│   ├── design_brief.py     # 需求澄清与可确认的设计简报
+│   ├── clarify.py          # 缺参数时追问用户
+│   ├── planner.py          # 先计划、再独立评审计划
+│   ├── prompts.py          # 设计 / 初审 / 视觉审查 / 修复 / 修改 Prompt
+│   ├── schema.py           # IR 结构与字段校验
+│   ├── validate.py         # 网表逐引脚比对（V040/V041）
+│   ├── emitter.py          # .kicad_sch 发射
+│   ├── layout.py           # classic 布局与 ELK 入口
+│   ├── elk_emit.py         # ELK 结果转回 IR
+│   ├── pcb.py              # 封装选择、布局、布线
+│   ├── pcb_audit.py        # 不调用 LLM 的 PCB 审计
+│   ├── board_contract.py   # 板框、层数契约
+│   ├── footprints.py       # KiCad 封装库探测
+│   ├── knowledge/          # blocks.json 与 loader.py
+│   └── web/index.html      # 单页前端
+├── tests/                  # 245 个离线测试
+├── examples/               # 可离线发射的 IR JSON
+├── demo/                   # 三个案例、RUNBOOK、verify.py
 ├── tools/
-│   ├── kicad_pcb/         # PCB 构建与 DRC 的 KiCad Python 脚本
-│   └── elk/               # 可选 ELK 布局（Node，需 npm install）
-├── docs/                  # 契约、规则、报告、课程材料
-├── start.sh / start.bat   # 一键启动网页
-└── runs/                  # 运行产物，git 忽略
+│   ├── kicad_pcb/          # build_board.py、via_repair.py
+│   └── elk/                # 可选 ELK 布局（Node，需 npm install）
+├── docs/
+│   ├── design-report.md    # 最终设计报告
+│   ├── DEVELOPMENT.md      # 开发方法与原则
+│   ├── DEVELOPMENT_LOG.md  # 开发日志与踩坑记录
+│   ├── pcb-design-contract.md
+│   ├── pcb-rule-catalog.md
+│   ├── review-policy.md
+│   ├── simulation-review.md
+│   ├── benchmark-2026-12-09.md
+│   ├── external-reference-evaluation.md
+│   ├── course/             # 答辩大纲、幻灯片、课程要求
+│   └── archive/            # 历史留档
+├── pyproject.toml
+├── .env.example
+├── start.sh / start.bat    # 一键启动网页
+└── runs/                   # 运行产物，git 忽略
 ```
+
+关键内容的位置：
+
+| 想知道什么 | 先看哪里 |
+| --- | --- |
+| 一次 run 怎么编排、状态怎么判 | `src/kicad_pcb_agent/pipeline.py` |
+| Prompt 有哪些角色、硬规则是什么 | `src/kicad_pcb_agent/prompts.py`、`planner.py` |
+| IR 有哪些字段、板框怎么约定 | `docs/pcb-design-contract.md`、`src/kicad_pcb_agent/schema.py` |
+| 网表怎么比对 | `src/kicad_pcb_agent/validate.py` |
+| 原理图怎么发射 | `src/kicad_pcb_agent/emitter.py` |
+| 布局、布线、建板 | `src/kicad_pcb_agent/layout.py`、`pcb.py`、`tools/kicad_pcb/build_board.py` |
+| PCB 审计和规则 ID | `src/kicad_pcb_agent/pcb_audit.py`、`docs/pcb-rule-catalog.md` |
+| 知识包和积木定义 | `src/kicad_pcb_agent/knowledge/` |
+| 网页交互 | `src/kicad_pcb_agent/webapp.py`、`web/index.html` |
+| 演示怎么跑 | `demo/RUNBOOK.md`、`demo/verify.py` |
+| 开发过程和决策 | `docs/DEVELOPMENT_LOG.md` |
+| 完整设计与取舍 | `docs/design-report.md` |
 
 ## 8. 文档地图
 
@@ -300,7 +343,7 @@ KiCad-PCB-Agent/
 8. **依赖外部 LLM。** prompt 会发送到你配置的 API。运行记录和产物只写本地 `runs/`。
 9. **不用于生产。** 本项目适合教学、演示和设计辅助。任何要打样的板子都要经过人工原理图复核、DRC 复核和 DFM 检查。
 
-## 11. 参考与致谢
+## 10. 参考与致谢
 
 完整清单（含许可证、用途和对应设计）见[设计报告第 12 节](docs/design-report.md#12-参考与致谢)。这里只列对实现影响最大的资料。
 
@@ -342,6 +385,6 @@ KiCad-PCB-Agent/
 
 引用边界：kicad-happy 通过 `external.py` 在运行时调用，仓库不复制其源码；ELK 以 npm 依赖使用；表中标“思路”的项目未拷贝代码。AI 使用声明见[设计报告附录 B](docs/design-report.md#附录-bai-使用声明)。
 
-## 12. 许可
+## 11. 许可
 
 MIT License，见 [LICENSE](LICENSE)。

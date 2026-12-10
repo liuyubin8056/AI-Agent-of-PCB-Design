@@ -97,6 +97,58 @@ IR 只描述四件事：元件（`ref`、`lib_id`、`value`、`footprint`、`blo
 
 `pcb_blocked` 现在映射为 `fail`。这条改动来自基准里 BQ 用例“板子被阻断、最终却是 warning”的误导。
 
+### 3.4 项目结构：关键内容在哪里
+
+目录按“谁负责什么”划分，不按文件类型堆放。报告里提到的每个机制，都能在下面这些位置找到对应实现：
+
+```text
+KiCad-PCB-Agent/
+├── src/kicad_pcb_agent/
+│   ├── cli.py              # 命令入口：doctor / run / emit / pcb / list / web
+│   ├── pipeline.py         # 七阶段编排、重试、候选比较、状态汇总
+│   ├── design_brief.py     # 需求澄清与可确认的设计简报
+│   ├── clarify.py          # 缺参数时追问用户
+│   ├── planner.py          # 先计划；PLAN_SYSTEM / PLAN_CRITIC_SYSTEM
+│   ├── prompts.py          # 设计、初审、视觉审查、修复、修改 Prompt
+│   ├── schema.py           # IR 结构与字段校验
+│   ├── validate.py         # 网表逐引脚比对（V040 / V041）
+│   ├── emitter.py          # .kicad_sch 发射
+│   ├── layout.py           # classic 布局与 ELK 入口
+│   ├── elk_emit.py         # ELK 结果转回 IR
+│   ├── pcb.py              # 封装选择、布局、布线
+│   ├── pcb_audit.py        # 不调用 LLM 的 PCB 审计
+│   ├── board_contract.py   # 板框、层数契约
+│   ├── footprints.py       # KiCad 封装库探测
+│   ├── knowledge/          # blocks.json 与 loader.py
+│   └── web/index.html      # 单页前端
+├── tests/                  # 245 个离线测试
+├── examples/               # 可离线发射的 IR JSON
+├── demo/                   # 三个案例、RUNBOOK、verify.py
+├── tools/
+│   ├── kicad_pcb/          # build_board.py、via_repair.py
+│   └── elk/                # 可选 ELK 布局（Node）
+├── docs/                   # 契约、规则、报告、课程材料
+├── pyproject.toml
+├── .env.example
+├── start.sh / start.bat
+└── runs/                   # 运行产物，git 忽略
+```
+
+| 报告里的内容 | 代码 / 文档位置 |
+| --- | --- |
+| 七阶段、重试、四态汇总 | `src/kicad_pcb_agent/pipeline.py`（`run`、`_final_status`） |
+| 五个 Prompt 角色与硬规则 | `src/kicad_pcb_agent/prompts.py`、`planner.py` |
+| IR 与板框契约 | `docs/pcb-design-contract.md`、`src/kicad_pcb_agent/schema.py`、`board_contract.py` |
+| 网表硬门禁 | `src/kicad_pcb_agent/validate.py`、`emitter.py` |
+| 布局、布线、建板 | `src/kicad_pcb_agent/layout.py`、`pcb.py`、`tools/kicad_pcb/build_board.py` |
+| 独立 PCB 审计与规则 ID | `src/kicad_pcb_agent/pcb_audit.py`、`docs/pcb-rule-catalog.md` |
+| 知识包与积木库 | `src/kicad_pcb_agent/knowledge/`、`docs/DEVELOPMENT.md` 的“Prompt、知识包与 Skill 的分工” |
+| 网页交互与会话 | `src/kicad_pcb_agent/webapp.py`、`web/index.html`、`session_store.py` |
+| 四个案例与演示 | `docs/benchmark-2026-12-09.md`、`demo/cases/`、`demo/RUNBOOK.md` |
+| 开发过程与失败复盘 | `docs/DEVELOPMENT_LOG.md`、本报告第 7、9 节 |
+
+报告正文只写文件路径，不写容易过期的行号；需要逐行定位时，用函数名或规则 ID 在对应文件里搜索即可。
+
 ## 4. Prompt 设计
 
 ### 4.1 五个角色，不是一个万能提示词
@@ -207,7 +259,7 @@ Prompt 不携带全部规则。`_knowledge(stage, prompt, budget=1200)` 按阶�
 - 分析器不替代 ERC；它的结果和项目自己的诊断并列展示。
 - 教学项目没有 BOM 锁定，`DS-001`、`DS-002`、`DS-003`、`SS-001`、`sourcing_gate`、`LC-007` 属于正常噪声，默认不把运行判红；只有 `--strict-analyzer` 才把 `SP-001`、`NT-001`、`RS-001` 提升为 error。
 
-第三方代码的边界写在 [README 的参考与致谢](../README.md#11-参考与致谢)：分析器不复制进本仓库，运行时调用；许可证和原作者保留。
+第三方代码的边界写在 [README 的参考与致谢](../README.md#10-参考与致谢)：分析器不复制进本仓库，运行时调用；许可证和原作者保留。
 
 ### 5.4 Skill 的设计原则
 
