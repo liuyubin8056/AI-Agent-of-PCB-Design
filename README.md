@@ -179,7 +179,7 @@ KICAD_PYTHON=C:/Program Files/KiCad/10.0/bin/python.exe
 python -m pytest tests -q -p no:cacheprovider --basetemp=.pytest-tmp
 ```
 
-当前结果：`239 passed`，约 150 秒，不调用 LLM。
+当前结果：`245 passed`，约 150 秒，不调用 LLM。
 
 ## 5. 三个演示案例
 
@@ -259,7 +259,7 @@ KiCad-PCB-Agent/
 │   ├── pcb_audit.py       # 独立 PCB 审计
 │   ├── knowledge/         # 积木定义和 PCB 知识包
 │   └── web/index.html     # 单页前端
-├── tests/                 # 239 个离线测试
+├── tests/                 # 245 个离线测试
 ├── examples/              # 可离线发射的 JSON 示例
 ├── demo/                  # 三个案例、RUNBOOK、自检脚本
 ├── tools/
@@ -320,6 +320,7 @@ KiCad-PCB-Agent/
 | [KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) | 早期可选 KiCad 工具后端 | 接口思路 |
 | [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams) | 多 Agent 分工、结构化回传、门禁回退 | 思路 |
 | [pcb-agent-workflow](https://github.com/John-owo/pcb-agent-workflow) | 网表等价门禁、release checks、“摘要不是证据” | 思路 |
+| [pcba-design-skills](https://github.com/Keitark/pcba-design-skills) | 审查 rubric 的组织方式 | 思路 |
 | [netlistsvg](https://github.com/nturley/netlistsvg) | 超边拆分与原理图可读性 | 思路 |
 | [Freerouting](https://freerouting.org/llms-full.txt) | net class、keepout、rip-up 布线策略 | 思路 |
 | [tscircuit](https://github.com/tscircuit/circuit-json-to-kicad) | 电路 JSON → KiCad 的数据模型对照 | 思路 |

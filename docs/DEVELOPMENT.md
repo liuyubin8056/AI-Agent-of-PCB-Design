@@ -139,7 +139,7 @@
 | C 门禁阻断 | `python demo/summary.py 03_bq_blocked` | gate ok=False；SIM-EN-001；未建板 |
 | D 完整链路 | `python -m kicad_pcb_agent run --pcb "..." --fresh` | 打印 [1/6]…[6/6]；status 四态之一 |
 | E 演示自检 | `python demo/verify.py` | 13 行 PASS，末行“演示材料自检通过” |
-| F 回归 | `python -m pytest tests -q` | 239 个用例全部通过（2026-12-10 全量运行） |
+| F 回归 | `python -m pytest tests -q` | 245 个用例全部通过（2026-12-10 全量运行） |
 
 ### 案例 A：从设计 JSON 直接建一块可检查的板
 
@@ -195,7 +195,7 @@ python demo/verify.py
 python -m pytest tests -q
 ```
 
-2026-12-10 共 239 个用例并已全量跑通，覆盖门禁四态、封装可解析性、PCB 审计、评审策略、JSON 抢救与多会话并发。这个数字随新增回归会变。
+2026-12-10 共 245 个用例并已全量跑通，覆盖门禁四态、封装可解析性、PCB 审计、评审策略、JSON 抢救与多会话并发。这个数字随新增回归会变。
 
 ## Prompt、知识包与 Skill 的分工
 
@@ -224,6 +224,7 @@ Prompt 拆成五个角色，而不是一个万能提示词：计划、计划评�
 | [kicad-happy](https://github.com/aklofas/kicad-happy) | 开源代码 | `external.py` 的规则化 finding、噪声规则降级 | 运行时调用，MIT |
 | [PCB-Agent-Teams](https://github.com/Zane456/PCB-Agent-Teams) | 开源项目 | 计划/评审/修复分工、结构化回传 | 思路 |
 | [pcb-agent-workflow](https://github.com/John-owo/pcb-agent-workflow) | 开源项目 | “摘要不是证据”、网表等价门禁 | 思路 |
+| [pcba-design-skills](https://github.com/Keitark/pcba-design-skills) | 开源项目 | 审查 rubric 的组织方式 | 思路 |
 | [netlistsvg](https://github.com/nturley/netlistsvg) | 开源项目 | 超边拆分与原理图可读性 | 思路 |
 | [KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server) | 开源项目 | 早期可选工具后端 | 接口思路 |
 | [Freerouting](https://freerouting.org/llms-full.txt) / [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) | 开源项目 | net class、keepout、rip-up、双层迷宫布线 | 思路 |
