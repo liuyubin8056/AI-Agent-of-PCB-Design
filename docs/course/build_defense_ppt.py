@@ -1,179 +1,221 @@
-"""Build the Chinese defense slides with python-pptx."""
+"""Build the three-slide defense deck with python-pptx.
+
+The deck is intentionally small: one page for the idea and architecture, one
+for the four-step improvement, one for evidence.  No animations, no stock
+photos, no dense code screenshots.
+
+Run from the repository root:
+
+    python docs/course/build_defense_ppt.py
+"""
 
 from pathlib import Path
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "docs" / "course" / "defense-slides.pptx"
+OUTPUT = Path(__file__).resolve().parent / "defense-slides.pptx"
+
 FONT = "Microsoft YaHei"
-NAVY = RGBColor(15, 27, 45)
-INK = RGBColor(32, 48, 65)
-TEAL = RGBColor(35, 169, 157)
-PALE = RGBColor(235, 244, 246)
-AMBER = RGBColor(225, 153, 43)
-RED = RGBColor(194, 77, 70)
+NAVY = RGBColor(17, 32, 46)
+INK = RGBColor(34, 48, 63)
+GRAY = RGBColor(100, 115, 130)
+LIGHT = RGBColor(244, 247, 249)
+LINE = RGBColor(214, 223, 230)
+ACCENT = RGBColor(15, 118, 110)
+ACCENT_PALE = RGBColor(226, 242, 240)
+RED = RGBColor(178, 58, 48)
 WHITE = RGBColor(255, 255, 255)
-GRAY = RGBColor(97, 112, 126)
+W, H = 13.333, 7.5
 
 
-def _box(slide, x, y, width, height, fill, *, radius=True):
+def _set_font(run, size, color, bold=False):
+    run.font.name = FONT
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.color.rgb = color
+    rpr = run._r.get_or_add_rPr()
+    ea = rpr.find(qn("a:ea"))
+    if ea is None:
+        ea = rpr.makeelement(qn("a:ea"), {})
+        rpr.append(ea)
+    ea.set("typeface", FONT)
+
+
+def text(slide, x, y, w, h, value, size=18, color=INK, bold=False,
+         align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, spacing=1.05, margin=0):
+    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    frame = box.text_frame
+    frame.clear()
+    frame.word_wrap = True
+    frame.vertical_anchor = anchor
+    frame.margin_left = frame.margin_right = Inches(margin)
+    frame.margin_top = frame.margin_bottom = Inches(margin)
+    lines = value.split("\n")
+    for index, line in enumerate(lines):
+        para = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
+        para.alignment = align
+        para.line_spacing = spacing
+        run = para.add_run()
+        run.text = line
+        _set_font(run, size, color, bold)
+    return box
+
+
+def box(slide, x, y, w, h, fill=LIGHT, line=LINE, radius=True):
     shape = slide.shapes.add_shape(
         MSO_SHAPE.ROUNDED_RECTANGLE if radius else MSO_SHAPE.RECTANGLE,
-        Inches(x),
-        Inches(y),
-        Inches(width),
-        Inches(height),
+        Inches(x), Inches(y), Inches(w), Inches(h),
     )
     shape.fill.solid()
     shape.fill.fore_color.rgb = fill
-    shape.line.color.rgb = fill
+    shape.line.color.rgb = line
+    shape.line.width = Pt(0.75)
+    if radius:
+        shape.adjustments[0] = 0.08
     return shape
 
 
-def _text(
-    slide,
-    x,
-    y,
-    width,
-    height,
-    value,
-    size=20,
-    color=INK,
-    bold=False,
-    align=None,
-):
-    shape = slide.shapes.add_textbox(
-        Inches(x), Inches(y), Inches(width), Inches(height)
-    )
-    frame = shape.text_frame
-    frame.clear()
-    frame.word_wrap = True
-    frame.margin_left = Inches(0.06)
-    frame.margin_right = Inches(0.06)
-    frame.margin_top = Inches(0.03)
-    frame.margin_bottom = Inches(0.03)
-    for index, line in enumerate(value.split("\n")):
-        paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
-        paragraph.text = line
-        paragraph.font.name = FONT
-        paragraph.font.size = Pt(size)
-        paragraph.font.bold = bold
-        paragraph.font.color.rgb = color
-        paragraph.space_after = Pt(8)
-        if align is not None:
-            paragraph.alignment = align
-    return shape
+def header(slide, number, kicker, title):
+    text(slide, 0.65, 0.34, 8.5, 0.32, kicker, 12, ACCENT, True)
+    text(slide, 0.65, 0.66, 11.9, 0.62, title, 30, NAVY, True, spacing=1.0)
+    text(slide, 12.25, 0.40, 0.5, 0.3, f"{number:02d}", 12, GRAY, True,
+         align=PP_ALIGN.RIGHT)
+    box(slide, 0.65, 1.36, 12.03, 0.02, fill=NAVY, line=NAVY, radius=False)
 
 
-def _base_slide(deck, title, number):
-    slide = deck.slides.add_slide(deck.slide_layouts[6])
-    slide.background.fill.solid()
-    slide.background.fill.fore_color.rgb = WHITE
-    _box(slide, 0, 0, 13.333, 0.88, NAVY, radius=False)
-    _text(slide, 0.48, 0.12, 11.9, 0.6, title, 26, WHITE, True)
-    _text(slide, 12.35, 7.08, 0.55, 0.25, f"{number:02d}", 10, GRAY, align=PP_ALIGN.RIGHT)
-    return slide
+def footer(slide, page, note="KiCad-PCB-Agent · AI Agent 电路板设计大作业"):
+    box(slide, 0.65, 6.93, 12.03, 0.01, fill=LINE, line=LINE, radius=False)
+    text(slide, 0.65, 7.02, 9.0, 0.25, note, 9, GRAY)
+    text(slide, 11.9, 7.02, 0.78, 0.25, f"{page} / 3", 9, GRAY,
+         align=PP_ALIGN.RIGHT)
 
 
-def _card(slide, x, y, width, height, heading, body, accent=TEAL, body_size=17):
-    _box(slide, x, y, width, height, PALE)
-    _box(slide, x, y, 0.09, height, accent, radius=False)
-    _text(slide, x + 0.24, y + 0.18, width - 0.45, 0.42, heading, 20, NAVY, True)
-    _text(slide, x + 0.24, y + 0.76, width - 0.46, height - 0.9, body, body_size)
+def slide_one(prs):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    text(slide, 0.65, 0.55, 8.0, 0.3, "AI Agent 电路板设计大作业 · 答辩", 12, ACCENT, True)
+    text(slide, 0.65, 0.95, 11.5, 0.8, "KiCad-PCB-Agent", 42, NAVY, True)
+    text(slide, 0.65, 1.82, 11.8, 0.55,
+         "把“看起来对”变成“可以被证明对”", 24, ACCENT, True)
+    text(slide, 0.65, 2.40, 11.6, 0.45,
+         "一句中文需求 → KiCad 8 原理图 → 可选双层 PCB；模型只写意图，代码和 KiCad 做裁判。",
+         14, GRAY)
+
+    cards = [
+        ("用户", "目标 / 接口 / 验收", "不读 IR 和 S 表达式"),
+        ("模型", "计划 → 选型 → IR", "不写坐标，不写文件语法"),
+        ("代码", "符号 / 布局 / 布线 / 比对", "不猜用户没说的功能"),
+        ("KiCad", "ERC / 网表 / DRC", "给电气真值，不替人交付"),
+    ]
+    x0, y0, cw, gap = 0.65, 3.20, 2.86, 0.20
+    for index, (name, what, limit) in enumerate(cards):
+        x = x0 + index * (cw + gap)
+        box(slide, x, y0, cw, 2.10, WHITE, LINE)
+        box(slide, x, y0, 0.07, 2.10, ACCENT if index < 3 else NAVY,
+            ACCENT if index < 3 else NAVY, radius=False)
+        text(slide, x + 0.25, y0 + 0.22, cw - 0.4, 0.32, name, 18, NAVY, True)
+        text(slide, x + 0.25, y0 + 0.70, cw - 0.42, 0.72, what, 13, INK, False, spacing=1.1)
+        text(slide, x + 0.25, y0 + 1.48, cw - 0.42, 0.45, limit, 10.5, GRAY, False, spacing=1.05)
+
+    box(slide, 0.65, 5.62, 12.03, 0.80, NAVY, NAVY)
+    text(slide, 0.95, 5.76, 11.4, 0.48,
+         "模型不写坐标  ·  代码不猜需求  ·  视觉不能改判",
+         19, WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
+    text(slide, 0.65, 6.52, 12.0, 0.3,
+         "四个真实用例的第三方评分是 2.6 / 5；分数不高，但每个失败都有原因和证据。",
+         11.5, GRAY)
+    footer(slide, 1)
 
 
-def build():
-    deck = Presentation()
-    deck.slide_width = Inches(13.333)
-    deck.slide_height = Inches(7.5)
+def slide_two(prs):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    header(slide, 2, "开发历程", "四步改进：每一步补一个能说“不”的检查")
 
-    slide = deck.slides.add_slide(deck.slide_layouts[6])
-    slide.background.fill.solid()
-    slide.background.fill.fore_color.rgb = NAVY
-    _box(slide, 0.7, 1.25, 0.16, 4.65, TEAL, radius=False)
-    _text(slide, 1.2, 1.4, 10.8, 1.45, "AI Agent 电路板设计", 36, WHITE, True)
-    _text(slide, 1.22, 2.85, 10.5, 0.8, "自然语言生成可验证的 KiCad 原理图", 26, RGBColor(172, 224, 219), True)
-    _text(slide, 1.22, 4.25, 9.9, 0.95, "kicad_pcb_agent  ·  阶段报告与答辩", 19, WHITE)
-    _text(slide, 1.22, 6.35, 9.9, 0.4, "2026-12-04  |  核心原理图路线", 14, RGBColor(185, 198, 211))
-
-    slide = _base_slide(deck, "问题、目标与范围", 2)
-    _card(slide, 0.6, 1.35, 5.9, 4.95, "要解决的问题",
-          "输入：一句自然语言电路需求\n输出：元件、引脚级网表、KiCad 原理图与 BOM\n\n关键：让设计可追溯、可检查，并能用固定输入回归。")
-    _card(slide, 6.8, 1.35, 5.9, 4.95, "本阶段边界",
-          "已验证：原理图生成、网表回读、ERC 与网页交付接口\n\n尚未实现：PCB 生成、PCB 布局布线、PCB DRC 闭环\n\n真实 LLM 端到端需在现场配置服务后演示。", AMBER)
-
-    slide = _base_slide(deck, "系统主线：模型负责电路，程序负责证据", 3)
     steps = [
-        ("自然语言", "需求与约束"),
-        ("LLM", "Plan / IR JSON"),
-        ("确定性检查", "schema / 引脚 / 电气"),
-        ("KiCad 发射", "布局 / 布线 / 原理图"),
-        ("验证与交付", "网表 / ERC / 网页"),
+        ("11 月", "先能生成", "原理图能打开；但 DRC 全绿也可能不能用。", "发现：缺裁判"),
+        ("12-01", "多候选", "classic / labels / ELK 并排；网表不过，不参与评分。", "加法器 5 个候选全 fail"),
+        ("12-08", "独立审计", "ERC 0，但板子 3 处未连接；审计判 fail，板图不展示。", "DRC 不再是唯一裁判"),
+        ("12-10", "门禁前移", "封装缺脚在建板前阻断；pcb_blocked 统一判 fail。", "NE555 DIP-4 进不了 PCB"),
     ]
-    for index, (heading, body) in enumerate(steps):
-        x = 0.45 + index * 2.58
-        _card(slide, x, 2.0, 2.25, 2.65, heading, body, TEAL if index < 4 else AMBER, 16)
-        if index < len(steps) - 1:
-            arrow = slide.shapes.add_shape(
-                MSO_SHAPE.CHEVRON, Inches(x + 2.3), Inches(3.0), Inches(0.28), Inches(0.42)
-            )
-            arrow.fill.solid()
-            arrow.fill.fore_color.rgb = GRAY
-            arrow.line.color.rgb = GRAY
-    _text(slide, 0.75, 5.35, 11.9, 0.85,
-          "LLM 不输出坐标或 S-expression。候选原理图必须先通过导出网表的逐网比对，才能按几何分数取优。",
-          18, NAVY, True, PP_ALIGN.CENTER)
+    x0, y0, cw, gap = 0.65, 1.80, 2.86, 0.20
+    for index, (when, name, body, tag) in enumerate(steps):
+        x = x0 + index * (cw + gap)
+        box(slide, x, y0, cw, 3.10, LIGHT if index % 2 == 0 else WHITE, LINE)
+        text(slide, x + 0.22, y0 + 0.20, cw - 0.4, 0.28, when, 11, ACCENT, True)
+        text(slide, x + 0.22, y0 + 0.52, cw - 0.4, 0.42, name, 19, NAVY, True)
+        text(slide, x + 0.22, y0 + 1.04, cw - 0.44, 1.10, body, 12, INK, False, spacing=1.12)
+        text(slide, x + 0.22, y0 + 2.36, cw - 0.44, 0.55, tag, 10.5, RED, True, spacing=1.05)
 
-    slide = _base_slide(deck, "正确性门禁：电气错误不能被美观分数掩盖", 4)
-    _card(slide, 0.65, 1.35, 5.9, 4.95, "阻塞式检查",
-          "• IR schema 与符号引脚验证\n• KiCad 网表回读：逐网比较预期连接\n• KiCad ERC：电气规则错误\n• 阻塞式网表审查\n\n任一确定性错误 → status=fail", RED)
-    _card(slide, 6.8, 1.35, 5.9, 4.95, "建议式检查",
-          "• 视觉审查只提排版建议\n• 视觉调用失败降级为 warning\n• 有建议 → warning\n• 必需审查缺失 → incomplete\n\n视觉建议不能覆盖确定性失败。", AMBER)
+    box(slide, 0.65, 5.30, 12.03, 1.00, ACCENT_PALE, ACCENT_PALE)
+    text(slide, 0.95, 5.42, 11.5, 0.35, "共通点：不是加功能，而是补裁判。", 18, ACCENT, True)
+    text(slide, 0.95, 5.80, 11.5, 0.35,
+         "测试从 39 条增加到 239 条；每个真实失败都留下一条可重复的检查。", 11.5, INK)
+    text(slide, 0.65, 6.50, 12.0, 0.3,
+         "不是一次成型：先能跑，再让错误更早、更硬地暴露。", 11.5, GRAY)
+    footer(slide, 2)
 
-    slide = _base_slide(deck, "固定 IR 回归：不依赖模型再次抽样", 5)
+
+def slide_three(prs):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    header(slide, 3, "证据", "四个案例：分数不高，但失败有证据")
+
     rows = [
-        ("LED", "单 pin 电源网、串联限流", "发射 / ERC / 网表回归"),
-        ("NE555", "定时 RC、pin name、电源连接器", "0 网表 mismatch；0 ERC error"),
-        ("历史加法器", "74HC86/74HC00 多 unit；2/3/4-pin 接头", "0 mismatch；0 ERC error"),
-        ("74LS08", "双 unit 与多针连接器", "网表逐网比对通过"),
+        ("案例", "结果", "说明了什么"),
+        ("12V→3.3V 分压", "4.3 / 5 · DRC 0/0 · 审计 88", "简单板能完整走通"),
+        ("CR2032 + NE555", "1.9 / 5 · DRC 0/0 · 封装只有 4 焊盘", "“绿”不等于“能用”"),
+        ("ESP32-S3 + USB-C", "2.2 / 5 · 38 DRC error / 24 未连接", "原理图过，PCB 不过，判 fail"),
+        ("BQ24295 充电", "2.1 / 5 · 选成 BQ24230 · 门禁阻断", "敢在花钱建板前停"),
     ]
-    for index, (name, coverage, result) in enumerate(rows):
-        y = 1.35 + index * 1.05
-        _box(slide, 0.65, y, 12.0, 0.86, PALE)
-        _text(slide, 0.88, y + 0.12, 2.0, 0.55, name, 18, NAVY, True)
-        _text(slide, 2.7, y + 0.12, 5.7, 0.58, coverage, 15)
-        _text(slide, 8.55, y + 0.12, 3.8, 0.58, result, 15, TEAL, True)
-    _text(slide, 0.9, 5.75, 11.6, 0.55,
-          "完整测试集：39 tests OK；KiCad CLI 实际导出网表并运行 ERC。",
-          19, NAVY, True, PP_ALIGN.CENTER)
+    table = slide.shapes.add_table(len(rows), 3, Inches(0.65), Inches(1.78),
+                                   Inches(12.03), Inches(3.55)).table
+    table.columns[0].width = Inches(2.95)
+    table.columns[1].width = Inches(5.55)
+    table.columns[2].width = Inches(3.53)
+    for r, row in enumerate(rows):
+        table.rows[r].height = Inches(0.62 if r else 0.52)
+        for c, value in enumerate(row):
+            cell = table.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = NAVY if r == 0 else (WHITE if r % 2 else LIGHT)
+            cell.margin_left = Inches(0.12)
+            cell.margin_right = Inches(0.08)
+            cell.margin_top = cell.margin_bottom = Inches(0.04)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            frame = cell.text_frame
+            frame.word_wrap = True
+            frame.clear()
+            para = frame.paragraphs[0]
+            para.alignment = PP_ALIGN.LEFT
+            run = para.add_run()
+            run.text = value
+            _set_font(run, 12.5 if r else 12, WHITE if r == 0 else INK, r == 0)
+            if c == 1 and r:
+                _set_font(run, 11.5, INK, False)
 
-    slide = _base_slide(deck, "失败案例：加法器网表短路", 6)
-    _card(slide, 0.65, 1.35, 5.9, 4.95, "根因（几何）",
-          "• J1 GND stub 与 R1 信号 stub 相交\n• Router 可从被占用端点出发\n• 电源线未完整成为障碍\n• 不同电源网可能错误共用 bus", RED)
-    _card(slide, 6.8, 1.35, 5.9, 4.95, "修复与证据",
-          "• 分网 pin stub 冲突检查与长度调整\n• 电源支线纳入 router 障碍\n• 仅同一电源网汇入 bus\n• 固定历史 IR 重发射：0 mismatch、0 ERC error")
+    box(slide, 0.65, 5.58, 12.03, 0.78, NAVY, NAVY)
+    text(slide, 0.92, 5.68, 11.5, 0.55,
+         "2.6 / 5 第三方评分   |   239 条离线测试   |   13 项演示自检",
+         16, WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
+    text(slide, 0.65, 6.52, 12.0, 0.3,
+         "边界：复杂板仍会失败；不导出 Gerber，不能直接投产。下一步让布局约束闭环、让仿真区分“未验证”。",
+         11, GRAY)
+    footer(slide, 3)
 
-    slide = _base_slide(deck, "网页交付：会话、原理图与修改闭环", 7)
-    _card(slide, 0.65, 1.35, 5.9, 4.95, "使用者流程",
-          "新建会话 → 输入需求 → 看实时日志与报告\n→ 打开 schematic.kicad_sch\n→ 提交修改指令 → 检查新 run 与父 run 关联")
-    _card(slide, 6.8, 1.35, 5.9, 4.95, "本次已验证",
-          "HTTP job、运行列表、报告与 schematic 文件路由\n/api/open 路径和系统打开请求\n/api/modify 父运行和指令传递\n\n使用固定 LED IR；不代表真实 LLM 生成已完成。", AMBER, 16)
 
-    slide = _base_slide(deck, "交付状态与下一步", 8)
-    _card(slide, 0.65, 1.35, 5.9, 4.95, "目前可信的证据",
-          "39 项自动化测试全绿\nLED / NE555 / 加法器固定 IR\n网表回读与 ERC 本机验证\n网页 API 离线交付测试\n视觉审查已降级为 warning 建议")
-    _card(slide, 6.8, 1.35, 5.9, 4.95, "按顺序推进",
-          "1. 改善加法器接口通道与留白\n2. 配置 LLM，跑真实端到端并留 trace\n3. 现场打开 KiCad，演示修改指令\n4. 原理图稳定后再做 PCB 与 DRC\n\n不宣称尚未实现的 PCB 功能。", AMBER, 16)
-
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    deck.save(OUTPUT)
-    print(f"Generated {OUTPUT.name}: {len(deck.slides)} slides, {OUTPUT.stat().st_size} bytes")
+def main():
+    prs = Presentation()
+    prs.slide_width = Inches(W)
+    prs.slide_height = Inches(H)
+    slide_one(prs)
+    slide_two(prs)
+    slide_three(prs)
+    prs.save(OUTPUT)
+    print(f"wrote {OUTPUT} ({len(prs.slides)} slides)")
 
 
 if __name__ == "__main__":
-    build()
+    main()
