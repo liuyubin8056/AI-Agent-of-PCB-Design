@@ -326,6 +326,7 @@ KiCad-PCB-Agent/
 | [docs/benchmark-2026-12-09.md](docs/benchmark-2026-12-09.md) | 四个真实用例的评分、失败原因和改进项 |
 | [docs/design-report.md](docs/design-report.md) | 最终设计报告：需求、架构、Prompt/Skill、开发历程、实验与参考 |
 | [docs/course/defense-outline-3to5min.md](docs/course/defense-outline-3to5min.md) | 3–5 分钟答辩大纲、逐字稿和 Q&A |
+| [docs/course/defense-slides.pptx](docs/course/defense-slides.pptx) | 4 页答辩幻灯片（含可编辑全流程图） |
 | [docs/course/](docs/course/) | 答辩脚本、幻灯片和课程要求 |
 | [docs/archive/](docs/archive/) | 历史阶段报告，只作留档 |
 
