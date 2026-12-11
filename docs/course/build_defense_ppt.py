@@ -39,7 +39,7 @@ AMBER_PALE = RGBColor(253, 243, 227)
 RED = RGBColor(178, 58, 48)
 WHITE = RGBColor(255, 255, 255)
 W, H = 13.333, 7.5
-TOTAL = 7
+TOTAL = 8
 
 
 def _set_font(run, size, color, bold=False):
@@ -331,7 +331,7 @@ def slide_six(prs):
     table.columns[1].width = Inches(5.55)
     table.columns[2].width = Inches(3.68)
     for r, row in enumerate(rows):
-        table.rows[r].height = Inches(0.50 if r else 0.48)
+        table.rows[r].height = Inches(0.62 if r else 0.55)
         for c, value in enumerate(row):
             cell = table.cell(r, c)
             cell.fill.solid()
@@ -351,16 +351,63 @@ def slide_six(prs):
             if c == 1 and r:
                 _set_font(run, 11.0, INK, False)
 
-    box(slide, 0.65, 5.18, 12.03, 0.76, NAVY, NAVY)
-    text(slide, 0.92, 5.28, 11.5, 0.52,
-         "2.6 / 5 第三方评分   |   245 条离线测试   |   13 项演示自检",
-         14.5, WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
-    text(slide, 0.65, 6.16, 12.0, 0.30,
-         "边界：复杂板仍会失败；不导出 Gerber，不能直接投产。下一步：布局约束闭环，仿真区分“未验证”。",
-         9.8, GRAY)
+    box(slide, 0.65, 4.98, 12.03, 1.25, LIGHT, LIGHT)
+    conclusions = [
+        ("① 分数不高，但可解释", "每个失败都有规则、数字和证据"),
+        ("② 能生成，不等于能交付", "DRC 全绿，也会因封装缺脚被拦"),
+        ("③ 敢判失败，系统才可信", "2.6/5 是当前边界，不是宣传分数"),
+    ]
+    for i, (head, body) in enumerate(conclusions):
+        x = 0.92 + i * 3.95
+        text(slide, x, 5.12, 3.55, 0.28, head, 11.5, ACCENT, True)
+        text(slide, x, 5.46, 3.55, 0.52, body, 9.6, INK, False, spacing=1.08)
+    text(slide, 0.65, 6.32, 12.0, 0.26,
+         "2.6 / 5 第三方评分 · 245 条离线测试 · 13 项演示自检 ｜ 边界：复杂板仍会失败，不导出 Gerber，不能直接投产。",
+         9.2, GRAY)
     footer(slide, 6)
     notes(slide, "四个案例里一个完整走通，三个在不同层被拦下。分数只有 2.6 分，但每个失败都能"
                  "指到具体规则和数字；这就是“可以被证明对”的含义。")
+
+
+def slide_eight(prs):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    header(
+        slide, 8, "收束 · 结论",
+        "把 AI 的能力，放进可验证的边界里",
+        "这个项目真正做的，不是“一句话生成 PCB”，而是给生成结果设计一套能说“不”的检查。",
+    )
+
+    box(slide, 0.65, 1.72, 7.05, 3.55, LIGHT, LIGHT)
+    text(slide, 0.98, 2.00, 6.40, 0.95,
+         "AI 可以画图、写代码、提方案，\n但不能替人承担判断。",
+         24, NAVY, True, spacing=1.15)
+    text(slide, 0.98, 3.12, 6.30, 0.70,
+         "能生成，不等于能交付；\n能演示，不等于能复现。",
+         13.5, GRAY, False, spacing=1.15)
+    text(slide, 0.98, 4.16, 6.30, 0.90,
+         "分数只有 2.6/5，但每个失败都能复现、能定位、\n能变成下一条测试。",
+         11.2, INK, False, spacing=1.12)
+
+    items = [
+        ("先定边界", "接口、电源、验收先写清楚，再让模型生成"),
+        ("先补检查", "每出现一个真实失败，就补一条可重复的检查"),
+        ("敢判失败", "状态、证据、规则 ID 缺一不可；不把重跑当修好"),
+    ]
+    for i, (head, body) in enumerate(items):
+        y = 1.78 + i * 1.22
+        text(slide, 7.95, y, 0.48, 0.28, f"0{i + 1}", 10, ACCENT, True)
+        text(slide, 8.50, y - 0.04, 4.10, 0.36, head, 14, NAVY, True)
+        text(slide, 8.50, y + 0.38, 4.10, 0.56, body, 9.8, GRAY, False, spacing=1.12)
+
+    box(slide, 0.65, 5.52, 12.03, 0.84, ACCENT_PALE, ACCENT_PALE)
+    text(slide, 0.92, 5.54, 11.5, 0.80,
+         "最大的感悟：工程可信度不来自“这次跑通了”，而来自“换个人、换一天，还能不能复现”。",
+         14, ACCENT, True, anchor=MSO_ANCHOR.MIDDLE)
+    text(slide, 0.65, 6.56, 12.0, 0.28,
+         "下一步：布局约束闭环 · 仿真区分“未验证” · Gerber 交付",
+         9.5, GRAY)
+    footer(slide, 8)
+    notes(slide, "最后收在“边界”上：模型能生成，但不能替人承担判断；项目的价值不在演示顺利，而在失败可复现、可定位。")
 
 
 def slide_seven(prs):
@@ -425,6 +472,7 @@ def main():
     slide_five(prs)
     slide_six(prs)
     slide_seven(prs)
+    slide_eight(prs)
     prs.save(OUTPUT)
     print(f"wrote {OUTPUT} ({len(prs.slides)} slides)")
 
