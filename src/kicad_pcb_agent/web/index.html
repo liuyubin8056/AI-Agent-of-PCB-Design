@@ -88,14 +88,7 @@ button { font: inherit; color: inherit; }
 }
 .copy:hover,.linkish:hover { color: var(--text); border-color: var(--line-strong); }
 
-/* 顶部与横幅 */
-.banner {
-  display: flex; gap: var(--sp-3); align-items: center; padding: 10px 24px;
-  font-size: 14px; border-bottom: 1px solid var(--warn-line);
-  background: linear-gradient(180deg,#2a2010,#221a0d); color: #ffd9a0;
-}
-.banner.bad { border-color: var(--fail-line); background: linear-gradient(180deg,#2b1414,#211010); color: #ffb3b3; }
-.banner button { margin-left: auto; }
+/* 顶部 */
 header {
   display: flex; align-items: center; gap: var(--sp-3); padding: 12px 24px;
   border-bottom: 1px solid var(--line);
@@ -584,10 +577,6 @@ pre.runlog { margin: 0; max-height: 220px; }
 </style>
 </head>
 <body>
-<div class="banner" id="banner" hidden>
-  <span id="bannerText"></span>
-  <button class="ghost" id="bannerAction" hidden>重试</button>
-</div>
 <header>
   <h1><span class="dot-mark">◈</span> KiCad-PCB-Agent</h1>
   <span class="tag">自然语言 → KiCad 原理图</span>
@@ -722,16 +711,12 @@ async function api(path, body, method) {
   return response.ok ? data : { error: data.error || ("HTTP " + response.status) };
 }
 
-function setBanner(text, actionLabel, action, bad) {
-  $("bannerText").textContent = text;
-  $("banner").hidden = false;
-  $("banner").classList.toggle("bad", Boolean(bad));
-  $("bannerAction").hidden = !actionLabel;
-  $("bannerAction").textContent = actionLabel || "";
-  $("bannerAction").onclick = action || null;
+function reportError(text) {
+  const message = String(text || "").trim();
+  if (!message) return;
+  console.warn(message);
+  toast(message);
 }
-
-function clearBanner() { $("banner").hidden = true; }
 
 function markService(ok, text) {
   $("serviceDot").className = "dot " + (ok ? "ok" : "bad");
@@ -988,10 +973,9 @@ async function createSession() {
   button.disabled = false;
   button.textContent = "＋ 新建";
   if (created.error) {
-    setBanner("新建会话失败：" + created.error, "重试", () => createSession(), true);
+    reportError("新建会话失败：" + created.error);
     return;
   }
-  clearBanner();
   clearCanvas();
   await loadSessions();
   await selectSession(created.id);
@@ -2197,7 +2181,7 @@ async function sendMessage() {
   loading.remove();
   if (data.error) {
     $("prompt").value = message;
-    setBanner("需求理解失败：" + data.error, "重试", () => sendMessage(), true);
+    reportError("需求理解失败：" + data.error);
     return;
   }
   state.dialog.push({ role: "assistant", content: data.summary || "" });
@@ -2217,7 +2201,7 @@ async function confirmBrief(brief, pcb) {
   });
   if (created.error || !created.job_id) {
     card && card.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
-    setBanner("启动失败：" + (created.error || "没有返回任务 id"), "重试", () => confirmBrief(brief, pcb), true);
+    reportError("启动失败：" + (created.error || "没有返回任务 id"));
     return;
   }
   const turn = makeTurn("");
@@ -2336,16 +2320,15 @@ async function healthCheck() {
   const health = await api("/api/health");
   if (health.error) {
     markService(false, "后端不可用");
-    setBanner("后端不可用：" + health.error + " 请运行 start.bat -Reload", "重试", () => boot(), true);
+    reportError("后端不可用：" + health.error + " 请运行 start.bat -Reload");
     return false;
   }
   if (!health.features || !health.features.events) {
     markService(false, "版本过旧");
-    setBanner("后端版本过旧（没有智能体轨迹接口），请用 start.bat -Reload 重启。", "重试", () => boot(), true);
+    reportError("后端版本过旧（没有智能体轨迹接口），请用 start.bat -Reload 重启。");
     return false;
   }
   markService(true, "服务正常");
-  clearBanner();
   return true;
 }
 
