@@ -24,6 +24,8 @@
 
 **模型只写结构化 IR。** LLM 输出 JSON，描述元件、网络、参数和布局关系。它不写 S 表达式，不填坐标，不画走线。符号、封装、坐标和文件语法由确定性代码生成。
 
+**先确认简报，再生成。** 交互式入口先给出设计简报（功能、接口、电源、验收），用户确认后才进入计划和生成；批处理入口把同一份简报写进 `runs/<id>/`，便于事后核对。
+
 **网表回读是硬门禁。** 原理图发射后，用 `kicad-cli` 导出网表，再与 IR 声明的网表逐引脚比对（校验项 V040、V041）。不一致就判 `fail`，不导出交付物，也不进入 PCB。
 
 **布局是多候选的。** `--layout auto` 同时跑 `classic` 和 `elk` 两套布局，按几何指标评分取优；布线用迷宫搜索。只有网表一致、ERC 通过的候选才参与比较。ELK 需要 Node 依赖（`cd tools/elk && npm install`）；没装时 `auto` 只用 `classic`。
@@ -33,6 +35,12 @@
 **PCB 有独立审计。** `pcb_audit.py` 不调用 LLM，直接读 `.kicad_pcb` 和 IR，按规则 ID 输出带实测数字的 finding。规则覆盖 courtyard 重叠、焊盘映射、keepout、间距、未连接网络等。
 
 **状态按 fail-closed 计算。** 确定性检查有 error、视觉审查有 blocker、pre-PCB gate 不通过、PCB 审查失败，都会落到 `fail`。视觉审查不可用时至少给 `warning`，不会当成通过。CLI 和网页共用同一套流程；网页默认连 PCB 一起生成。
+
+**检查按成本排序。** 先跑 schema、引脚、ERC 和网表，再跑布局布线，最后跑 PCB 审计和视觉审查；前面失败，后面不跑，避免在昂贵阶段才发现小错。
+
+**失败先分类再返工。** 缺件、错值、错拓扑回设计修复；unrouted、DFM、约束不满足只重建布局一次，且只在指标更优时替换；不把“重跑过”当成“修好了”。
+
+**同一份契约、同一套 ID、固定栅格。** IR、schema 和 board contract 是唯一字段来源；文档、规则、代码共用 P1xx、FOOTPRINT-001 等编号；排序和栅格固定，同一 IR 的输出可复现。
 
 ## 3. 一次 `run` 的六个阶段
 
@@ -326,7 +334,7 @@ KiCad-PCB-Agent/
 | [docs/benchmark-2026-12-09.md](docs/benchmark-2026-12-09.md) | 四个真实用例的评分、失败原因和改进项 |
 | [docs/design-report.md](docs/design-report.md) | 最终设计报告：需求、架构、Prompt/Skill、开发历程、实验与参考 |
 | [docs/course/defense-outline-3to5min.md](docs/course/defense-outline-3to5min.md) | 3–5 分钟答辩大纲、逐字稿和 Q&A |
-| [docs/course/defense-slides.pptx](docs/course/defense-slides.pptx) | 6 页答辩幻灯片（含可编辑全流程图） |
+| [docs/course/defense-slides.pptx](docs/course/defense-slides.pptx) | 7 页答辩幻灯片（6 页正文 + 1 页作业要求对照备用；含可编辑全流程图） |
 | [docs/course/](docs/course/) | 答辩脚本、幻灯片和课程要求 |
 | [docs/archive/](docs/archive/) | 历史阶段报告，只作留档 |
 

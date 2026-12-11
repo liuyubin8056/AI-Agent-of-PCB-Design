@@ -205,7 +205,7 @@ def add_flow_slide(prs, page=2, total=6):
     lane_label(slide, "用户", "定目标", USER_Y, USER_H, NAVY)
     lane_label(slide, "模型", "多 Agent", MODEL_Y, MODEL_H, ACCENT)
     lane_label(slide, "代码", "确定性", CODE_Y, CODE_H, CODE)
-    lane_label(slide, "KiCad", "电气真值", KICAD_Y, KICAD_H, AMBER)
+    lane_label(slide, "KiCad", "电气结果", KICAD_Y, KICAD_H, AMBER)
 
     headers = ["① 需求澄清", "② 计划评审", "③ 原理图 / 网表",
                "④ PCB / 审计", "⑤ 交付"]
@@ -261,7 +261,7 @@ def add_flow_slide(prs, page=2, total=6):
     node(slide, 1, CODE_Y, CODE_H, "计划结构校验",
          "JSON 修正与重试\n失败停在画图前", "code")
     node(slide, 2, CODE_Y, CODE_H, "编译原理图 + 逐脚比对",
-         "符号 / 坐标 / 连接\nV040 / V041 网表真值", "code",
+         "符号 / 坐标 / 连接\nV040 / V041 网表比对", "code",
          alert="不一致 → 修复")
     node(slide, 3, CODE_Y, CODE_H, "门禁 → 建板 → 几何审计",
          "缺脚 / 焊盘先阻断\ncourtyard / 间距 / keepout", "code",
@@ -275,7 +275,7 @@ def add_flow_slide(prs, page=2, total=6):
     node(slide, 1, KICAD_Y, KICAD_H, "符号目录",
          "选型时可检索", "kicad")
     node(slide, 2, KICAD_Y, KICAD_H, "ERC + 网表导出",
-         "kicad-cli 给电气真值", "kicad")
+         "kicad-cli 给电气结果", "kicad")
     node(slide, 3, KICAD_Y, KICAD_H, "DRC + ngspice",
          "间距 / 连接 / 板边\n行为契约", "kicad")
     node(slide, 4, KICAD_Y, KICAD_H, "PDF / BOM",
@@ -283,7 +283,7 @@ def add_flow_slide(prs, page=2, total=6):
 
     # Small annotations on the truth arrows.
     text(slide, 7.24, 3.66, 0.50, 0.18, "网表", 8.2, INK, True)
-    text(slide, 6.98, 5.22, 0.52, 0.18, "真值", 8.2, AMBER, True)
+    text(slide, 6.98, 5.22, 0.52, 0.18, "结果", 8.2, AMBER, True)
     text(slide, 8.72, 5.20, 0.52, 0.18, "回读", 8.2, INK, True)
 
     # Legend + footer.
